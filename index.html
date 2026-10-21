@@ -8675,6 +8675,91 @@ const ALL_FA_ICONS = [
   // ── Polling / plotting ────────────────────────────────────────────────────────
 
   /**
+   * Resolve configured and preserved column mappings against a sheet's incoming header row.
+   *
+   * @pre `sheet` has column mappings and optional header-name selectors; `headerRow` is an array of header values.
+   * @post Updates `sheet.headers` and `sheet.columnMapping` using unique configured header matches, preserved mappings, or auto-detection, in that order.
+   * @invariant Explicitly cleared optional mappings remain cleared unless a configured header selector resolves them.
+   * @sideEffects Updates the supplied sheet's headers and column mappings.
+   */
+  function resolveSheetColumnMapping(sheet, headerRow) {
+    const headers = cleanHeaders(headerRow);
+    if (headers.length === 0) return headers;
+
+    const existingColumnMapping = sheet.columnMapping && typeof sheet.columnMapping === 'object'
+      ? sheet.columnMapping
+      : {};
+    const previousHeaders = Array.isArray(sheet.headers) ? sheet.headers : [];
+    const detectedColumnMapping = autoDetectColumns(headers);
+    const hasValidHeaderIndex = (value) => Number.isInteger(value) && value >= 0 && value < headers.length;
+    const normalizeHeader = (value) => String(value === null || value === undefined ? '' : value).trim().toLowerCase();
+    const countHeaderMatches = (headersToCount, normalizedHeaderName) => headersToCount.reduce((count, header) => (
+      normalizeHeader(header) === normalizedHeaderName ? count + 1 : count
+    ), 0);
+    const resolvePreservedMapping = (value, { allowNull = false } = {}) => {
+      if (allowNull && value === null) return null;
+      if (!Number.isInteger(value) || value < 0) return undefined;
+      if (value < previousHeaders.length) {
+        const previousHeaderName = normalizeHeader(previousHeaders[value]);
+        if (previousHeaderName) {
+          const previousHeaderCount = countHeaderMatches(previousHeaders, previousHeaderName);
+          const newHeaderCount = countHeaderMatches(headers, previousHeaderName);
+          if (previousHeaderCount === 1 && newHeaderCount === 1) {
+            const matchedIndex = headers.findIndex((header) => normalizeHeader(header) === previousHeaderName);
+            if (matchedIndex >= 0) return matchedIndex;
+          }
+        }
+      }
+      return hasValidHeaderIndex(value) ? value : undefined;
+    };
+    const resolveConfiguredHeader = (field) => {
+      const configuredHeader = normalizeHeader(sheet.columnHeaders && sheet.columnHeaders[field]);
+      if (!configuredHeader || countHeaderMatches(headers, configuredHeader) !== 1) return -1;
+      return headers.findIndex(header => normalizeHeader(header) === configuredHeader);
+    };
+    const preservedAddress = resolvePreservedMapping(existingColumnMapping.address);
+    const preservedStatus = resolvePreservedMapping(existingColumnMapping.status, { allowNull: true });
+    const preservedLabel = resolvePreservedMapping(existingColumnMapping.label, { allowNull: true });
+    const preservedCategory = resolvePreservedMapping(existingColumnMapping.category, { allowNull: true });
+    const preservedSeverity = resolvePreservedMapping(existingColumnMapping.severity, { allowNull: true });
+    const configuredAddress = resolveConfiguredHeader('address');
+    const configuredStatus = resolveConfiguredHeader('status');
+    const configuredLabel = resolveConfiguredHeader('label');
+    const configuredCategory = resolveConfiguredHeader('category');
+    const configuredSeverity = resolveConfiguredHeader('severity');
+
+    sheet.headers = headers;
+    sheet.columnMapping = {
+      address: configuredAddress >= 0
+        ? configuredAddress
+        : preservedAddress !== undefined
+        ? preservedAddress
+        : detectedColumnMapping.address,
+      status: configuredStatus >= 0
+        ? configuredStatus
+        : preservedStatus !== undefined
+        ? preservedStatus
+        : detectedColumnMapping.status,
+      label: configuredLabel >= 0
+        ? configuredLabel
+        : preservedLabel !== undefined
+        ? preservedLabel
+        : detectedColumnMapping.label,
+      category: configuredCategory >= 0
+        ? configuredCategory
+        : preservedCategory !== undefined
+        ? preservedCategory
+        : detectedColumnMapping.category,
+      severity: configuredSeverity >= 0
+        ? configuredSeverity
+        : preservedSeverity !== undefined
+        ? preservedSeverity
+        : detectedColumnMapping.severity
+    };
+    return headers;
+  }
+
+  /**
    * plot sheet rows.
    *
    * @param {object} sheet Configured sheet, including its id, name, source URL, and column mapping.
@@ -8686,9 +8771,7 @@ const ALL_FA_ICONS = [
    * @throws {Error} Rejects if a geocoding/network operation fails or required application state is unavailable.
    */
   async function plotSheetRows(sheet, rows, currentKeys) {
-    if (rows.length > 0 && (!sheet.headers || sheet.headers.length !== rows[0].length)) {
-      sheet.headers = cleanHeaders(rows[0]);
-    }
+    if (rows.length > 0) resolveSheetColumnMapping(sheet, rows[0]);
     ensureCategoryOptionsFromRows(sheet, rows);
 
     const addrCol   = sheet.columnMapping.address ?? 0;
@@ -8935,7 +9018,7 @@ const ALL_FA_ICONS = [
       const rows = Array.isArray(rowsOverride) ? rowsOverride : await fetchSheetRows(sheet);
       sheet.lastRows = rows;
       if (fieldTeamMode) {
-        sheet.headers = cleanHeaders(rows[0]);
+        resolveSheetColumnMapping(sheet, rows[0]);
         fieldTeamAssignmentColumn = findFieldTeamAssignmentColumn(sheet.headers);
         fieldTeamAssignmentColumnChecked = true;
       }
@@ -10975,84 +11058,8 @@ const ALL_FA_ICONS = [
       if (text) {
         const rows = parseCsv(text);
         if (rows.length > 0 && rows[0].length > 0) {
-          const headers = cleanHeaders(rows[0]);
+          const headers = resolveSheetColumnMapping(sheet, rows[0]);
           if (headers.length > 0) {
-            const existingColumnMapping = sheet.columnMapping && typeof sheet.columnMapping === 'object'
-              ? sheet.columnMapping
-              : {};
-            const previousHeaders = Array.isArray(sheet.headers) ? sheet.headers : [];
-            const detectedColumnMapping = autoDetectColumns(headers);
-            const hasValidHeaderIndex = (value) => Number.isInteger(value) && value >= 0 && value < headers.length;
-            const normalizeHeader = (value) => String(value === null || value === undefined ? '' : value).trim().toLowerCase();
-            const countHeaderMatches = (headersToCount, normalizedHeaderName) => headersToCount.reduce((count, header) => (
-              normalizeHeader(header) === normalizedHeaderName ? count + 1 : count
-            ), 0);
-            const resolvePreservedMapping = (value, { allowNull = false } = {}) => {
-              if (allowNull && value === null) return null;
-              if (!Number.isInteger(value) || value < 0) return undefined;
-              if (value < previousHeaders.length) {
-                const previousHeaderName = normalizeHeader(previousHeaders[value]);
-                if (previousHeaderName) {
-                  const previousHeaderCount = countHeaderMatches(previousHeaders, previousHeaderName);
-                  const newHeaderCount = countHeaderMatches(headers, previousHeaderName);
-                  if (previousHeaderCount === 1 && newHeaderCount === 1) {
-                    const matchedIndex = headers.findIndex((header) => normalizeHeader(header) === previousHeaderName);
-                    if (matchedIndex >= 0) return matchedIndex;
-                  }
-                }
-              }
-              return hasValidHeaderIndex(value) ? value : undefined;
-            };
-            sheet.headers = headers;
-            const preservedAddress = resolvePreservedMapping(existingColumnMapping.address);
-            const preservedStatus = resolvePreservedMapping(existingColumnMapping.status, { allowNull: true });
-            const preservedLabel = resolvePreservedMapping(existingColumnMapping.label, { allowNull: true });
-            const preservedCategory = resolvePreservedMapping(existingColumnMapping.category, { allowNull: true });
-            const preservedSeverity = resolvePreservedMapping(existingColumnMapping.severity, { allowNull: true });
-            /**
-             * Resolve one configured field to an unambiguous CSV header index.
-             *
-             * @pre `field` names an optional column-header selector on `sheet`.
-             * @post Returns the matching unique index, or `-1` if missing or ambiguous.
-             * @sideEffects None.
-             */
-            const resolveConfiguredHeader = (field) => {
-              const configuredHeader = normalizeHeader(sheet.columnHeaders && sheet.columnHeaders[field]);
-              if (!configuredHeader || countHeaderMatches(headers, configuredHeader) !== 1) return -1;
-              return headers.findIndex(header => normalizeHeader(header) === configuredHeader);
-            };
-            const configuredAddress = resolveConfiguredHeader('address');
-            const configuredStatus = resolveConfiguredHeader('status');
-            const configuredLabel = resolveConfiguredHeader('label');
-            const configuredCategory = resolveConfiguredHeader('category');
-            const configuredSeverity = resolveConfiguredHeader('severity');
-            sheet.columnMapping = {
-              address: configuredAddress >= 0
-                ? configuredAddress
-                : preservedAddress !== undefined
-                ? preservedAddress
-                : detectedColumnMapping.address,
-              status: configuredStatus >= 0
-                ? configuredStatus
-                : preservedStatus !== undefined
-                ? preservedStatus
-                : detectedColumnMapping.status,
-              label: configuredLabel >= 0
-                ? configuredLabel
-                : preservedLabel !== undefined
-                ? preservedLabel
-                : detectedColumnMapping.label,
-              category: configuredCategory >= 0
-                ? configuredCategory
-                : preservedCategory !== undefined
-                ? preservedCategory
-                : detectedColumnMapping.category,
-              severity: configuredSeverity >= 0
-                ? configuredSeverity
-                : preservedSeverity !== undefined
-                ? preservedSeverity
-                : detectedColumnMapping.severity
-            };
             if (addrSelect) populateSelect(addrSelect, sheet.headers, sheet.columnMapping.address, true, null);
             if (statusSelect) populateSelect(statusSelect, sheet.headers, sheet.columnMapping.status, false, '(None — Always Open)');
             if (labelSelect) populateSelect(labelSelect, sheet.headers, sheet.columnMapping.label, false, '(None — Default #)');
