@@ -9638,10 +9638,10 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * normalize preset sheet.
+   * Normalize a preset sheet, including optional column-header selectors.
    *
-   * @pre Input has the documented primitive, array, or object shape; malformed optional values are handled explicitly.
-   * @post Returns a normalized, escaped, or validated value without mutating unrelated application state.
+   * @pre `value` may define numeric `columnMapping` indexes and string `columnHeaders` names for address and label columns.
+   * @post Returns a runtime sheet with validated indexes and trimmed header selectors; malformed optional values use defaults.
    * @sideEffects Normally has no side effects beyond allocation of the returned value.
    * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
    */
@@ -9660,6 +9660,12 @@ const ALL_FA_ICONS = [
         label: Number.isInteger(value.columnMapping.label) ? value.columnMapping.label : 2,
         category: Number.isInteger(value.columnMapping.category) ? value.columnMapping.category : null,
         severity: Number.isInteger(value.columnMapping.severity) ? value.columnMapping.severity : null
+      };
+    }
+    if (value && value.columnHeaders && typeof value.columnHeaders === 'object') {
+      restored.columnHeaders = {
+        address: typeof value.columnHeaders.address === 'string' ? value.columnHeaders.address.trim() : '',
+        label: typeof value.columnHeaders.label === 'string' ? value.columnHeaders.label.trim() : ''
       };
     }
     restored.closedStatusValues = normalizeClosedStatusValues(value && value.closedStatusValues);
@@ -10902,13 +10908,13 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * try detect headers for sheet.
+   * Detect sheet headers and apply configured header-name selectors.
    *
-   * @pre `sheet` includes `{ id, name, rawUrl, columnMapping }` where `columnMapping` may include
+   * @pre `sheet` includes `{ id, name, rawUrl, columnMapping }` and optional address/label `columnHeaders` names, where `columnMapping` may include
    *      `address` (required index), optional `status`/`label`/`category`/`severity` indexes, or
    *      `null` for optional fields.
    * @post When CSV headers are detected, `sheet.headers` is replaced and `sheet.columnMapping`
-   *       preserves valid prior mappings when possible. Optional fields explicitly set to `null`
+   *       uses matching configured header names before preserving valid prior mappings. Optional fields explicitly set to `null`
    *       remain `null`; missing or invalid prior indexes fall back to auto-detected mappings.
    * @sideEffects May perform network I/O, update sheet column mappings, and refresh setup-card UI state.
    * @throws {Error} Throws/rejects on invalid responses, authentication failures, or unavailable dependencies; no failure is silently discarded.
@@ -10992,14 +10998,24 @@ const ALL_FA_ICONS = [
             const preservedLabel = resolvePreservedMapping(existingColumnMapping.label, { allowNull: true });
             const preservedCategory = resolvePreservedMapping(existingColumnMapping.category, { allowNull: true });
             const preservedSeverity = resolvePreservedMapping(existingColumnMapping.severity, { allowNull: true });
+            const addressHeaderIndex = sheet.columnHeaders && sheet.columnHeaders.address
+              ? headers.findIndex(header => normalizeHeader(header) === normalizeHeader(sheet.columnHeaders.address))
+              : -1;
+            const labelHeaderIndex = sheet.columnHeaders && sheet.columnHeaders.label
+              ? headers.findIndex(header => normalizeHeader(header) === normalizeHeader(sheet.columnHeaders.label))
+              : -1;
             sheet.columnMapping = {
-              address: preservedAddress !== undefined
+              address: addressHeaderIndex >= 0
+                ? addressHeaderIndex
+                : preservedAddress !== undefined
                 ? preservedAddress
                 : detectedColumnMapping.address,
               status: preservedStatus !== undefined
                 ? preservedStatus
                 : detectedColumnMapping.status,
-              label: preservedLabel !== undefined
+              label: labelHeaderIndex >= 0
+                ? labelHeaderIndex
+                : preservedLabel !== undefined
                 ? preservedLabel
                 : detectedColumnMapping.label,
               category: preservedCategory !== undefined
@@ -11009,6 +11025,8 @@ const ALL_FA_ICONS = [
                 ? preservedSeverity
                 : detectedColumnMapping.severity
             };
+            if (addressHeaderIndex >= 0) delete sheet.columnHeaders.address;
+            if (labelHeaderIndex >= 0) delete sheet.columnHeaders.label;
             if (addrSelect) populateSelect(addrSelect, sheet.headers, sheet.columnMapping.address, true, null);
             if (statusSelect) populateSelect(statusSelect, sheet.headers, sheet.columnMapping.status, false, '(None — Always Open)');
             if (labelSelect) populateSelect(labelSelect, sheet.headers, sheet.columnMapping.label, false, '(None — Default #)');
@@ -11308,6 +11326,7 @@ const ALL_FA_ICONS = [
 
     addrSelect.addEventListener('change', function () {
       sheet.columnMapping.address = parseInt(addrSelect.value, 10);
+      if (sheet.columnHeaders) delete sheet.columnHeaders.address;
     });
     statusSelect.addEventListener('change', function () {
       const val = parseInt(statusSelect.value, 10);
@@ -11324,6 +11343,7 @@ const ALL_FA_ICONS = [
     labelSelect.addEventListener('change', function () {
       const val = parseInt(labelSelect.value, 10);
       sheet.columnMapping.label = val >= 0 ? val : null;
+      if (sheet.columnHeaders) delete sheet.columnHeaders.label;
     });
     categorySelect.addEventListener('change', function () {
       const val = parseInt(categorySelect.value, 10);

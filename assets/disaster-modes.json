@@ -75,6 +75,10 @@
               "label": 6,
               "category": 1
             },
+            "columnHeaders": {
+              "address": "Location",
+              "label": "name"
+            },
             "categoryEnabled": true,
             "categoryOptions": [
               {
@@ -222,6 +226,10 @@
               "label": 6,
               "category": 1
             },
+            "columnHeaders": {
+              "address": "Location",
+              "label": "name"
+            },
             "categoryEnabled": true,
             "categoryOptions": [
               {
@@ -368,6 +376,10 @@
               "status": 7,
               "label": 6,
               "category": 1
+            },
+            "columnHeaders": {
+              "address": "Location",
+              "label": "name"
             },
             "categoryEnabled": true,
             "categoryOptions": [

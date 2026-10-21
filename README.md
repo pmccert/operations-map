@@ -288,6 +288,7 @@ The app loads `assets/disaster-modes.json` at startup. The file shape is:
            "name": "Traffic",
            "rawUrl": "",
            "columnMapping": { "address": 3, "status": 7, "label": 6, "category": 1 },
+           "columnHeaders": { "address": "Location", "label": "name" },
            "categoryEnabled": true,
            "icon": { "fa": "fa-solid fa-car-side", "label": "Traffic" },
            "color": "#00B5E9",
