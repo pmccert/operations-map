@@ -131,6 +131,11 @@ The application operates without a dedicated backend server, resolving incident 
   * Each user-added layer shall have a user-selectable color applied as the
     feature outline and translucent fill, and shall appear in the legend (not
     the third-party layers menu) with a visibility toggle.
+  * GeoJSON-backed sources shall be fetched before being added; if the data
+    cannot be read (including Google Drive permission or sign-in failures), the
+    add-layer dialog shall show the error and the layer shall not be added.
+    Restored layers that have never loaded successfully shall not appear in the
+    legend.
   * GeoJSON data shall be fetched once when the layer is added or restored and
     again only on an explicit user refresh.
   * Layer titles, URLs, colors, and visibility shall persist in saved map state,

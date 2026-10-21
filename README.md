@@ -125,7 +125,11 @@ publicly accessible Google Sheet.
   layer's color from its badge; vector features use that color for their
   outline and a translucent fill, like the 100 Year Flood Zone layer. These
   layers appear in the legend (not the third-party layers menu), where they can
-  be hidden or reloaded. GeoJSON data is loaded once when the layer is added
+  be hidden or reloaded. GeoJSON sources are checked before they are added: if
+  the data cannot be loaded (for example, a Google Drive file you are not
+  signed in for or cannot open), the dialog shows the error and the layer is
+  not added. Saved layers that fail to load later stay out of the legend until
+  they load. GeoJSON data is loaded once when the layer is added
   or the map opens, and again only when you press **Refresh**; it is not part
   of the sheet auto-refresh. Layer settings (not their data or any
   credentials) are saved with the map state, saved map files, and shared maps.
