@@ -321,6 +321,11 @@ The application operates without a dedicated backend server, resolving incident 
               "label": 2,
               "category": null
             },
+            "columnHeaders": {
+              "address": "Location",
+              "status": "Status",
+              "label": "Label"
+            },
             "closedStatusValues": ["closed", "complete"],
             "closedColor": "#7F8C8D",
             "headers": ["Location", "Status", "Label"],

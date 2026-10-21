@@ -17,7 +17,7 @@ publicly accessible Google Sheet.
   `assets/disaster-modes.json` is the single source of truth for these presets
   and can prefill sheet names, URLs, icons, category values and colours, and
   other startup settings.
-* **Configurable column mapping per sheet** — automatically detects and allows you to select
+* **Configurable column mapping per sheet** — automatically detects columns by header name and allows you to select
   which sheet columns contain the incident address, open/closed status, and label/description for each sheet.
   Change column mapping at any time in the **Manage Sheets** dialog.
 * **Dropdown category styling** — enable **This sheet has categories** and select a category
@@ -274,7 +274,12 @@ The app loads `assets/disaster-modes.json` at startup. The file shape is:
          {
            "name": "Incidents",
            "rawUrl": "",
-           "columnMapping": { "address": 4, "status": 7, "label": 3, "category": 6 },
+           "columnHeaders": {
+             "address": "Location",
+             "status": "Status",
+             "label": "Description",
+             "category": "Urgency"
+           },
            "categoryEnabled": true,
            "icon": { "fa": "fa-solid fa-triangle-exclamation", "label": "Incidents" },
            "color": "#B51A00",
@@ -287,8 +292,12 @@ The app loads `assets/disaster-modes.json` at startup. The file shape is:
          {
            "name": "Traffic",
            "rawUrl": "",
-           "columnMapping": { "address": 3, "status": 7, "label": 6, "category": 1 },
-           "columnHeaders": { "address": "Location", "label": "name" },
+           "columnHeaders": {
+             "address": "Location",
+             "status": "Status",
+             "label": "Name",
+             "category": "Status"
+           },
            "categoryEnabled": true,
            "icon": { "fa": "fa-solid fa-car-side", "label": "Traffic" },
            "color": "#00B5E9",
@@ -301,7 +310,12 @@ The app loads `assets/disaster-modes.json` at startup. The file shape is:
          {
            "name": "Field Teams",
            "rawUrl": "",
-           "columnMapping": { "address": 3, "status": 7, "label": 0, "category": 7 },
+           "columnHeaders": {
+             "address": "Location",
+             "status": "Status",
+             "label": "Team",
+             "category": "Status"
+           },
            "categoryEnabled": true,
            "icon": { "fa": "fa-solid fa-people-group", "label": "Field Teams" },
            "color": "#609331",
@@ -325,7 +339,11 @@ Notes:
 * `icon.fa` must be a valid Font Awesome class string.
 * `preset.sheets` may be an empty array for a true blank-map startup.
 * `rawUrl` is optional, so presets can provide sheet styling before a Google Sheet is attached.
-* `columnMapping.category` is a zero-based sheet column index or `null`;
+* `columnHeaders` maps app fields (`address`, `status`, `label`, `category`, and
+  `severity`) to sheet header names. Matching is case-insensitive and uses the
+  header name rather than a fixed preset column position, so columns may be
+  reordered. After the CSV header is loaded, the app resolves the name to an
+  index for reading the row data and keeps the header selector for later refreshes.
   `categoryEnabled` turns on category styling. `categoryOptions` can preload
   `{ "value", "icon", "color" }` settings for known values, which are retained
   when category values are read from the sheet.
