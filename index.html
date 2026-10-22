@@ -3576,8 +3576,9 @@ const ALL_FA_ICONS = [
    * @sideEffects Mutates the Leaflet layer and entry state.
    */
   function applyVectorLayerData(entry, data) {
+    const stagedLayer = L.geoJSON(data, entry.layer.options);
     entry.layer.clearLayers();
-    entry.layer.addData(data);
+    stagedLayer.eachLayer(featureLayer => entry.layer.addLayer(featureLayer));
     entry.featureCount = data.type === 'FeatureCollection' ? data.features.length : 1;
     entry.loadedAt = new Date();
     entry.loadState = 'loaded';
@@ -4969,6 +4970,7 @@ const ALL_FA_ICONS = [
           const expiresIn = (parseInt(resp.expires_in, 10) || 3600) * 1000;
           googleTokenExpiry = Date.now() + expiresIn - 60000;
           updateOAuthUI();
+          retryVectorLayersAfterSignIn();
           if (callback) callback();
         }
       });
@@ -7657,7 +7659,7 @@ const ALL_FA_ICONS = [
           `;
       itemsHtml += `
         <div class="legend-item legend-vector-item" title="${escHtml(entry.name)}">
-          <input type="checkbox" class="legend-layer-toggle" data-vector-layer-id="${escHtml(entry.id)}" ${entry.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
+          <input type="checkbox" class="legend-layer-toggle" data-vector-layer-id="${escHtml(entry.id)}" aria-label="Show ${escHtml(entry.name)} layer" ${entry.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
           <span class="legend-icon" style="background-color: ${sanitizeLegendColor(entry.color)};"><i class="fa-solid ${isTiles ? 'fa-layer-group' : 'fa-draw-polygon'}"></i></span>
           <span class="legend-sheet-name">${escHtml(entry.name)}</span>
           ${errorHtml}
@@ -12027,6 +12029,7 @@ const ALL_FA_ICONS = [
   const vectorLayerDetectStatus = document.getElementById('vector-layer-detect-status');
   const btnAddVectorLayer = document.getElementById('btn-add-vector-layer');
   let savedVectorLayersSnapshot = null;
+  let sheetModalSessionToken = 0;
 
   /**
    * Render one setup-modal card for a vector layer.
@@ -12168,6 +12171,7 @@ const ALL_FA_ICONS = [
    */
   async function addLayerFromUrl() {
     if (mapIsReadOnly || btnAddVectorLayer.disabled) return;
+    const modalSessionToken = sheetModalSessionToken;
     const title = vectorLayerTitleInput.value.trim();
     let detected;
     try {
@@ -12203,14 +12207,20 @@ const ALL_FA_ICONS = [
         ? 'Checking access to the Google Drive file…'
         : 'Loading layer data…');
       try {
-        applyVectorLayerData(entry, await fetchVectorLayerGeoJson(entry));
+        const data = await fetchVectorLayerGeoJson(entry);
+        if (modalSessionToken !== sheetModalSessionToken) return;
+        applyVectorLayerData(entry, data);
       } catch (err) {
+        if (modalSessionToken !== sheetModalSessionToken) return;
         console.error(`Could not add ${config.name}:`, err);
         setVectorLayerDetectStatus(`Could not add "${config.name}": ${err && err.message ? err.message : String(err)}`, true);
         return;
       } finally {
-        btnAddVectorLayer.disabled = mapIsReadOnly;
+        if (modalSessionToken === sheetModalSessionToken) {
+          btnAddVectorLayer.disabled = mapIsReadOnly;
+        }
       }
+      if (modalSessionToken !== sheetModalSessionToken) return;
       if (mapIsReadOnly || sheetModal.classList.contains('hidden')) {
         setVectorLayerDetectStatus('');
         return;
@@ -12392,6 +12402,7 @@ const ALL_FA_ICONS = [
     sheetCancelBtn.classList.remove('hidden');
     if (sheetCloseBtn) sheetCloseBtn.classList.remove('hidden');
 
+    sheetModalSessionToken += 1;
     sheetModal.classList.add('hidden');
     updateLegend();
     setStatus(configuredSheets.length > 0 ? 'Loading…' : 'Map ready — no Google Sheets configured.');
@@ -12407,6 +12418,8 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
    */
   function openSheetModal() {
+    sheetModalSessionToken += 1;
+    btnAddVectorLayer.disabled = mapIsReadOnly;
     savedSheetsSnapshot = JSON.parse(JSON.stringify(sheets));
     savedVectorLayersSnapshot = serializeVectorLayers();
     setVectorLayerDetectStatus('');
@@ -12440,10 +12453,9 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects on invalid required input; recoverable failures are reported explicitly.
    */
   function cancelSheetModal() {
+    sheetModalSessionToken += 1;
     if (savedVectorLayersSnapshot) {
       setVectorLayers(savedVectorLayersSnapshot);
-      persistAppState();
-      updateLegend();
     }
     if (savedSheetsSnapshot) {
       sheets = JSON.parse(JSON.stringify(savedSheetsSnapshot));
@@ -12459,6 +12471,8 @@ const ALL_FA_ICONS = [
       renderDisasterModePicker();
       updateGeocoderUi();
     }
+    persistAppState();
+    updateLegend();
     clearError();
     sheetModal.classList.add('hidden');
   }
@@ -13204,6 +13218,8 @@ const ALL_FA_ICONS = [
         await importMapSnapshot(file);
       } catch (err) {
         showError(`Could not load map file: ${err.message}`);
+        sheetModalSessionToken += 1;
+        btnAddVectorLayer.disabled = mapIsReadOnly;
         sheetModal.classList.remove('hidden');
       }
     });
@@ -13386,7 +13402,6 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
    */
   async function handleGoogleSignInSuccess() {
-    retryVectorLayersAfterSignIn();
     try {
       if (sharedMapState.fileId) {
         await startupInitializationPromise;
@@ -13441,6 +13456,7 @@ const ALL_FA_ICONS = [
   });
   if (clearedIncompatibleSavedThirdPartyLayer) persistAppState();
   setVectorLayers(normalizeVectorLayerConfigs(savedAppState && savedAppState.vectorLayers));
+  renderVectorLayerCards();
   updateLegend();
   if (sharedMapState.fileId) {
     ensureGoogleAuth()
