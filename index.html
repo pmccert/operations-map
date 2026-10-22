@@ -591,6 +591,22 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     .btn-add-sheet:hover {
       background: #dbeafe;
     }
+    .vector-layer-add-grid {
+      display: grid;
+      grid-template-columns: 1fr 2fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .vector-layer-url-text {
+      word-break: break-all;
+    }
+    .vector-layer-detect-error {
+      color: #c0392b;
+      font-weight: bold;
+    }
+    .vector-layer-color-picker {
+      margin-top: 10px;
+    }
 
     /* ── Column mapping ─────────────────────────────────────── */
     .column-mapping-header {
@@ -2054,7 +2070,16 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       flex: 1;
       min-width: 0;
     }
-    .map-legend .legend-ramp-toggle {
+    .map-legend .legend-vector-error {
+      color: #c0392b;
+      font-size: 0.82rem;
+    }
+    .map-legend .legend-vector-item .legend-sheet-name {
+      flex: 1;
+      min-width: 0;
+    }
+    .map-legend .legend-ramp-toggle,
+    .map-legend .legend-vector-refresh {
       border: 1px solid #bbb;
       border-radius: 3px;
       background: #fff;
@@ -2076,7 +2101,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       -webkit-text-fill-color: transparent;
       -webkit-text-stroke: 1px #555;
     }
-    .map-legend .legend-ramp-toggle:hover {
+    .map-legend .legend-ramp-toggle:hover,
+    .map-legend .legend-vector-refresh:hover:not(:disabled) {
       background: #f1f1f1;
       border-color: #888;
     }
@@ -2125,6 +2151,24 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     <button type="button" id="btn-add-sheet" class="btn-add-sheet">
       <i class="fa-solid fa-plus"></i> Add Another Sheet
     </button>
+
+    <div class="vector-layer-section">
+      <label class="field-label">Map layers from a URL</label>
+      <div class="category-options-note">
+        Add a GeoJSON file (public URL, or a Google Drive file your signed-in account can open),
+        an ArcGIS feature layer, or a <code>{z}/{x}/{y}</code> tile service. GeoJSON is loaded once;
+        use Refresh to reload it. Google Sheet URLs are added as sheets above.
+      </div>
+      <div id="vector-layers-container"></div>
+      <div class="vector-layer-add-grid">
+        <input id="vector-layer-title-input" class="text-input" type="text" placeholder="Layer title (shown in the legend)" autocomplete="off" aria-label="Layer title" />
+        <input id="vector-layer-url-input" class="text-input" type="url" placeholder="https://… GeoJSON, Google Drive file, ArcGIS layer, or tile URL" autocomplete="off" aria-label="Layer URL" />
+      </div>
+      <div id="vector-layer-detect-status" class="category-options-note" aria-live="polite"></div>
+      <button type="button" id="btn-add-vector-layer" class="btn-add-sheet">
+        <i class="fa-solid fa-layer-group"></i> Add Layer from URL
+      </button>
+    </div>
 
     <div id="geocoder-local-notice" class="geocoder-status-note hidden">
       <span>Using local <code>addresses.json</code></span>
@@ -3192,6 +3236,485 @@ const ALL_FA_ICONS = [
   const savedThirdPartyLayerNames = savedAppState && Array.isArray(savedAppState.enabledThirdPartyLayers)
     ? savedAppState.enabledThirdPartyLayers
     : [];
+
+  // ── User-added vector layers (GeoJSON / feature services / tile services) ────
+
+  const VECTOR_LAYER_FILL_OPACITY = 0.35; // Fill transparency shared with the 100 Year Flood Zone style.
+  const VECTOR_LAYER_STROKE_WEIGHT = 2; // Outline width, in pixels, for user-added vector features.
+  const VECTOR_LAYER_POINT_RADIUS = 6; // Circle-marker radius, in pixels, for point features.
+  const VECTOR_LAYER_POPUP_MAX_PROPERTIES = 20; // Maximum feature attributes listed in a popup.
+  const VECTOR_TILE_OPACITY = 0.7; // Tile overlay opacity so the basemap remains visible underneath.
+  const VECTOR_TILE_MAX_ZOOM = 20; // Display zoom ceiling for tile overlays, matching the basemaps.
+  const VECTOR_TILE_MAX_NATIVE_ZOOM = 18; // Highest zoom most XYZ services publish; deeper zooms over-zoom these tiles.
+  const VECTOR_LAYER_SOURCE_LABELS = {
+    geojson: 'GeoJSON file',
+    'drive-geojson': 'GeoJSON file on Google Drive',
+    'arcgis-features': 'ArcGIS feature layer (loaded as GeoJSON)',
+    'xyz-tiles': 'Tile service ({z}/{x}/{y})'
+  };
+  let vectorLayers = [];
+
+  /**
+   * Classify a user-supplied data URL.
+   *
+   * @param {string} rawUrl URL typed or pasted by the user.
+   * @returns {{kind: 'sheet'|'geojson'|'drive-geojson'|'arcgis-features'|'xyz-tiles', url: string}}
+   *          The detected source kind and the normalized URL to store.
+   * @pre `rawUrl` is a string.
+   * @post Google Sheets URLs return `sheet`; Drive file links return `drive-geojson`; URL templates
+   *       containing `{z}`, `{x}`, and `{y}` return `xyz-tiles`; ArcGIS `FeatureServer/<n>` or
+   *       `MapServer/<n>` layer URLs return `arcgis-features`; any other HTTP(S) URL returns `geojson`.
+   * @sideEffects None.
+   * @throws {Error} If the URL is blank, malformed, or does not use HTTP(S).
+   */
+  function detectDataSourceUrl(rawUrl) {
+    const value = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (!value) throw new Error('Enter a URL.');
+    let parsed;
+    try {
+      parsed = new URL(value);
+    } catch (err) {
+      throw new Error('Enter a complete URL starting with https://', { cause: err });
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('Only http:// and https:// URLs are supported.');
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'docs.google.com' && /^\/spreadsheets\//.test(parsed.pathname)) {
+      return { kind: 'sheet', url: value };
+    }
+    if ((host === 'drive.google.com' || host === 'docs.google.com') && extractDriveFileId(value)) {
+      return { kind: 'drive-geojson', url: value };
+    }
+    if (/\{z\}/.test(value) && /\{x\}/.test(value) && /\{-?y\}/.test(value)) {
+      return { kind: 'xyz-tiles', url: value };
+    }
+    const arcGisMatch = parsed.pathname.match(/^(.*\/(?:FeatureServer|MapServer)\/\d+)\/?(?:query)?\/?$/i);
+    if (arcGisMatch) {
+      return { kind: 'arcgis-features', url: `${parsed.origin}${arcGisMatch[1]}` };
+    }
+    return { kind: 'geojson', url: value };
+  }
+
+  /**
+   * Validate one saved or imported vector-layer configuration.
+   *
+   * @param {*} value Untrusted configuration from local storage, a map file, or a shared map.
+   * @param {number} index Position of the value, used to build fallback identifiers and colors.
+   * @returns {{id: string, name: string, url: string, sourceType: string, color: string, visible: boolean}|null}
+   *          A normalized configuration, or null when the URL or source type is unusable.
+   * @pre None; any value is accepted.
+   * @post Returned configurations have a non-empty id and name, an HTTP(S) URL whose detected kind
+   *       matches `sourceType`, and a normalized hex color.
+   * @sideEffects None.
+   */
+  function normalizeVectorLayerConfig(value, index) {
+    if (!value || typeof value !== 'object' || typeof value.url !== 'string') return null;
+    let detected;
+    try {
+      detected = detectDataSourceUrl(value.url);
+    } catch (_err) {
+      return null;
+    }
+    if (detected.kind === 'sheet' || !Object.prototype.hasOwnProperty.call(VECTOR_LAYER_SOURCE_LABELS, detected.kind)) {
+      return null;
+    }
+    const name = typeof value.name === 'string' && value.name.trim() ? value.name.trim() : `Layer ${index + 1}`;
+    return {
+      id: typeof value.id === 'string' && /^vector_\d+$/.test(value.id) ? value.id : `vector_${index + 1}`,
+      name,
+      url: detected.url,
+      sourceType: detected.kind,
+      color: normalizeHexColor(value.color) || COLOR_PALETTE[index % COLOR_PALETTE.length],
+      visible: value.visible !== false
+    };
+  }
+
+  /**
+   * Validate a list of vector-layer configurations.
+   *
+   * @param {*} value Untrusted array of configurations.
+   * @returns {Array<object>} Normalized configurations with unique ids; invalid entries are dropped.
+   * @pre None; non-array input yields an empty list.
+   * @post No two returned configurations share an id.
+   * @sideEffects Logs a console warning for each dropped entry.
+   */
+  function normalizeVectorLayerConfigs(value) {
+    if (!Array.isArray(value)) return [];
+    const usedIds = new Set();
+    const configs = [];
+    value.forEach((item, index) => {
+      const config = normalizeVectorLayerConfig(item, index);
+      if (!config) {
+        console.warn('Ignoring invalid vector layer configuration:', item);
+        return;
+      }
+      if (usedIds.has(config.id)) config.id = nextVectorLayerId([...usedIds]);
+      usedIds.add(config.id);
+      configs.push(config);
+    });
+    return configs;
+  }
+
+  /**
+   * Return an unused vector-layer id.
+   *
+   * @param {string[]} [existingIds] Ids already in use; defaults to the active vector layers.
+   * @returns {string} An id of the form `vector_<n>` not present in `existingIds`.
+   * @sideEffects None.
+   */
+  function nextVectorLayerId(existingIds) {
+    const ids = Array.isArray(existingIds) ? existingIds : vectorLayers.map(entry => entry.id);
+    const maxId = ids.reduce((max, id) => {
+      const match = /^vector_(\d+)$/.exec(id);
+      return match ? Math.max(max, parseInt(match[1], 10)) : max;
+    }, 0);
+    return `vector_${maxId + 1}`;
+  }
+
+  /**
+   * Suggest a layer title from a URL when the user did not provide one.
+   *
+   * @param {{kind: string, url: string}} detected Result of `detectDataSourceUrl`.
+   * @returns {string} A non-empty title.
+   * @sideEffects None.
+   */
+  function defaultVectorLayerName(detected) {
+    if (detected.kind === 'drive-geojson') return 'Google Drive layer';
+    try {
+      const parsed = new URL(detected.url);
+      if (detected.kind === 'xyz-tiles') return parsed.hostname;
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      const last = segments.length > 0 ? decodeURIComponent(segments[segments.length - 1]) : '';
+      const name = last.replace(/\.(geo)?json$/i, '');
+      if (detected.kind === 'arcgis-features' && segments.length >= 3) {
+        return decodeURIComponent(segments[segments.length - 3]);
+      }
+      return name || parsed.hostname;
+    } catch (_err) {
+      return 'Map layer';
+    }
+  }
+
+  /**
+   * Leaflet path style for a vector layer color, modeled on the 100 Year Flood Zone layer.
+   *
+   * @param {string} color Normalized hex color.
+   * @returns {object} Leaflet path options using the color for outline and translucent fill.
+   * @sideEffects None.
+   */
+  function vectorLayerStyle(color) {
+    return {
+      color,
+      weight: VECTOR_LAYER_STROKE_WEIGHT,
+      fillColor: color,
+      fillOpacity: VECTOR_LAYER_FILL_OPACITY
+    };
+  }
+
+  /**
+   * Build popup HTML listing a feature's attributes.
+   *
+   * @param {string} layerName Title of the owning layer.
+   * @param {object} feature GeoJSON feature.
+   * @returns {string} Escaped HTML.
+   * @sideEffects None.
+   */
+  function vectorFeaturePopupHtml(layerName, feature) {
+    const properties = feature && feature.properties && typeof feature.properties === 'object'
+      ? feature.properties
+      : {};
+    const rows = Object.entries(properties)
+      .filter(([, value]) => value !== null && value !== undefined && typeof value !== 'object' && String(value).trim() !== '')
+      .slice(0, VECTOR_LAYER_POPUP_MAX_PROPERTIES)
+      .map(([key, value]) => `<br><strong>${escHtml(key)}:</strong> ${escHtml(value)}`)
+      .join('');
+    return `<div class="incident-popup"><strong>${escHtml(layerName)}</strong>${rows}</div>`;
+  }
+
+  /**
+   * Create the runtime entry (configuration plus Leaflet layer) for a vector layer.
+   *
+   * @param {object} config Normalized configuration from `normalizeVectorLayerConfig`.
+   * @returns {object} Entry with an empty GeoJSON layer (or a tile layer) and `loadState` `idle`.
+   * @pre `config` is normalized.
+   * @post The layer is not yet on the map and holds no data.
+   * @sideEffects Creates Leaflet layers.
+   */
+  function createVectorLayerEntry(config) {
+    const entry = Object.assign({}, config, { loadState: 'idle', lastError: '', loadToken: 0 });
+    if (config.sourceType === 'xyz-tiles') {
+      entry.layer = L.tileLayer(config.url, {
+        maxZoom: VECTOR_TILE_MAX_ZOOM,
+        maxNativeZoom: VECTOR_TILE_MAX_NATIVE_ZOOM,
+        opacity: VECTOR_TILE_OPACITY
+      });
+      entry.loadState = 'loaded';
+    } else {
+      entry.layer = L.geoJSON(null, {
+        style: () => vectorLayerStyle(entry.color),
+        pointToLayer: (_feature, latlng) => L.circleMarker(latlng, Object.assign(
+          vectorLayerStyle(entry.color),
+          { radius: VECTOR_LAYER_POINT_RADIUS }
+        )),
+        onEachFeature: (feature, featureLayer) => {
+          featureLayer.bindPopup(() => vectorFeaturePopupHtml(entry.name, feature));
+        }
+      });
+    }
+    return entry;
+  }
+
+  /**
+   * Build the request URL for a vector layer's GeoJSON data.
+   *
+   * @param {object} entry Vector layer entry whose source type is not `xyz-tiles`.
+   * @returns {string} URL to fetch.
+   * @sideEffects None.
+   * @throws {Error} If called for a tile layer.
+   */
+  function vectorLayerDataUrl(entry) {
+    if (entry.sourceType === 'drive-geojson') {
+      const fileId = requireDriveFileId(entry.url);
+      return `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
+    }
+    if (entry.sourceType === 'arcgis-features') {
+      const query = new URLSearchParams({
+        where: '1=1',
+        outFields: '*',
+        returnGeometry: 'true',
+        outSR: '4326',
+        f: 'geojson'
+      });
+      return `${entry.url}/query?${query.toString()}`;
+    }
+    if (entry.sourceType === 'geojson') return entry.url;
+    throw new Error(`${entry.name} is a tile layer and has no GeoJSON data.`);
+  }
+
+  /**
+   * Fetch and validate a vector layer's GeoJSON.
+   *
+   * @param {object} entry Vector layer entry whose source type is not `xyz-tiles`.
+   * @returns {Promise<object>} A GeoJSON Feature or FeatureCollection.
+   * @pre Google Drive sources require a signed-in Google account with read access to the file.
+   * @post Resolves only with an object whose `type` is `Feature` or `FeatureCollection`.
+   * @sideEffects Performs a network request.
+   * @throws {Error} On missing sign-in, HTTP errors, ArcGIS error payloads, or invalid GeoJSON.
+   */
+  async function fetchVectorLayerGeoJson(entry) {
+    const requestUrl = vectorLayerDataUrl(entry);
+    const requestOptions = { cache: 'no-store' };
+    if (entry.sourceType === 'drive-geojson') {
+      if (!isGoogleAuthenticated()) {
+        const authError = new Error('Sign in with Google to load this Google Drive file.');
+        authError.code = 'vector-layer-auth';
+        throw authError;
+      }
+      requestOptions.headers = driveAuthHeaders();
+    }
+    const response = await fetch(requestUrl, requestOptions);
+    if (!response.ok) {
+      if (entry.sourceType === 'drive-geojson' && (response.status === 401 || response.status === 403 || response.status === 404)) {
+        throw new Error(`Google Drive denied access to this file (${response.status}). Check that your Google account can open it.`);
+      }
+      throw new Error(`Request failed (${response.status}).`);
+    }
+    let data;
+    try {
+      data = await response.json();
+    } catch (err) {
+      throw new Error('The URL did not return JSON. Provide a GeoJSON file, ArcGIS feature layer, or {z}/{x}/{y} tile URL.', { cause: err });
+    }
+    if (data && data.error && typeof data.error === 'object') {
+      throw new Error(`Service error: ${data.error.message || 'unknown error'}`);
+    }
+    if (!data || (data.type !== 'FeatureCollection' && data.type !== 'Feature') ||
+        (data.type === 'FeatureCollection' && !Array.isArray(data.features))) {
+      throw new Error('The URL did not return a GeoJSON Feature or FeatureCollection.');
+    }
+    return data;
+  }
+
+  /**
+   * Update the vector layer status indicators in the setup modal and legend.
+   *
+   * @sideEffects Rewrites status text in any rendered vector layer cards and re-renders the legend.
+   */
+  function refreshVectorLayerViews() {
+    vectorLayers.forEach(entry => {
+      const statusEl = document.querySelector(`.vector-layer-status[data-vector-layer-id="${entry.id}"]`);
+      if (statusEl) statusEl.textContent = vectorLayerStatusText(entry);
+    });
+    updateLegend();
+  }
+
+  /**
+   * Describe a vector layer's load state for display.
+   *
+   * @param {object} entry Vector layer entry.
+   * @returns {string} Human-readable status.
+   * @sideEffects None.
+   */
+  function vectorLayerStatusText(entry) {
+    if (entry.sourceType === 'xyz-tiles') return 'Tiles load as the map moves.';
+    if (entry.loadState === 'loading') return 'Loading…';
+    if (entry.loadState === 'error') return `Error: ${entry.lastError}`;
+    if (entry.loadState === 'loaded') {
+      return `Loaded ${entry.featureCount} feature${entry.featureCount === 1 ? '' : 's'}${entry.loadedAt ? ` at ${entry.loadedAt.toLocaleTimeString()}` : ''}. Use Refresh to reload.`;
+    }
+    return 'Not loaded yet.';
+  }
+
+  /**
+   * Replace a vector layer's features with validated GeoJSON and mark it loaded.
+   *
+   * @param {object} entry Vector layer entry whose source type is not `xyz-tiles`.
+   * @param {object} data GeoJSON Feature or FeatureCollection from `fetchVectorLayerGeoJson`.
+   * @post The layer holds exactly `data`'s features; `loadState` is `loaded`, `loadedAt` and
+   *       `featureCount` are set, and `lastError` is cleared.
+   * @sideEffects Mutates the Leaflet layer and entry state.
+   */
+  function applyVectorLayerData(entry, data) {
+    const stagedLayer = L.geoJSON(data, entry.layer.options);
+    entry.layer.clearLayers();
+    stagedLayer.eachLayer(featureLayer => entry.layer.addLayer(featureLayer));
+    entry.featureCount = data.type === 'FeatureCollection' ? data.features.length : 1;
+    entry.loadedAt = new Date();
+    entry.loadState = 'loaded';
+    entry.lastError = '';
+    entry.authRequired = false;
+  }
+
+  /**
+   * Fetch (or re-fetch) a vector layer's GeoJSON and replace its features.
+   *
+   * GeoJSON-backed layers are loaded once when added or restored and again only when the user
+   * requests a refresh; they are not part of sheet polling.
+   *
+   * @param {object} entry Active vector layer entry.
+   * @returns {Promise<void>}
+   * @pre `entry` belongs to `vectorLayers`.
+   * @post On success the layer holds exactly the fetched features; on failure the previous
+   *       features are kept and `entry.loadState` is `error` with `entry.lastError` set.
+   *       Stale responses (superseded by a newer load or removal) are discarded.
+   * @sideEffects Network I/O, Leaflet layer mutation, status bar, legend, and modal status updates.
+   */
+  async function loadVectorLayer(entry) {
+    if (entry.sourceType === 'xyz-tiles') {
+      if (map.hasLayer(entry.layer)) entry.layer.redraw();
+      return;
+    }
+    const token = ++entry.loadToken;
+    entry.loadState = 'loading';
+    setStatus(`Loading ${entry.name}…`);
+    refreshVectorLayerViews();
+    try {
+      const data = await fetchVectorLayerGeoJson(entry);
+      if (token !== entry.loadToken || !vectorLayers.includes(entry)) return;
+      applyVectorLayerData(entry, data);
+      setStatus(`${entry.name} loaded (${entry.featureCount} feature${entry.featureCount === 1 ? '' : 's'}).`);
+    } catch (err) {
+      if (token !== entry.loadToken || !vectorLayers.includes(entry)) return;
+      console.error(`Error loading ${entry.name}:`, err);
+      entry.loadState = 'error';
+      entry.lastError = err && err.message ? err.message : String(err);
+      entry.authRequired = Boolean(err && err.code === 'vector-layer-auth');
+      setStatus(`Error loading ${entry.name}: ${entry.lastError}`);
+    }
+    refreshVectorLayerViews();
+  }
+
+  /**
+   * Add or remove a vector layer's Leaflet layer to match its `visible` flag.
+   *
+   * @param {object} entry Active vector layer entry.
+   * @sideEffects Mutates the Leaflet map.
+   */
+  function applyVectorLayerVisibility(entry) {
+    if (entry.visible && !map.hasLayer(entry.layer)) map.addLayer(entry.layer);
+    if (!entry.visible && map.hasLayer(entry.layer)) map.removeLayer(entry.layer);
+  }
+
+  /**
+   * Change a vector layer's color and restyle its features.
+   *
+   * @param {object} entry Active vector layer entry.
+   * @param {string} color Candidate hex color.
+   * @returns {boolean} True when the color was valid and applied.
+   * @sideEffects Restyles the Leaflet layer; callers persist state and refresh the legend.
+   */
+  function setVectorLayerColor(entry, color) {
+    const normalized = normalizeHexColor(color);
+    if (!normalized) return false;
+    entry.color = normalized;
+    if (typeof entry.layer.setStyle === 'function' && entry.sourceType !== 'xyz-tiles') {
+      entry.layer.setStyle(vectorLayerStyle(normalized));
+    }
+    return true;
+  }
+
+  /**
+   * Replace the active vector layers with the given configurations.
+   *
+   * Entries whose id, URL, and source type are unchanged are reused so their data is not
+   * re-fetched (for example on every shared-map poll); only new or changed sources load.
+   *
+   * @param {Array<object>} configs Normalized configurations.
+   * @pre `configs` came from `normalizeVectorLayerConfigs` (unique ids).
+   * @post `vectorLayers` mirrors `configs` in order; removed layers are off the map; visibility,
+   *       names, and colors match; new GeoJSON sources have started loading.
+   * @sideEffects Mutates Leaflet layers and starts network requests. Does not persist or render
+   *              the legend; callers do so.
+   */
+  function setVectorLayers(configs) {
+    const nextEntries = configs.map(config => {
+      const existing = vectorLayers.find(entry => entry.id === config.id &&
+        entry.url === config.url && entry.sourceType === config.sourceType);
+      if (!existing) return createVectorLayerEntry(config);
+      existing.name = config.name;
+      existing.visible = config.visible;
+      if (existing.color !== config.color) setVectorLayerColor(existing, config.color);
+      return existing;
+    });
+    vectorLayers.forEach(entry => {
+      if (!nextEntries.includes(entry) && map.hasLayer(entry.layer)) map.removeLayer(entry.layer);
+    });
+    vectorLayers = nextEntries;
+    vectorLayers.forEach(entry => {
+      applyVectorLayerVisibility(entry);
+      if (entry.loadState === 'idle') loadVectorLayer(entry);
+    });
+  }
+
+  /**
+   * Serialize the active vector layers for persistence, map files, and shared maps.
+   *
+   * @returns {Array<object>} Configurations without runtime data, credentials, or features.
+   * @sideEffects None.
+   */
+  function serializeVectorLayers() {
+    return vectorLayers.map(entry => ({
+      id: entry.id,
+      name: entry.name,
+      url: entry.url,
+      sourceType: entry.sourceType,
+      color: entry.color,
+      visible: entry.visible !== false
+    }));
+  }
+
+  /**
+   * Retry Google Drive vector layers that failed because the user was not signed in.
+   *
+   * @pre The user has just signed in with Google.
+   * @sideEffects Starts network requests for affected layers.
+   */
+  function retryVectorLayersAfterSignIn() {
+    vectorLayers
+      .filter(entry => entry.sourceType === 'drive-geojson' && entry.loadState === 'error' && entry.authRequired)
+      .forEach(entry => loadVectorLayer(entry));
+  }
 
   let currentBaseLayer = baseLayers['OpenStreetMap'];
   let mapLayersControl = null;
@@ -4447,6 +4970,7 @@ const ALL_FA_ICONS = [
           const expiresIn = (parseInt(resp.expires_in, 10) || 3600) * 1000;
           googleTokenExpiry = Date.now() + expiresIn - 60000;
           updateOAuthUI();
+          retryVectorLayersAfterSignIn();
           if (callback) callback();
         }
       });
@@ -4696,6 +5220,7 @@ const ALL_FA_ICONS = [
       enabledThirdPartyLayers: Object.entries(thirdPartyLayers)
         .filter(([, config]) => map.hasLayer(config.layer))
         .map(([name]) => name),
+      vectorLayers: serializeVectorLayers(),
       showClosedIncidents,
       pollIntervalMs,
       geocoderUrl: savedGeocoderUrl,
@@ -5103,6 +5628,9 @@ const ALL_FA_ICONS = [
   function updateReadOnlyUI() {
     const disableIds = [
       'btn-add-sheet',
+      'btn-add-vector-layer',
+      'vector-layer-title-input',
+      'vector-layer-url-input',
       'btn-change-sheet',
       'btn-clear-features',
       'btn-custom-features',
@@ -6004,6 +6532,7 @@ const ALL_FA_ICONS = [
       },
       baseLayer: baseLayerName,
       enabledThirdPartyLayers,
+      vectorLayers: serializeVectorLayers(),
       showClosedIncidents,
       customFeatures: customFeatures.map(feature => ({
         id: feature.id,
@@ -6604,6 +7133,7 @@ const ALL_FA_ICONS = [
 
     const importedSheets = parsed.sheets.map(validateImportedSheet);
     const importedCustomFeatures = normalizeImportedCustomFeatures(parsed.customFeatures);
+    const importedVectorLayers = normalizeVectorLayerConfigs(parsed.vectorLayers);
     remoteApplyInProgress = options.remote === true;
     try {
       sheets = importedSheets;
@@ -6649,6 +7179,7 @@ const ALL_FA_ICONS = [
       saveCustomFeatures();
       renderAllCustomFeatures();
       renderCustomFeatureList();
+      setVectorLayers(importedVectorLayers);
       const numericIds = importedSheets
         .map(sheet => Number.parseInt(sheet.id.replace(/^sheet_/, ''), 10))
         .filter(Number.isInteger);
@@ -7111,6 +7642,30 @@ const ALL_FA_ICONS = [
           }
         });
       }
+    });
+    vectorLayers.forEach(entry => {
+      if (entry.loadState === 'error' && !entry.loadedAt) return;
+      const isTiles = entry.sourceType === 'xyz-tiles';
+      const isLoading = entry.loadState === 'loading';
+      const errorHtml = entry.loadState === 'error'
+        ? `<i class="fa-solid fa-triangle-exclamation legend-vector-error" title="${escHtml(entry.lastError)}" aria-label="Load error: ${escHtml(entry.lastError)}"></i>`
+        : '';
+      const refreshHtml = isTiles
+        ? ''
+        : `
+            <button type="button" class="legend-vector-refresh" data-vector-layer-refresh="${escHtml(entry.id)}" title="Reload ${escHtml(entry.name)} data" aria-label="Reload ${escHtml(entry.name)} data" ${isLoading ? 'disabled' : ''}>
+              <i class="fa-solid fa-rotate${isLoading ? ' fa-spin' : ''}" aria-hidden="true"></i>
+            </button>
+          `;
+      itemsHtml += `
+        <div class="legend-item legend-vector-item" title="${escHtml(entry.name)}">
+          <input type="checkbox" class="legend-layer-toggle" data-vector-layer-id="${escHtml(entry.id)}" aria-label="Show ${escHtml(entry.name)} layer" ${entry.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
+          <span class="legend-icon" style="background-color: ${sanitizeLegendColor(entry.color)};"><i class="fa-solid ${isTiles ? 'fa-layer-group' : 'fa-draw-polygon'}"></i></span>
+          <span class="legend-sheet-name">${escHtml(entry.name)}</span>
+          ${errorHtml}
+          ${refreshHtml}
+        </div>
+      `;
     });
     let thirdPartyItemsHtml = '';
     Object.entries(thirdPartyLayers).forEach(([layerName, config]) => {
@@ -8629,6 +9184,14 @@ const ALL_FA_ICONS = [
         updateClosedMarkersVisibility();
       }
     }
+    if (e.target && e.target.dataset.vectorLayerId && !mapIsReadOnly) {
+      const entry = vectorLayers.find(candidate => candidate.id === e.target.dataset.vectorLayerId);
+      if (entry) {
+        entry.visible = e.target.checked;
+        applyVectorLayerVisibility(entry);
+        persistAppState();
+      }
+    }
     if (e.target && e.target.dataset.thirdPartyLayer) {
       const layerConfig = thirdPartyLayers[e.target.dataset.thirdPartyLayer];
       if (layerConfig) {
@@ -8649,6 +9212,13 @@ const ALL_FA_ICONS = [
         }
       }
     }
+  });
+
+  document.addEventListener('click', function (e) {
+    const refreshButton = e.target && e.target.closest ? e.target.closest('[data-vector-layer-refresh]') : null;
+    if (!refreshButton) return;
+    const entry = vectorLayers.find(candidate => candidate.id === refreshButton.dataset.vectorLayerRefresh);
+    if (entry) loadVectorLayer(entry);
   });
 
   document.addEventListener('click', function (e) {
@@ -11433,6 +12003,7 @@ const ALL_FA_ICONS = [
     sheets.forEach(sheet => {
       sheetsContainer.appendChild(renderSheetCard(sheet));
     });
+    renderVectorLayerCards();
     // Update remove button visibility
     const removeButtons = sheetsContainer.querySelectorAll('.btn-remove-sheet');
     removeButtons.forEach(btn => {
@@ -11451,6 +12022,231 @@ const ALL_FA_ICONS = [
     sheets.push(newSheet);
     renderSheetsModal();
   });
+
+  const vectorLayersContainer = document.getElementById('vector-layers-container');
+  const vectorLayerTitleInput = document.getElementById('vector-layer-title-input');
+  const vectorLayerUrlInput = document.getElementById('vector-layer-url-input');
+  const vectorLayerDetectStatus = document.getElementById('vector-layer-detect-status');
+  const btnAddVectorLayer = document.getElementById('btn-add-vector-layer');
+  let savedVectorLayersSnapshot = null;
+  let sheetModalSessionToken = 0;
+
+  /**
+   * Render one setup-modal card for a vector layer.
+   *
+   * @param {object} entry Active vector layer entry.
+   * @returns {HTMLElement} Card element with title, color, refresh, and remove controls.
+   * @pre `entry` belongs to `vectorLayers`.
+   * @post Edits apply to the map immediately and are persisted; read-only maps disable editing.
+   * @sideEffects Creates DOM and registers event listeners.
+   */
+  function renderVectorLayerCard(entry) {
+    const card = document.createElement('div');
+    card.className = 'sheet-card vector-layer-card';
+    card.dataset.vectorLayerId = entry.id;
+    const isTiles = entry.sourceType === 'xyz-tiles';
+    card.innerHTML = `
+      <div class="sheet-card-header">
+        <div class="sheet-card-title-group">
+          <button type="button" class="sheet-badge-preview vector-layer-color-btn" style="background-color: ${sanitizeLegendColor(entry.color)};" title="Choose layer color" aria-label="Choose ${escHtml(entry.name)} color" aria-expanded="false">
+            <i class="fa-solid ${isTiles ? 'fa-layer-group' : 'fa-draw-polygon'}"></i>
+          </button>
+          <input type="text" class="text-input sheet-name-input vector-layer-name-input" value="${escHtml(entry.name)}" placeholder="Layer title" aria-label="Layer title" />
+        </div>
+        <div class="sheet-card-actions">
+          <button type="button" class="btn-refresh-sheet vector-layer-refresh ${isTiles ? 'hidden' : ''}" title="Reload this layer's data now">
+            <i class="fa-solid fa-rotate"></i> Refresh
+          </button>
+          <button type="button" class="btn-remove-sheet vector-layer-remove">
+            <i class="fa-solid fa-trash"></i> Remove
+          </button>
+        </div>
+      </div>
+      <div class="category-options-note">
+        <strong>${escHtml(VECTOR_LAYER_SOURCE_LABELS[entry.sourceType])}:</strong>
+        <span class="vector-layer-url-text">${escHtml(entry.url)}</span>
+      </div>
+      <div class="category-options-note vector-layer-status" data-vector-layer-id="${escHtml(entry.id)}">${escHtml(vectorLayerStatusText(entry))}</div>
+      ${isTiles ? '<div class="category-options-note">Tile images are drawn as published; the color identifies the layer in the legend.</div>' : ''}
+      <div class="vector-layer-color-picker hidden"></div>
+    `;
+    const colorBtn = card.querySelector('.vector-layer-color-btn');
+    const nameInput = card.querySelector('.vector-layer-name-input');
+    const refreshBtn = card.querySelector('.vector-layer-refresh');
+    const removeBtn = card.querySelector('.vector-layer-remove');
+    const pickerContainer = card.querySelector('.vector-layer-color-picker');
+
+    [colorBtn, nameInput, removeBtn].forEach(el => { el.disabled = mapIsReadOnly; });
+
+    refreshBtn.addEventListener('click', function () {
+      loadVectorLayer(entry);
+    });
+    nameInput.addEventListener('change', function () {
+      entry.name = nameInput.value.trim() || defaultVectorLayerName({ kind: entry.sourceType, url: entry.url });
+      nameInput.value = entry.name;
+      persistAppState();
+      updateLegend();
+    });
+    colorBtn.addEventListener('click', function () {
+      if (mapIsReadOnly) return;
+      const willShow = pickerContainer.classList.contains('hidden');
+      pickerContainer.classList.toggle('hidden', !willShow);
+      colorBtn.setAttribute('aria-expanded', String(willShow));
+      if (willShow) {
+        buildColorPicker(pickerContainer, entry.color, function (color) {
+          if (!setVectorLayerColor(entry, color)) return;
+          colorBtn.style.backgroundColor = entry.color;
+          persistAppState();
+          updateLegend();
+        }, { colorName: entry.name, showHelp: false });
+      }
+    });
+    removeBtn.addEventListener('click', function () {
+      if (mapIsReadOnly) return;
+      setVectorLayers(serializeVectorLayers().filter(config => config.id !== entry.id));
+      persistAppState();
+      updateLegend();
+      renderVectorLayerCards();
+    });
+    return card;
+  }
+
+  /**
+   * Render all vector layer cards in the setup modal.
+   *
+   * @sideEffects Replaces the vector layer container contents.
+   */
+  function renderVectorLayerCards() {
+    vectorLayersContainer.innerHTML = '';
+    vectorLayers.forEach(entry => vectorLayersContainer.appendChild(renderVectorLayerCard(entry)));
+  }
+
+  /**
+   * Show what kind of source the URL field currently contains.
+   *
+   * @sideEffects Updates the detection status text.
+   */
+  function updateVectorLayerDetectStatus() {
+    const value = vectorLayerUrlInput.value.trim();
+    if (!value) {
+      setVectorLayerDetectStatus('');
+      return;
+    }
+    try {
+      const detected = detectDataSourceUrl(value);
+      setVectorLayerDetectStatus(detected.kind === 'sheet'
+        ? 'Detected: Google Sheet (will be added as a sheet).'
+        : `Detected: ${VECTOR_LAYER_SOURCE_LABELS[detected.kind]}.` +
+          (detected.kind === 'drive-geojson' && !isGoogleAuthenticated() ? ' Sign in with Google before adding it.' : ''));
+    } catch (err) {
+      setVectorLayerDetectStatus(err.message, true);
+    }
+  }
+
+  /**
+   * Show a message under the add-layer fields, styled as an error when requested.
+   *
+   * @param {string} message Text to display; blank clears the message.
+   * @param {boolean} [isError] Whether the message reports a failure.
+   * @sideEffects Updates the add-layer status element.
+   */
+  function setVectorLayerDetectStatus(message, isError = false) {
+    vectorLayerDetectStatus.textContent = message;
+    vectorLayerDetectStatus.classList.toggle('vector-layer-detect-error', isError === true);
+  }
+
+  /**
+   * Add the URL in the setup modal as a sheet or a vector layer, based on its detected type.
+   *
+   * GeoJSON-backed sources (including Google Drive files) are fetched before the layer is
+   * added, so sources that cannot be read with the current credentials are reported in the
+   * dialog immediately and never appear in the legend.
+   *
+   * @returns {Promise<void>}
+   * @pre The map is editable and the setup modal is open.
+   * @post Google Sheet URLs append a sheet card. Tile URLs, and GeoJSON sources whose data loaded,
+   *       are appended, persisted, and shown in the legend. Invalid or unreadable URLs leave
+   *       state and inputs unchanged and show the reason as an error in the dialog.
+   * @sideEffects Mutates sheets or vector layers, DOM, persisted state, and performs network requests.
+   */
+  async function addLayerFromUrl() {
+    if (mapIsReadOnly || btnAddVectorLayer.disabled) return;
+    const modalSessionToken = sheetModalSessionToken;
+    const title = vectorLayerTitleInput.value.trim();
+    let detected;
+    try {
+      detected = detectDataSourceUrl(vectorLayerUrlInput.value);
+    } catch (err) {
+      setVectorLayerDetectStatus(err.message, true);
+      return;
+    }
+    if (detected.kind === 'sheet') {
+      const newSheet = createSheet(title || undefined, detected.url);
+      sheets.push(newSheet);
+      renderSheetsModal();
+      setVectorLayerDetectStatus(`Added Google Sheet "${newSheet.name}" above; choose its columns, then Save & Load Map.`);
+      vectorLayerTitleInput.value = '';
+      vectorLayerUrlInput.value = '';
+      return;
+    }
+    const config = normalizeVectorLayerConfig({
+      id: nextVectorLayerId(),
+      name: title || defaultVectorLayerName(detected),
+      url: detected.url,
+      color: COLOR_PALETTE[vectorLayers.length % COLOR_PALETTE.length],
+      visible: true
+    }, vectorLayers.length);
+    if (!config) {
+      setVectorLayerDetectStatus('This URL cannot be used as a map layer.', true);
+      return;
+    }
+    const entry = createVectorLayerEntry(config);
+    if (config.sourceType !== 'xyz-tiles') {
+      btnAddVectorLayer.disabled = true;
+      setVectorLayerDetectStatus(config.sourceType === 'drive-geojson'
+        ? 'Checking access to the Google Drive file…'
+        : 'Loading layer data…');
+      try {
+        const data = await fetchVectorLayerGeoJson(entry);
+        if (modalSessionToken !== sheetModalSessionToken) return;
+        applyVectorLayerData(entry, data);
+      } catch (err) {
+        if (modalSessionToken !== sheetModalSessionToken) return;
+        console.error(`Could not add ${config.name}:`, err);
+        setVectorLayerDetectStatus(`Could not add "${config.name}": ${err && err.message ? err.message : String(err)}`, true);
+        return;
+      } finally {
+        if (modalSessionToken === sheetModalSessionToken) {
+          btnAddVectorLayer.disabled = mapIsReadOnly;
+        }
+      }
+      if (modalSessionToken !== sheetModalSessionToken) return;
+      if (mapIsReadOnly || sheetModal.classList.contains('hidden')) {
+        setVectorLayerDetectStatus('');
+        return;
+      }
+      if (vectorLayers.some(existing => existing.id === entry.id)) {
+        entry.id = nextVectorLayerId();
+      }
+    }
+    vectorLayers.push(entry);
+    applyVectorLayerVisibility(entry);
+    persistAppState();
+    updateLegend();
+    renderVectorLayerCards();
+    setVectorLayerDetectStatus(`Added ${VECTOR_LAYER_SOURCE_LABELS[config.sourceType]} "${config.name}".`);
+    vectorLayerTitleInput.value = '';
+    vectorLayerUrlInput.value = '';
+  }
+
+  vectorLayerUrlInput.addEventListener('input', updateVectorLayerDetectStatus);
+  vectorLayerUrlInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      addLayerFromUrl();
+    }
+  });
+  btnAddVectorLayer.addEventListener('click', addLayerFromUrl);
 
   /**
    * check local addresses.
@@ -11606,6 +12402,7 @@ const ALL_FA_ICONS = [
     sheetCancelBtn.classList.remove('hidden');
     if (sheetCloseBtn) sheetCloseBtn.classList.remove('hidden');
 
+    sheetModalSessionToken += 1;
     sheetModal.classList.add('hidden');
     updateLegend();
     setStatus(configuredSheets.length > 0 ? 'Loading…' : 'Map ready — no Google Sheets configured.');
@@ -11621,7 +12418,11 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
    */
   function openSheetModal() {
+    sheetModalSessionToken += 1;
+    btnAddVectorLayer.disabled = mapIsReadOnly;
     savedSheetsSnapshot = JSON.parse(JSON.stringify(sheets));
+    savedVectorLayersSnapshot = serializeVectorLayers();
+    setVectorLayerDetectStatus('');
     savedModalStateSnapshot = {
       selectedDisasterModeId,
       geocoderUrl: savedGeocoderUrl,
@@ -11652,6 +12453,10 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects on invalid required input; recoverable failures are reported explicitly.
    */
   function cancelSheetModal() {
+    sheetModalSessionToken += 1;
+    if (savedVectorLayersSnapshot) {
+      setVectorLayers(savedVectorLayersSnapshot);
+    }
     if (savedSheetsSnapshot) {
       sheets = JSON.parse(JSON.stringify(savedSheetsSnapshot));
       renderSheetsModal();
@@ -11666,6 +12471,8 @@ const ALL_FA_ICONS = [
       renderDisasterModePicker();
       updateGeocoderUi();
     }
+    persistAppState();
+    updateLegend();
     clearError();
     sheetModal.classList.add('hidden');
   }
@@ -12411,6 +13218,8 @@ const ALL_FA_ICONS = [
         await importMapSnapshot(file);
       } catch (err) {
         showError(`Could not load map file: ${err.message}`);
+        sheetModalSessionToken += 1;
+        btnAddVectorLayer.disabled = mapIsReadOnly;
         sheetModal.classList.remove('hidden');
       }
     });
@@ -12646,6 +13455,8 @@ const ALL_FA_ICONS = [
     loadThirdPartyLayer(layerName);
   });
   if (clearedIncompatibleSavedThirdPartyLayer) persistAppState();
+  setVectorLayers(normalizeVectorLayerConfigs(savedAppState && savedAppState.vectorLayers));
+  renderVectorLayerCards();
   updateLegend();
   if (sharedMapState.fileId) {
     ensureGoogleAuth()
