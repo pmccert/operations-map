@@ -2597,6 +2597,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   const fieldTeamMode = urlParams.get('fieldteam') === '1';
   const hasStartupModeParam = !fieldTeamMode && urlParams.has('startupmode');
   const startupModeIdFromUrl = hasStartupModeParam ? urlParams.get('startupmode') : null;
+  let startupModeFromUrlIsValid = false;
   if (fieldTeamMode) document.body.classList.add('field-team-mode');
   let fieldTeamSheetId = null;
   let fieldTeamAssignmentColumn = -1;
@@ -2693,7 +2694,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
   }
 
-  const savedAppState = fieldTeamMode || hasStartupModeParam ? null : readAppState();
+  const savedAppState = fieldTeamMode ? null : readAppState();
   let savedGeocoderUrl = '';
   let savedGeocoderOverridden = false;
   let disasterModes = { version: 1, defaultModeId: '', modes: [] };
@@ -11616,18 +11617,26 @@ const ALL_FA_ICONS = [
     }
     disasterModes = normalizeDisasterModesData(await response.json());
     disasterModesLoadError = '';
-    if (hasStartupModeParam && !disasterModes.modes.some(mode => mode.id === startupModeIdFromUrl)) {
+    const startupModeFromUrl = hasStartupModeParam
+      ? disasterModes.modes.find(mode => mode.id === startupModeIdFromUrl)
+      : null;
+    startupModeFromUrlIsValid = Boolean(startupModeFromUrl);
+    if (hasStartupModeParam && !startupModeFromUrlIsValid) {
       const updatedUrl = new URL(window.location.href);
       updatedUrl.searchParams.delete('startupmode');
       window.history.replaceState(window.history.state, '', updatedUrl.href);
-      selectedDisasterModeId = disasterModes.defaultModeId;
+      selectedDisasterModeId = savedAppState && typeof savedAppState.disasterModeId === 'string'
+        ? savedAppState.disasterModeId
+        : disasterModes.defaultModeId;
+    } else if (startupModeFromUrl) {
+      selectedDisasterModeId = startupModeFromUrl.id;
     }
     if (!disasterModes.modes.some(mode => mode.id === selectedDisasterModeId)) {
       selectedDisasterModeId = disasterModes.defaultModeId;
     }
     pendingDisasterRuntime = Object.assign(
       buildRuntimeConfigFromPreset(getSelectedDisasterMode() ? getSelectedDisasterMode().preset : null),
-      buildRuntimeConfigFromSavedState(savedAppState)
+      startupModeFromUrlIsValid ? {} : buildRuntimeConfigFromSavedState(savedAppState)
     );
     renderDisasterModePicker();
   }
@@ -12548,13 +12557,7 @@ const ALL_FA_ICONS = [
     if (e.key === 'Enter') handleSubmit();
   });
 
-  const shouldAutoLoadSavedMapState = !openedFromSharedMapUrl &&
-    Boolean(savedAppState && (sheets.length === 0 || sheets.some(sheet => sheet.rawUrl)));
-
   renderSheetsModal();
-  if (!fieldTeamMode && !shouldAutoLoadSavedMapState && !openedFromSharedMapUrl) {
-    openSheetModal();
-  }
   if (savedAppState && savedAppState.geocoderOverridden && typeof savedAppState.geocoderUrl === 'string') {
     isOverridden = true;
     savedGeocoderOverridden = true;
@@ -12569,14 +12572,20 @@ const ALL_FA_ICONS = [
       pollIntervalMs = DEFAULT_POLL_INTERVAL_MS;
     }
   }
+  let shouldAutoLoadSavedMapState = false;
   const startupInitializationPromise = loadDisasterModes()
     .then(function () {
+      shouldAutoLoadSavedMapState = !openedFromSharedMapUrl && !startupModeFromUrlIsValid &&
+        Boolean(savedAppState && (sheets.length === 0 || sheets.some(sheet => sheet.rawUrl)));
       if (fieldTeamMode) {
         renderDisasterModePicker();
-      } else if (!hasSavedSheetsState) {
+      } else if (startupModeFromUrlIsValid || !hasSavedSheetsState) {
         applyDisasterModeSelection(selectedDisasterModeId);
       } else {
         renderDisasterModePicker();
+      }
+      if (!fieldTeamMode && !shouldAutoLoadSavedMapState && !openedFromSharedMapUrl) {
+        openSheetModal();
       }
     })
     .then(checkLocalAddresses)
