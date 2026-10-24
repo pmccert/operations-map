@@ -4999,6 +4999,8 @@ const ALL_FA_ICONS = [
         callback: (resp) => {
           if (resp.error) {
             console.error('Google OAuth error:', resp);
+            googleUserEmail = null;
+            updateOAuthUI();
             if (onError) onError(resp);
             return;
           }
