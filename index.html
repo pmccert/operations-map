@@ -446,6 +446,26 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       box-shadow: 0 0 0 2px rgba(44, 123, 182, 0.15);
       background: #eef6fc;
     }
+    .disaster-mode-option.secondary {
+      border-color: #e2e8f0;
+      background: #f8fafc;
+    }
+    .disaster-mode-option.secondary.active {
+      border-color: #2c7bb6;
+      box-shadow: 0 0 0 2px rgba(44, 123, 182, 0.15);
+      background: #eef6fc;
+    }
+    .disaster-mode-option.secondary:hover:not(.active) {
+      border-color: #94a3b8;
+      background: #f1f5f9;
+    }
+    .disaster-mode-option.secondary .disaster-mode-option-icon {
+      background: #64748b;
+      box-shadow: none;
+    }
+    .disaster-mode-option.secondary .disaster-mode-option-description {
+      color: #64748b;
+    }
     .disaster-mode-option-icon {
       width: 40px;
       height: 40px;
@@ -11546,10 +11566,15 @@ const ALL_FA_ICONS = [
       disasterModePicker.innerHTML = '<div class="disaster-mode-status">Loading disaster modes…</div>';
       return;
     }
-    disasterModes.modes.forEach(mode => {
+    const orderedModes = disasterModes.modes.slice().sort((modeA, modeB) =>
+      Number(modeA.id === 'blank-map') - Number(modeB.id === 'blank-map')
+    );
+    orderedModes.forEach(mode => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'disaster-mode-option' + (mode.id === selectedDisasterModeId ? ' active' : '');
+      button.className = 'disaster-mode-option' +
+        (mode.id === 'blank-map' ? ' secondary' : '') +
+        (mode.id === selectedDisasterModeId ? ' active' : '');
       button.setAttribute('aria-pressed', mode.id === selectedDisasterModeId ? 'true' : 'false');
       button.disabled = mapIsReadOnly;
       const iconSpan = document.createElement('span');
