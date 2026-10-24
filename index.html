@@ -2595,6 +2595,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   const openedFromSharedMapUrl = Boolean(initialSharedMapFileId);
   const forcedViewerMode = urlParams.get('mode') === 'view';
   const fieldTeamMode = urlParams.get('fieldteam') === '1';
+  const hasStartupModeParam = !fieldTeamMode && urlParams.has('startupmode');
+  const startupModeIdFromUrl = hasStartupModeParam ? urlParams.get('startupmode') : null;
   if (fieldTeamMode) document.body.classList.add('field-team-mode');
   let fieldTeamSheetId = null;
   let fieldTeamAssignmentColumn = -1;
@@ -2691,15 +2693,17 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
   }
 
-  const savedAppState = fieldTeamMode ? null : readAppState();
+  const savedAppState = fieldTeamMode || hasStartupModeParam ? null : readAppState();
   let savedGeocoderUrl = '';
   let savedGeocoderOverridden = false;
   let disasterModes = { version: 1, defaultModeId: '', modes: [] };
   let disasterModesLoadError = '';
   let disasterModesLoadPending = true;
-  let selectedDisasterModeId = savedAppState && typeof savedAppState.disasterModeId === 'string'
-    ? savedAppState.disasterModeId
-    : '';
+  let selectedDisasterModeId = startupModeIdFromUrl !== null
+    ? startupModeIdFromUrl
+    : savedAppState && typeof savedAppState.disasterModeId === 'string'
+      ? savedAppState.disasterModeId
+      : '';
   let pendingDisasterRuntime = {};
   let savedModalStateSnapshot = null;
 
@@ -11612,6 +11616,12 @@ const ALL_FA_ICONS = [
     }
     disasterModes = normalizeDisasterModesData(await response.json());
     disasterModesLoadError = '';
+    if (hasStartupModeParam && !disasterModes.modes.some(mode => mode.id === startupModeIdFromUrl)) {
+      const updatedUrl = new URL(window.location.href);
+      updatedUrl.searchParams.delete('startupmode');
+      window.history.replaceState(window.history.state, '', updatedUrl.href);
+      selectedDisasterModeId = disasterModes.defaultModeId;
+    }
     if (!disasterModes.modes.some(mode => mode.id === selectedDisasterModeId)) {
       selectedDisasterModeId = disasterModes.defaultModeId;
     }
