@@ -329,6 +329,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       padding-left: 10px;
       font-size: 0.86rem;
     }
+    .fieldteam-details-navigation-choices { margin-top: -6px; }
     .fieldteam-details-fields { width: 100%; border-collapse: collapse; font-size: 0.9rem; line-height: 1.4; }
     .fieldteam-details-fields th,
     .fieldteam-details-fields td {
@@ -2543,7 +2544,15 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       <button type="button" id="fieldteam-details-open-map" class="fieldteam-button fieldteam-details-action">
         Open in full map
       </button>
+      <a id="fieldteam-details-navigate" class="fieldteam-button fieldteam-details-action">
+        Navigate
+      </a>
     </div>
+    <nav id="fieldteam-details-navigation-choices" class="fieldteam-details-actions fieldteam-details-navigation-choices hidden" aria-label="Choose a navigation app">
+      <a id="fieldteam-details-navigate-google" class="fieldteam-button fieldteam-details-action">Google Maps</a>
+      <a id="fieldteam-details-navigate-apple" class="fieldteam-button fieldteam-details-action">Apple Maps</a>
+      <a id="fieldteam-details-navigate-waze" class="fieldteam-button fieldteam-details-action">Waze</a>
+    </nav>
     <table class="fieldteam-details-fields" aria-label="Incident details">
       <tbody id="fieldteam-details-fields"></tbody>
     </table>
@@ -2624,6 +2633,11 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   const fieldTeamDetailsActions = document.getElementById('fieldteam-details-actions');
   const fieldTeamDetailsMapJump = document.getElementById('fieldteam-details-map-jump');
   const fieldTeamDetailsOpenMap = document.getElementById('fieldteam-details-open-map');
+  const fieldTeamDetailsNavigate = document.getElementById('fieldteam-details-navigate');
+  const fieldTeamDetailsNavigationChoices = document.getElementById('fieldteam-details-navigation-choices');
+  const fieldTeamDetailsNavigateGoogle = document.getElementById('fieldteam-details-navigate-google');
+  const fieldTeamDetailsNavigateApple = document.getElementById('fieldteam-details-navigate-apple');
+  const fieldTeamDetailsNavigateWaze = document.getElementById('fieldteam-details-navigate-waze');
   const fieldTeamDetailsClose = document.getElementById('fieldteam-details-close');
   let fieldTeamDetailsMap = null;
   let fieldTeamDetailsMapMarker = null;
@@ -10070,6 +10084,24 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Lets mobile field-team users choose a navigation app before leaving the page.
+   *
+   * @param {MouseEvent} event Click on the Google Maps navigation link.
+   * @pre Navigation URLs are set for the active incident and the app-choice links exist.
+   * @post Mobile users see the app choices; desktop users follow the Google Maps link.
+   * @sideEffects Prevents mobile link navigation and reveals/focuses the app choices.
+   */
+  function handleFieldTeamNavigateClick(event) {
+    const isMobile = window.matchMedia('(pointer: coarse)').matches ||
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (!isMobile) return;
+    event.preventDefault();
+    fieldTeamDetailsNavigationChoices.classList.remove('hidden');
+    fieldTeamDetailsNavigate.setAttribute('aria-expanded', 'true');
+    fieldTeamDetailsNavigateGoogle.focus();
+  }
+
+  /**
    * Updates the displayed content for a normalized incident without changing dialog focus or visibility.
    *
    * @param {object} incident A normalized incident with `fields` and `fieldTeams` arrays.
@@ -10099,6 +10131,18 @@ const ALL_FA_ICONS = [
     });
     const hasCoordinates = Number.isFinite(incident.lat) && Number.isFinite(incident.lon);
     fieldTeamDetailsActions.classList.toggle('hidden', !hasCoordinates);
+    fieldTeamDetailsNavigationChoices.classList.add('hidden');
+    fieldTeamDetailsNavigate.setAttribute('aria-expanded', 'false');
+    if (hasCoordinates) {
+      const destination = `${incident.lat},${incident.lon}`;
+      fieldTeamDetailsNavigate.href =
+        `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`;
+      fieldTeamDetailsNavigateGoogle.href = fieldTeamDetailsNavigate.href;
+      fieldTeamDetailsNavigateApple.href =
+        `https://maps.apple.com/?daddr=${encodeURIComponent(destination)}`;
+      fieldTeamDetailsNavigateWaze.href =
+        `https://waze.com/ul?ll=${encodeURIComponent(destination)}&navigate=yes`;
+    }
     renderFieldTeamDetailsMap(incident);
   }
 
@@ -10178,7 +10222,9 @@ const ALL_FA_ICONS = [
         !fieldTeamDetailsBackdrop || !fieldTeamDetailsDialog || !fieldTeamDetailsTitle ||
         !fieldTeamDetailsMeta || !fieldTeamDetailsFields || !fieldTeamDetailsClose ||
         !fieldTeamDetailsMapElement || !fieldTeamDetailsMapEmpty || !fieldTeamDetailsActions ||
-        !fieldTeamDetailsMapSection || !fieldTeamDetailsMapJump || !fieldTeamDetailsOpenMap) {
+        !fieldTeamDetailsMapSection || !fieldTeamDetailsMapJump || !fieldTeamDetailsOpenMap ||
+        !fieldTeamDetailsNavigate || !fieldTeamDetailsNavigationChoices ||
+        !fieldTeamDetailsNavigateGoogle || !fieldTeamDetailsNavigateApple || !fieldTeamDetailsNavigateWaze) {
       throw new Error('Field-team page controls are unavailable.');
     }
     const sourceMode = disasterModes.modes.find(mode =>
@@ -10222,6 +10268,9 @@ const ALL_FA_ICONS = [
       fieldTeamDetailsMapElement.focus();
     });
     fieldTeamDetailsOpenMap.addEventListener('click', openFieldTeamIncidentOnMap);
+    fieldTeamDetailsNavigate.setAttribute('aria-controls', fieldTeamDetailsNavigationChoices.id);
+    fieldTeamDetailsNavigate.setAttribute('aria-expanded', 'false');
+    fieldTeamDetailsNavigate.addEventListener('click', handleFieldTeamNavigateClick);
     fieldTeamDetailsBackdrop.addEventListener('click', function (event) {
       if (event.target === fieldTeamDetailsBackdrop) closeFieldTeamIncidentDetails();
     });
