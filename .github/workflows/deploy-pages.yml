@@ -63,6 +63,9 @@ jobs:
     needs:
       - lint
       - test-python
+    # `always()` lets this job run for pull_request_target, where both dependencies are skipped.
+    # For PRs, allow cleanup on close and preview updates only from this repository.
+    # For production updates, require a main-branch push or manual run and successful checks.
     if: >-
       always() &&
       (
@@ -161,6 +164,7 @@ jobs:
               path = os.path.join(site_dir, 'index.html')
               if os.path.islink(path):
                   raise SystemExit(f'{path} must not be a symlink')
+              repository = os.environ['GITHUB_REPOSITORY']
               h = subprocess.check_output(
                   ['git', '-C', site_dir, 'rev-parse', '--short', 'HEAD'], text=True
               ).strip()
@@ -169,8 +173,8 @@ jobs:
               ).strip()
               with open(path, 'r', encoding='utf-8') as f:
                   content = f.read()
-              content = re.sub(r'<a\\s+([^>]*?)href=\"https://github\\.com/phargogh/pmccert-map-data-from-google-sheet/commit/[^\"]*\"([^>]*)>[^<]*</a>',
-                               fr'<a \\1href=\"https://github.com/phargogh/pmccert-map-data-from-google-sheet/commit/{h}\"\\2>{h}</a>',
+              content = re.sub(r'<a\\s+([^>]*?)href=\"https://github\\.com/' + re.escape(repository) + r'/commit/[^\"]*\"([^>]*)>[^<]*</a>',
+                               fr'<a \\1href=\"https://github.com/{repository}/commit/{h}\"\\2>{h}</a>',
                                content)
               content = re.sub(r'(<meta\\s+name=\"app-version\"\\s+content=\")[^\"]*(\")',
                                fr'\\g<1>{h}\\g<2>',
