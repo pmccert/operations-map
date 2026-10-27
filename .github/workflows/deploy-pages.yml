@@ -204,6 +204,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_ACTION: ${{ github.event.action }}
         run: |
           set -euo pipefail
           mkdir state
@@ -237,7 +238,7 @@ jobs:
             fi
 
             if [[ "$GITHUB_EVENT_NAME" == "pull_request_target" ]]; then
-              if [[ "$GITHUB_EVENT_ACTION" == "closed" ]]; then
+              if [[ "$PR_ACTION" == "closed" ]]; then
                 rm -rf -- "state/${preview_dir}"
               else
                 mkdir -p "state/${preview_dir}"
