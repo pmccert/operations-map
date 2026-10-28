@@ -183,6 +183,9 @@ sheet, and all row field values.
    * **Earthquake**, **Evacuation**, and **Snow Emergency** each preload the
      **Incidents**, **Traffic**, and **Field Teams** sheets, with their category
      columns and colors configured.
+   Alternatively, add `?startupmode=earthquake` to the URL to select a startup
+   disaster mode by its ID in `assets/disaster-modes.json`. An unknown mode ID
+   is removed from the URL and the default mode is selected.
 3. Review or edit a preloaded **Google Sheet URL**, or click **+ Add Another Sheet** to add your own.
    The app auto-detects sheet columns and selects matching Location, Status, and Label columns for each sheet.
 4. Click a sheet's colored icon to open the appearance dialog, then choose or
