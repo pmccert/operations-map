@@ -1759,6 +1759,46 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       cursor: not-allowed;
       box-shadow: none;
     }
+    .location-search-form {
+      display: flex;
+      gap: 4px;
+      margin-top: 6px;
+      padding: 5px;
+      background: rgba(255,255,255,0.96);
+      border: 1px solid #aaa;
+      border-radius: 5px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+    }
+    .location-search-input {
+      width: min(250px, calc(100vw - 150px));
+      min-width: 0;
+      padding: 6px 8px;
+      border: 1px solid #aaa;
+      border-radius: 4px;
+      font: inherit;
+      font-size: 0.85rem;
+    }
+    .location-search-input:focus-visible,
+    .location-search-button:focus-visible {
+      outline: 2px solid #1a73e8;
+      outline-offset: 2px;
+    }
+    .location-search-status {
+      max-width: 310px;
+      margin-top: 4px;
+      padding: 4px 7px;
+      border-radius: 4px;
+      background: rgba(255,255,255,0.96);
+      color: #333;
+      font-size: 0.82rem;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+    }
+    .location-search-status:empty {
+      display: none;
+    }
+    .location-search-status[data-error="true"] {
+      color: #b42318;
+    }
     .toolbar-file-input { display: none; }
     .toolbar-select {
       background: rgba(255,255,255,0.92);
@@ -2485,6 +2525,12 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       </details>
     </div>
   </details>
+  <form id="location-search-form" class="location-search-form" role="search">
+    <label class="sr-only" for="location-search-input">Search for an address</label>
+    <input id="location-search-input" class="location-search-input" type="search" placeholder="Search for an address…" autocomplete="street-address" />
+    <button type="submit" class="toolbar-btn location-search-button" id="location-search-button" title="Zoom to address"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span>Search</span></button>
+  </form>
+  <div id="location-search-status" class="location-search-status" role="status" aria-live="polite"></div>
 </div>
 
 <!-- Status bar -->
@@ -3045,6 +3091,7 @@ const ALL_FA_ICONS = [
   // ── Map setup ────────────────────────────────────────────────────────────────
 
   const map = L.map('map', { maxZoom: 24 }).setView([PMC_LAT, PMC_LNG], 13);
+  const LOCATION_SEARCH_ZOOM = 17; // Street-level zoom used for successful address searches.
   const OPEN_STREET_MAP_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
   const OPEN_STREET_MAP_ATTRIBUTION =
     '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
@@ -11183,6 +11230,10 @@ const ALL_FA_ICONS = [
   const geocoderInput       = document.getElementById('geocoder-url');
   const btnOverrideGeocoder = document.getElementById('btn-override-geocoder');
   const btnUseLocalGeocoder = document.getElementById('btn-use-local-geocoder');
+  const locationSearchForm = document.getElementById('location-search-form');
+  const locationSearchInput = document.getElementById('location-search-input');
+  const locationSearchButton = document.getElementById('location-search-button');
+  const locationSearchStatus = document.getElementById('location-search-status');
   const submitBtn           = document.getElementById('sheet-submit');
   const sheetCancelBtn      = document.getElementById('sheet-modal-cancel');
   const sheetCloseBtn       = document.getElementById('sheet-modal-close');
@@ -12444,6 +12495,61 @@ const ALL_FA_ICONS = [
 
   function showError(msg) { errorMsgEl.textContent = msg; }
   function clearError()   { errorMsgEl.textContent = ''; }
+
+  /**
+   * Geocodes an address from the map toolbar and changes the view only after a valid match.
+   *
+   * @param {SubmitEvent} event Search form submission.
+   * @pre The location-search controls and map are initialized.
+   * @post A successful address match centers and zooms the map; failures leave its view unchanged and are announced beside the search field.
+   * @sideEffects May call Google Geocoding, update geocode caches, and change the map view after success.
+   */
+  async function handleLocationSearch(event) {
+    event.preventDefault();
+    const address = locationSearchInput.value.trim();
+    locationSearchStatus.textContent = '';
+    delete locationSearchStatus.dataset.error;
+    if (!address) {
+      locationSearchStatus.textContent = 'Enter an address to search.';
+      locationSearchStatus.dataset.error = 'true';
+      locationSearchInput.focus();
+      return;
+    }
+
+    locationSearchInput.disabled = true;
+    locationSearchButton.disabled = true;
+    locationSearchForm.setAttribute('aria-busy', 'true');
+    locationSearchStatus.textContent = 'Searching…';
+    try {
+      const location = geocode(address) || await googleGeocode(address, {});
+      if (!location ||
+          !Number.isFinite(location.lat) ||
+          !Number.isFinite(location.lon) ||
+          location.lat < -90 || location.lat > 90 ||
+          location.lon < -180 || location.lon > 180) {
+        locationSearchStatus.textContent = `No location found for "${address}".`;
+        locationSearchStatus.dataset.error = 'true';
+        return;
+      }
+
+      map.setView(
+        [location.lat, location.lon],
+        Math.max(map.getZoom(), LOCATION_SEARCH_ZOOM)
+      );
+      locationSearchStatus.textContent = `Showing ${location.canonical || address}.`;
+    } catch (err) {
+      locationSearchStatus.textContent = `Could not search for "${address}": ${
+        err instanceof Error ? err.message : String(err)
+      }`;
+      locationSearchStatus.dataset.error = 'true';
+    } finally {
+      locationSearchInput.disabled = false;
+      locationSearchButton.disabled = false;
+      locationSearchForm.removeAttribute('aria-busy');
+    }
+  }
+
+  locationSearchForm.addEventListener('submit', handleLocationSearch);
 
   /**
    * handle submit.

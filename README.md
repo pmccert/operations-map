@@ -34,6 +34,9 @@ publicly accessible Google Sheet.
   directly and is plotted without geocoding. Open Location Codes (Plus Codes),
   such as `849V...+...`, are decoded directly; shortened codes are resolved
   relative to Pine Mountain Club.
+* **Location search** — search for an address from the map toolbar to center and
+  zoom the map to its location. Unmatched addresses are reported without
+  changing the current map view.
 * **Fuzzy street matching & Google Geocoding fallback** — minor typos and common
   abbreviations (`Dr` → `Drive`, `Ave` → `Avenue`, etc.) in the incident address
   are tolerated. If an address cannot be found in `addresses.json`, the app falls
