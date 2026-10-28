@@ -3091,7 +3091,7 @@ const ALL_FA_ICONS = [
   // ── Map setup ────────────────────────────────────────────────────────────────
 
   const map = L.map('map', { maxZoom: 24 }).setView([PMC_LAT, PMC_LNG], 13);
-  const LOCATION_SEARCH_ZOOM = 17; // Street-level zoom used for successful address searches.
+  const LOCATION_SEARCH_ZOOM = 20; // Zoom level used for successful address searches.
   const OPEN_STREET_MAP_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
   const OPEN_STREET_MAP_ATTRIBUTION =
     '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
@@ -12534,7 +12534,7 @@ const ALL_FA_ICONS = [
 
       map.setView(
         [location.lat, location.lon],
-        Math.max(map.getZoom(), LOCATION_SEARCH_ZOOM)
+        LOCATION_SEARCH_ZOOM
       );
       locationSearchStatus.textContent = `Showing ${location.canonical || address}.`;
     } catch (err) {
