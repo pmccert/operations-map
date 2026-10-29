@@ -10358,16 +10358,16 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * fetch and plot.
+   * Fetches and plots all configured sheets.
    *
-   * @pre External identifiers, URLs, files, and authentication state are supplied in the documented shape.
-   * @post Returns validated external data or completes the requested synchronization/UI operation.
-   * @sideEffects May perform network or file I/O and update application state, the map, or status UI.
-   * @throws {Error} Throws/rejects on invalid responses, authentication failures, or unavailable dependencies; no failure is silently discarded.
+   * @pre Sheets with URLs are configured and the map is initialized.
+   * @post Resolves to a success result only when every configured sheet loads and plots successfully; otherwise returns the failure message.
+   * @sideEffects Fetches sheet data, updates map markers, and reports status.
+   * @throws This function reports fetch and plotting failures in its result rather than rejecting.
    */
   async function fetchAndPlot() {
     const validSheets = sheets.filter(s => s.rawUrl || s.csvUrl);
-    if (validSheets.length === 0) return;
+    if (validSheets.length === 0) return { success: true };
 
     try {
       setStatus('Fetching data…');
@@ -10376,6 +10376,7 @@ const ALL_FA_ICONS = [
       let totalIncidents = 0;
       const totalUnmatchedLocations = [];
       const currentKeys = new Set();
+      const sheetErrors = [];
 
       for (const sheet of validSheets) {
         try {
@@ -10388,6 +10389,7 @@ const ALL_FA_ICONS = [
           totalIncidents += stats.count;
         } catch (sheetErr) {
           console.error(`Error fetching sheet "${sheet.name}":`, sheetErr);
+          sheetErrors.push(`Could not load "${sheet.name}": ${sheetErr.message}`);
         }
       }
 
@@ -10400,6 +10402,12 @@ const ALL_FA_ICONS = [
         }
       });
       updateMapAlerts();
+
+      if (sheetErrors.length > 0) {
+        const message = sheetErrors.join(' ');
+        setStatus(message);
+        return { success: false, message };
+      }
 
       const now = new Date().toLocaleTimeString();
       if (validSheets.length > 1) {
@@ -10416,27 +10424,30 @@ const ALL_FA_ICONS = [
         );
       }
       syncSharedMapAfterLocalChange('sheet-refresh');
+      return { success: true };
     } catch (err) {
       setStatus(`Error: ${err.message}`);
       console.error('Fetch error:', err);
+      return { success: false, message: `Could not load sheet data: ${err.message}` };
     }
   }
 
   /**
-   * start polling.
+   * Starts the initial sheet fetch and recurring refresh timer.
    *
-   * @pre Referenced DOM elements, map layers, and application state are initialized; arguments satisfy the documented shape.
-   * @post Returns the requested value or leaves the UI/map/state consistent with the new operation.
-   * @sideEffects May mutate DOM, Leaflet layers, timers, persisted state, or shared-map synchronization state.
-   * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
+   * @pre The map and its configured sheets are initialized.
+   * @post Resolves to the result of the initial sheet fetch; subsequent fetches run at the configured polling interval.
+   * @sideEffects Clears markers and replaces the polling timer.
+   * @throws This function reports initial fetch failures in its result rather than rejecting.
    */
   function startPolling() {
     clearMarkers();
-    fetchAndPlot();
+    const initialFetch = fetchAndPlot();
     if (pollTimer !== null) clearInterval(pollTimer);
     if (pollIntervalMs > 0) {
       pollTimer = setInterval(fetchAndPlot, pollIntervalMs);
     }
+    return initialFetch;
   }
 
   /**
@@ -12552,26 +12563,26 @@ const ALL_FA_ICONS = [
   locationSearchForm.addEventListener('submit', handleLocationSearch);
 
   /**
-   * handle submit.
+   * Validates and applies the current sheet configuration.
    *
-   * @pre Referenced DOM elements, map layers, and application state are initialized; arguments satisfy the documented shape.
-   * @post Returns the requested value or leaves the UI/map/state consistent with the new operation.
-   * @sideEffects May mutate DOM, Leaflet layers, timers, persisted state, or shared-map synchronization state.
-   * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
+   * @pre The setup controls, map layers, and application state are initialized.
+   * @post Resolves to a success result after initial sheet loading, or a failure result while leaving its message visible in the setup UI.
+   * @sideEffects Validates sheets and geocoder settings, persists configuration, starts polling, and updates the modal and status UI.
+   * @throws This function reports validation and initial loading failures in its result rather than rejecting.
    */
   async function handleSubmit(options = {}) {
     const allowReadOnly = options.allowReadOnly === true;
     if (mapIsReadOnly && !allowReadOnly) {
       showError('This map is read-only for your account.');
-      return;
+      return { success: false };
     }
     if (disasterModesLoadError) {
       showError(disasterModesLoadError);
-      return;
+      return { success: false };
     }
     if (disasterModesLoadPending) {
       showError('Disaster modes are still loading. Please wait a moment and try again.');
-      return;
+      return { success: false };
     }
     clearError();
     submitBtn.disabled = true;
@@ -12584,7 +12595,7 @@ const ALL_FA_ICONS = [
         showError(`Could not parse Google Sheets ID from URL for "${s.name}".`);
         submitBtn.disabled = false;
         submitBtn.textContent = hasLoadedMap ? 'Save & Load Map' : 'Load Map';
-        return;
+        return { success: false };
       }
       s.csvUrl = converted;
       if (!s.headers || s.headers.length === 0) {
@@ -12594,7 +12605,7 @@ const ALL_FA_ICONS = [
         showError(`Please select a valid Location Column for "${s.name}".`);
         submitBtn.disabled = false;
         submitBtn.textContent = hasLoadedMap ? 'Save & Load Map' : 'Load Map';
-        return;
+        return { success: false };
       }
     }
 
@@ -12610,7 +12621,7 @@ const ALL_FA_ICONS = [
           showError('Please enter the addresses.json URL.');
           submitBtn.disabled = false;
           submitBtn.textContent = hasLoadedMap ? 'Save & Load Map' : 'Load Map';
-          return;
+          return { success: false };
         }
       }
 
@@ -12633,7 +12644,7 @@ const ALL_FA_ICONS = [
         showError(`Could not load geocoder: ${err.message}`);
         submitBtn.disabled = false;
         submitBtn.textContent = hasLoadedMap ? 'Save & Load Map' : 'Load Map';
-        return;
+        return { success: false };
       }
     }
 
@@ -12657,7 +12668,12 @@ const ALL_FA_ICONS = [
     sheetModal.classList.add('hidden');
     updateLegend();
     setStatus(configuredSheets.length > 0 ? 'Loading…' : 'Map ready — no Google Sheets configured.');
-    startPolling();
+    const result = await startPolling();
+    if (!result.success) {
+      sheetModal.classList.remove('hidden');
+      showError(result.message);
+    }
+    return result;
   }
 
   /**
@@ -12752,11 +12768,11 @@ const ALL_FA_ICONS = [
       pollIntervalMs = DEFAULT_POLL_INTERVAL_MS;
     }
   }
-  let shouldAutoLoadSavedMapState = false;
+  let shouldAutoLoadMapState = false;
   const startupInitializationPromise = loadDisasterModes()
     .then(function () {
-      shouldAutoLoadSavedMapState = !openedFromSharedMapUrl && !startupModeFromUrlIsValid &&
-        Boolean(savedAppState && (sheets.length === 0 || sheets.some(sheet => sheet.rawUrl)));
+      shouldAutoLoadMapState = !openedFromSharedMapUrl && (startupModeFromUrlIsValid ||
+        Boolean(savedAppState && (sheets.length === 0 || sheets.some(sheet => sheet.rawUrl))));
       if (fieldTeamMode) {
         renderDisasterModePicker();
       } else if (startupModeFromUrlIsValid || !hasSavedSheetsState) {
@@ -12764,15 +12780,19 @@ const ALL_FA_ICONS = [
       } else {
         renderDisasterModePicker();
       }
-      if (!fieldTeamMode && !shouldAutoLoadSavedMapState && !openedFromSharedMapUrl) {
+      if (!fieldTeamMode && !shouldAutoLoadMapState && !openedFromSharedMapUrl) {
         openSheetModal();
       }
     })
     .then(checkLocalAddresses)
-    .then(function () {
+    .then(async function () {
+      disasterModesLoadPending = false;
       if (fieldTeamMode) return initializeFieldTeamPage(localAddressesData);
-      if (shouldAutoLoadSavedMapState) {
-        return handleSubmit();
+      if (shouldAutoLoadMapState) {
+        const result = await handleSubmit();
+        if (!result.success) {
+          sheetModal.classList.remove('hidden');
+        }
       }
       return undefined;
     })
@@ -12781,7 +12801,7 @@ const ALL_FA_ICONS = [
       if (fieldTeamMode) {
         setStatus(`Could not start the field-team page: ${err.message}`);
       } else {
-        renderDisasterModePicker();
+        openSheetModal();
         showError(disasterModesLoadError);
       }
     })
