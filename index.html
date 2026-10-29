@@ -12752,11 +12752,11 @@ const ALL_FA_ICONS = [
       pollIntervalMs = DEFAULT_POLL_INTERVAL_MS;
     }
   }
-  let shouldAutoLoadSavedMapState = false;
+  let shouldAutoLoadMapState = false;
   const startupInitializationPromise = loadDisasterModes()
     .then(function () {
-      shouldAutoLoadSavedMapState = !openedFromSharedMapUrl && !startupModeFromUrlIsValid &&
-        Boolean(savedAppState && (sheets.length === 0 || sheets.some(sheet => sheet.rawUrl)));
+      shouldAutoLoadMapState = !openedFromSharedMapUrl && (startupModeFromUrlIsValid ||
+        Boolean(savedAppState && (sheets.length === 0 || sheets.some(sheet => sheet.rawUrl))));
       if (fieldTeamMode) {
         renderDisasterModePicker();
       } else if (startupModeFromUrlIsValid || !hasSavedSheetsState) {
@@ -12764,15 +12764,17 @@ const ALL_FA_ICONS = [
       } else {
         renderDisasterModePicker();
       }
-      if (!fieldTeamMode && !shouldAutoLoadSavedMapState && !openedFromSharedMapUrl) {
+      if (!fieldTeamMode && !shouldAutoLoadMapState && !openedFromSharedMapUrl) {
         openSheetModal();
       }
     })
     .then(checkLocalAddresses)
-    .then(function () {
+    .then(async function () {
+      disasterModesLoadPending = false;
       if (fieldTeamMode) return initializeFieldTeamPage(localAddressesData);
-      if (shouldAutoLoadSavedMapState) {
-        return handleSubmit();
+      if (shouldAutoLoadMapState) {
+        await handleSubmit();
+        if (!hasLoadedMap) sheetModal.classList.remove('hidden');
       }
       return undefined;
     })
@@ -12781,7 +12783,7 @@ const ALL_FA_ICONS = [
       if (fieldTeamMode) {
         setStatus(`Could not start the field-team page: ${err.message}`);
       } else {
-        renderDisasterModePicker();
+        openSheetModal();
         showError(disasterModesLoadError);
       }
     })
