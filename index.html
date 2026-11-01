@@ -2257,6 +2257,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       <button id="sheet-submit" class="btn-primary" style="flex: 1;">Load Map</button>
       <button type="button" id="sheet-modal-cancel" class="btn-secondary hidden" style="padding: 9px 16px; font-size: 1rem;">Cancel</button>
     </div>
+    <div id="sheet-style-warning" class="error-msg hidden" role="status"></div>
     <div id="error-msg" class="error-msg"></div>
   </div>
 </div>
@@ -2426,7 +2427,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
           placeholder="e.g. fa-solid fa-hospital or fa-kit-medical"
           autocomplete="off"
           spellcheck="false"
+          aria-describedby="fa-custom-class-error"
         />
+        <div id="fa-custom-class-error" class="error-msg hidden" role="alert"></div>
       </div>
 
       <div class="fa-selection-bar">
@@ -2802,6 +2805,124 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     { fa: 'fa-solid fa-star',                 label: 'Star' },
   ];
 
+  const COLOR_PALETTE = [
+    '#e74c3c', // Red
+    '#2980b9', // Blue
+    '#27ae60', // Green
+    '#e67e22', // Orange
+    '#8e44ad', // Purple
+    '#16a085', // Teal
+    '#d81b60', // Magenta
+    '#34495e', // Slate
+    '#f39c12', // Amber
+    '#795548', // Brown
+  ];
+
+  let mapStyleWarnings = new Set();
+
+  /**
+   * Return a plain-text summary for the current map's style diagnostics.
+   * @post Returns an empty string for a clean map; never includes payload values.
+   * @sideEffects None.
+   */
+  function mapStyleWarningMessage() {
+    return mapStyleWarnings.size > 0
+      ? `Invalid map styles were replaced with safe defaults (${mapStyleWarnings.size} fields).`
+      : '';
+  }
+
+  /**
+   * Record a rejected style field once per load, without logging its untrusted value.
+   * @param {string} path Application-generated field path, never payload text.
+   * @param {Set<string>} warnings Collector owned by the current load.
+   * @post Adds the path and logs a diagnostic only if it was not already recorded.
+   * @sideEffects Mutates the collector and writes to the console; never touches the DOM.
+   */
+  function reportStyleWarning(path, warnings) {
+    if (warnings.has(path)) return;
+    warnings.add(path);
+    console.warn(`Invalid map style at ${path}; using a safe default or omitting the invalid mapping.`);
+  }
+
+  /**
+   * Normalize an optional color at a data boundary.
+   * @pre fallback is a trusted hex color; warnings is a per-load Set of field paths.
+   * @post Returns canonical hex, or fallback. Supplied invalid values add a diagnostic;
+   *       undefined represents an omitted optional value and does not warn.
+   * @sideEffects May update warnings and log a diagnostic; does not mutate input.
+   */
+  function normalizeStyleColor(value, fallback, path, warnings = mapStyleWarnings) {
+    const color = normalizeHexColor(value);
+    if (!color && value !== undefined) reportStyleWarning(path, warnings);
+    return color || fallback;
+  }
+
+  /**
+   * Validate a complete Font Awesome class pair, not arbitrary CSS class text.
+   * @pre Accepts any value.
+   * @post Returns one canonical solid/regular/brands class pair, or null.
+   * @sideEffects None.
+   */
+  function validateIconClass(value) {
+    if (typeof value !== 'string') return null;
+    const canonical = value.trim().replace(/\s+/g, ' ');
+    return /^fa-(solid|regular|brands) fa-[a-z0-9-]+$/.test(canonical) ? canonical : null;
+  }
+
+  /**
+   * Normalize an untrusted optional icon object.
+   * @pre fallback is a trusted {fa, label} icon; warnings is a per-load Set.
+   * @post Returns a fresh object with a validated class and string label. Missing icons
+   *       use fallback; supplied malformed icons/labels also record their field path.
+   * @sideEffects May update warnings and log a diagnostic; does not mutate input.
+   */
+  function normalizeStyleIcon(value, fallback, path, warnings = mapStyleWarnings) {
+    const fa = validateIconClass(value && value.fa);
+    if (!fa) {
+      if (value !== undefined) reportStyleWarning(path, warnings);
+      return { fa: fallback.fa, label: fallback.label };
+    }
+    if (value.label !== undefined && typeof value.label !== 'string') {
+      reportStyleWarning(`${path}.label`, warnings);
+    }
+    return { fa, label: typeof value.label === 'string' && value.label ? value.label : formatIconLabel(fa) };
+  }
+
+  /**
+   * Normalize category styles shared by imported, saved, and preset sheets.
+   * @pre value may be any JSON value; path is an application-generated sheet field path.
+   * @post Returns categories with safe icons/colors, trimmed values and valid color mappings.
+   *       Non-array input yields []; unusable category/mapping values remain omitted.
+   * @sideEffects May add style diagnostics to warnings and log them; does not mutate input.
+   */
+  function normalizeCategoryOptions(value, path, warnings = mapStyleWarnings) {
+    if (!Array.isArray(value)) return [];
+    return value.filter(option => option && typeof option.value === 'string')
+      .map((option, index) => {
+        const optionPath = `${path}[${index}]`;
+        const color = normalizeStyleColor(option.color, COLOR_PALETTE[index % COLOR_PALETTE.length], `${optionPath}.color`, warnings);
+        return {
+          value: option.value.trim(),
+          icon: normalizeStyleIcon(option.icon, ICON_OPTIONS[index % ICON_OPTIONS.length], `${optionPath}.icon`, warnings),
+          color,
+          visible: option.visible !== false,
+          colorMappingColumn: Number.isInteger(option.colorMappingColumn) ? option.colorMappingColumn : null,
+          colorMappings: Array.isArray(option.colorMappings)
+            ? option.colorMappings.filter(mapping => mapping && typeof mapping.value === 'string')
+              .map((mapping, mappingIndex) => {
+                const mappingColor = normalizeHexColor(mapping.color);
+                if (!mappingColor && mapping.color !== undefined) {
+                  reportStyleWarning(`${optionPath}.colorMappings[${mappingIndex}].color`, warnings);
+                }
+                return mappingColor ? { value: mapping.value.trim(), color: mappingColor } : null;
+              }).filter(mapping => mapping && mapping.value)
+            : [],
+          colorMappingScheme: option.colorMappingScheme === 'palette' ? 'palette' : 'monochromatic',
+          colorMappingBaseColor: normalizeStyleColor(option.colorMappingBaseColor, color, `${optionPath}.colorMappingBaseColor`, warnings)
+        };
+      }).filter(option => option.value);
+  }
+
   /**
    * format icon label.
    *
@@ -3074,19 +3195,6 @@ const ALL_FA_ICONS = [
     }
     return Array.from(iconSet).sort();
   }
-
-  const COLOR_PALETTE = [
-    '#e74c3c', // Red
-    '#2980b9', // Blue
-    '#27ae60', // Green
-    '#e67e22', // Orange
-    '#8e44ad', // Purple
-    '#16a085', // Teal
-    '#d81b60', // Magenta
-    '#34495e', // Slate
-    '#f39c12', // Amber
-    '#795548', // Brown
-  ];
 
   // ── Map setup ────────────────────────────────────────────────────────────────
 
@@ -3393,9 +3501,9 @@ const ALL_FA_ICONS = [
    * @pre None; any value is accepted.
    * @post Returned configurations have a non-empty id and name, an HTTP(S) URL whose detected kind
    *       matches `sourceType`, and a normalized hex color.
-   * @sideEffects None.
+   * @sideEffects May add style diagnostics to warnings and log them.
    */
-  function normalizeVectorLayerConfig(value, index) {
+  function normalizeVectorLayerConfig(value, index, warnings = mapStyleWarnings) {
     if (!value || typeof value !== 'object' || typeof value.url !== 'string') return null;
     let detected;
     try {
@@ -3412,7 +3520,7 @@ const ALL_FA_ICONS = [
       name,
       url: detected.url,
       sourceType: detected.kind,
-      color: normalizeHexColor(value.color) || COLOR_PALETTE[index % COLOR_PALETTE.length],
+      color: normalizeStyleColor(value.color, COLOR_PALETTE[index % COLOR_PALETTE.length], `vectorLayers[${index}].color`, warnings),
       visible: value.visible !== false
     };
   }
@@ -3424,14 +3532,14 @@ const ALL_FA_ICONS = [
    * @returns {Array<object>} Normalized configurations with unique ids; invalid entries are dropped.
    * @pre None; non-array input yields an empty list.
    * @post No two returned configurations share an id.
-   * @sideEffects Logs a console warning for each dropped entry.
+   * @sideEffects Logs dropped entries and records invalid colors in the per-load warnings Set.
    */
-  function normalizeVectorLayerConfigs(value) {
+  function normalizeVectorLayerConfigs(value, warnings = mapStyleWarnings) {
     if (!Array.isArray(value)) return [];
     const usedIds = new Set();
     const configs = [];
     value.forEach((item, index) => {
-      const config = normalizeVectorLayerConfig(item, index);
+      const config = normalizeVectorLayerConfig(item, index, warnings);
       if (!config) {
         console.warn('Ignoring invalid vector layer configuration:', item);
         return;
@@ -4758,11 +4866,19 @@ const ALL_FA_ICONS = [
     if (sharedMapAlertMessage) {
       alertMessages.push(sharedMapAlertMessage);
     }
+    const styleWarning = mapStyleWarningMessage();
+    if (styleWarning) alertMessages.push(styleWarning);
+    const sheetStyleWarning = document.getElementById('sheet-style-warning');
+    if (sheetStyleWarning) {
+      sheetStyleWarning.textContent = styleWarning;
+      sheetStyleWarning.classList.toggle('hidden', !styleWarning);
+    }
 
     if (alertMessages.length > 0) {
       const showErrorState = currentZoom > maxZoom ||
         currentZoom < minZoom ||
-        outOfRangeCount > 0;
+        outOfRangeCount > 0 ||
+        mapStyleWarnings.size > 0;
       if (zoomAlertText) zoomAlertText.textContent = alertMessages.join(' ');
       if (zoomAlertIcon) {
         zoomAlertIcon.className = showErrorState
@@ -5271,32 +5387,11 @@ const ALL_FA_ICONS = [
         );
       }
       restored.closedStatusValues = normalizeClosedStatusValues(savedSheet.closedStatusValues);
-      restored.closedColor = normalizeHexColor(savedSheet.closedColor) || '#7F8C8D';
+      restored.closedColor = normalizeStyleColor(savedSheet.closedColor, '#7F8C8D', `sheets[${index}].closedColor`);
       restored.categoryEnabled = typeof savedSheet.categoryEnabled === 'boolean'
         ? savedSheet.categoryEnabled
         : Number.isInteger(restored.columnMapping.category);
-      if (Array.isArray(savedSheet.categoryOptions)) {
-        restored.categoryOptions = savedSheet.categoryOptions
-          .filter(option => option && typeof option.value === 'string')
-          .map((option, optionIndex) => ({
-            value: option.value.trim(),
-            icon: option.icon && typeof option.icon.fa === 'string'
-              ? { fa: option.icon.fa, label: option.icon.label || formatIconLabel(option.icon.fa) }
-              : ICON_OPTIONS[optionIndex % ICON_OPTIONS.length],
-            color: normalizeHexColor(option.color) || COLOR_PALETTE[optionIndex % COLOR_PALETTE.length]
-            ,visible: option.visible !== false,
-            colorMappingColumn: Number.isInteger(option.colorMappingColumn) ? option.colorMappingColumn : null,
-            colorMappings: Array.isArray(option.colorMappings)
-              ? option.colorMappings
-                .filter(mapping => mapping && typeof mapping.value === 'string' && normalizeHexColor(mapping.color))
-                .map(mapping => ({ value: mapping.value.trim(), color: normalizeHexColor(mapping.color) }))
-                .filter(mapping => mapping.value)
-              : [],
-            colorMappingScheme: option.colorMappingScheme === 'palette' ? 'palette' : 'monochromatic',
-            colorMappingBaseColor: normalizeHexColor(option.colorMappingBaseColor) || normalizeHexColor(option.color) || COLOR_PALETTE[optionIndex % COLOR_PALETTE.length]
-          }))
-          .filter(option => option.value);
-      }
+      restored.categoryOptions = normalizeCategoryOptions(savedSheet.categoryOptions, `sheets[${index}].categoryOptions`);
       if (Array.isArray(savedSheet.severityLevels)) {
         restored.severityLevels = savedSheet.severityLevels
           .filter(level => level && typeof level.value === 'string')
@@ -5309,10 +5404,8 @@ const ALL_FA_ICONS = [
       restored.severityEnabled = savedSheet.severityEnabled === true;
       restored.visible = savedSheet.visible !== false;
       if (savedSheet.headers && Array.isArray(savedSheet.headers)) restored.headers = savedSheet.headers;
-      if (savedSheet.icon && typeof savedSheet.icon.fa === 'string') {
-        restored.icon = { fa: savedSheet.icon.fa, label: savedSheet.icon.label || formatIconLabel(savedSheet.icon.fa) };
-      }
-      if (typeof savedSheet.color === 'string' && normalizeHexColor(savedSheet.color)) restored.color = savedSheet.color;
+      restored.icon = normalizeStyleIcon(savedSheet.icon, restored.icon, `sheets[${index}].icon`);
+      restored.color = normalizeStyleColor(savedSheet.color, restored.color, `sheets[${index}].color`);
       restored.csvUrl = toCsvUrl(restored.rawUrl);
       return restored;
     });
@@ -7083,14 +7176,14 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * validate imported sheet.
-   *
-   * @pre Input has the documented primitive, array, or object shape; malformed optional values are handled explicitly.
-   * @post Returns a normalized, escaped, or validated value without mutating unrelated application state.
-   * @sideEffects Normally has no side effects beyond allocation of the returned value.
-   * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
+   * Validate a map-file sheet before any runtime state or DOM is changed.
+   * @pre value is untrusted JSON; index is its position and warnings is a per-load Set.
+   * @post Returns a sheet with hex colors, validated icon classes, and normalized options.
+   *       Supplied invalid styles use defaults; omitted optional styles do not warn.
+   * @sideEffects Records invalid style paths in warnings and logs diagnostics.
+   * @throws {Error} Throws for missing required fields, invalid rows, or a negative address column.
    */
-  function validateImportedSheet(value, index) {
+  function validateImportedSheet(value, index, warnings = mapStyleWarnings) {
     if (!value || typeof value !== 'object' || typeof value.name !== 'string' ||
         typeof value.rawUrl !== 'string' || !value.columnMapping) {
       throw new Error(`Invalid sheet data at position ${index + 1}.`);
@@ -7124,32 +7217,11 @@ const ALL_FA_ICONS = [
         )
         : {},
       closedStatusValues: normalizeClosedStatusValues(value.closedStatusValues),
-      closedColor: normalizeHexColor(value.closedColor) || '#7F8C8D',
+      closedColor: normalizeStyleColor(value.closedColor, '#7F8C8D', `sheets[${index}].closedColor`, warnings),
       headers: Array.isArray(value.headers) ? value.headers : null,
-      icon: value.icon && typeof value.icon.fa === 'string' ? value.icon : ICON_OPTIONS[0],
-      color: typeof value.color === 'string' ? value.color : COLOR_PALETTE[index % COLOR_PALETTE.length],
-      categoryOptions: Array.isArray(value.categoryOptions)
-        ? value.categoryOptions
-          .filter(option => option && typeof option.value === 'string')
-          .map((option, optionIndex) => ({
-            value: option.value.trim(),
-            icon: option.icon && typeof option.icon.fa === 'string'
-              ? { fa: option.icon.fa, label: option.icon.label || formatIconLabel(option.icon.fa) }
-              : ICON_OPTIONS[optionIndex % ICON_OPTIONS.length],
-            color: normalizeHexColor(option.color) || COLOR_PALETTE[optionIndex % COLOR_PALETTE.length]
-            ,visible: option.visible !== false,
-            colorMappingColumn: Number.isInteger(option.colorMappingColumn) ? option.colorMappingColumn : null,
-            colorMappings: Array.isArray(option.colorMappings)
-              ? option.colorMappings
-                .filter(mapping => mapping && typeof mapping.value === 'string' && normalizeHexColor(mapping.color))
-                .map(mapping => ({ value: mapping.value.trim(), color: normalizeHexColor(mapping.color) }))
-                .filter(mapping => mapping.value)
-              : [],
-            colorMappingScheme: option.colorMappingScheme === 'palette' ? 'palette' : 'monochromatic',
-            colorMappingBaseColor: normalizeHexColor(option.colorMappingBaseColor) || normalizeHexColor(option.color) || COLOR_PALETTE[optionIndex % COLOR_PALETTE.length]
-          }))
-          .filter(option => option.value)
-        : [],
+      icon: normalizeStyleIcon(value.icon, ICON_OPTIONS[0], `sheets[${index}].icon`, warnings),
+      color: normalizeStyleColor(value.color, COLOR_PALETTE[index % COLOR_PALETTE.length], `sheets[${index}].color`, warnings),
+      categoryOptions: normalizeCategoryOptions(value.categoryOptions, `sheets[${index}].categoryOptions`, warnings),
       categoryEnabled: typeof value.categoryEnabled === 'boolean'
         ? value.categoryEnabled
         : Number.isInteger(columnMapping.category),
@@ -7166,14 +7238,12 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * normalize imported custom features.
-   *
-   * @pre Input has the documented primitive, array, or object shape; malformed optional values are handled explicitly.
-   * @post Returns a normalized, escaped, or validated value without mutating unrelated application state.
-   * @sideEffects Normally has no side effects beyond allocation of the returned value.
-   * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
+   * Normalize custom features from map files or browser storage.
+   * @pre value is untrusted JSON and warnings is a per-load Set.
+   * @post Returns features with valid geometry and safe styles; unusable geometry is omitted.
+   * @sideEffects Records invalid style paths in warnings and logs diagnostics; does not mutate input.
    */
-  function normalizeImportedCustomFeatures(value) {
+  function normalizeImportedCustomFeatures(value, warnings = mapStyleWarnings) {
     if (!Array.isArray(value)) return [];
     return value
       .filter(feature => feature && typeof feature === 'object')
@@ -7198,10 +7268,9 @@ const ALL_FA_ICONS = [
             coord[0] >= -90 && coord[0] <= 90 &&
             coord[1] >= -180 && coord[1] <= 180);
         if (!validPoint && !validShape) return null;
-        const color = normalizeHexColor(feature.color) || '#2C7BB6';
-        const icon = feature.icon && typeof feature.icon.fa === 'string'
-          ? { fa: feature.icon.fa, label: feature.icon.label || formatIconLabel(feature.icon.fa) }
-          : { fa: 'fa-solid fa-location-dot', label: 'Pin' };
+        const color = normalizeStyleColor(feature.color, '#2C7BB6', `customFeatures[${index}].color`, warnings);
+        const icon = normalizeStyleIcon(feature.icon, { fa: 'fa-solid fa-location-dot', label: 'Pin' },
+          `customFeatures[${index}].icon`, warnings);
         return {
           id: typeof feature.id === 'string' && feature.id ? feature.id : `custom_${Date.now()}_${index}`,
           type,
@@ -7269,11 +7338,14 @@ const ALL_FA_ICONS = [
       throw new Error(`Unsupported map file version: ${parsed.version}`);
     }
 
-    const importedSheets = parsed.sheets.map(validateImportedSheet);
-    const importedCustomFeatures = normalizeImportedCustomFeatures(parsed.customFeatures);
-    const importedVectorLayers = normalizeVectorLayerConfigs(parsed.vectorLayers);
+    const warnings = new Set();
+    const importedSheets = parsed.sheets.map((sheet, index) => validateImportedSheet(sheet, index, warnings));
+    const importedCustomFeatures = normalizeImportedCustomFeatures(parsed.customFeatures, warnings);
+    const importedVectorLayers = normalizeVectorLayerConfigs(parsed.vectorLayers, warnings);
     remoteApplyInProgress = options.remote === true;
     try {
+      mapStyleWarnings = warnings;
+      updateMapAlerts();
       sheets = importedSheets;
       const importedDisasterModeId = typeof parsed.disasterModeId === 'string' ? parsed.disasterModeId.trim() : '';
       if (importedDisasterModeId && disasterModes.modes.some(mode => mode.id === importedDisasterModeId)) {
@@ -7739,7 +7811,7 @@ const ALL_FA_ICONS = [
       itemsHtml += `
         <div class="legend-item" title="${escHtml(sheet.name)}">
           <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" ${sheet.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
-          <span class="legend-icon" style="background-color: ${legendSheetColor};"><i class="${sheet.icon.fa}"></i></span>
+          <span class="legend-icon" style="background-color: ${legendSheetColor};"><i class="${escHtml(sheet.icon.fa)}"></i></span>
           <span class="legend-sheet-name">${escHtml(sheet.name)}</span>
         </div>
       `;
@@ -7760,7 +7832,7 @@ const ALL_FA_ICONS = [
           itemsHtml += `
             <div class="legend-item legend-category-item" title="${escHtml(sheet.name)}: ${escHtml(category.value)}">
               <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" data-category-value="${escHtml(category.value)}" ${category.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
-              <span class="legend-icon" style="background-color: ${categoryColor};"><i class="${category.icon.fa}"></i></span>
+              <span class="legend-icon" style="background-color: ${categoryColor};"><i class="${escHtml(category.icon.fa)}"></i></span>
               <span class="legend-sheet-name">${escHtml(category.value)}</span>
               ${mappingToggleHtml}
             </div>
@@ -8967,11 +9039,11 @@ const ALL_FA_ICONS = [
   function buildDivIcon(isOpen, iconFa, color, closedColor = '#7F8C8D') {
     const closedClass = isOpen ? '' : ' closed';
     const bgStyle = isOpen
-      ? `background-color: ${color};`
+      ? `background-color: ${normalizeHexColor(color) || COLOR_PALETTE[0]};`
       : `background-color: ${normalizeHexColor(closedColor) || '#7F8C8D'};`;
     return L.divIcon({
       className: '',
-      html: `<div class="incident-marker-icon${closedClass}" style="${bgStyle}"><i class="${iconFa}"></i></div>`,
+      html: `<div class="incident-marker-icon${closedClass}" style="${escHtml(bgStyle)}"><i class="${escHtml(iconFa)}"></i></div>`,
       iconSize: [32, 32],
       iconAnchor: [16, 16],
       popupAnchor: [0, -18]
@@ -9030,19 +9102,18 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * esc html.
-   *
-   * @pre Input has the documented primitive, array, or object shape; malformed optional values are handled explicitly.
-   * @post Returns a normalized, escaped, or validated value without mutating unrelated application state.
-   * @sideEffects Normally has no side effects beyond allocation of the returned value.
-   * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
+   * Escape data for HTML text or single/double-quoted attribute values.
+   * @pre Input is string-coercible; this does not validate CSS or URL semantics.
+   * @post Returns encoded text that cannot introduce markup or terminate a quoted attribute.
+   * @sideEffects None.
    */
   function escHtml(str) {
     return String(str)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   /**
@@ -9072,7 +9143,8 @@ const ALL_FA_ICONS = [
     const icon = feature.icon || { fa: 'fa-solid fa-location-dot', label: 'Pin' };
     const isClosedPoint = feature.type === 'point' && feature.closed === true;
     const iconClass = isClosedPoint ? 'incident-marker-icon closed' : 'incident-marker-icon';
-    const iconBackground = isClosedPoint ? '#7f8c8d' : feature.color;
+    const featureColor = normalizeHexColor(feature.color) || '#2C7BB6';
+    const iconBackground = isClosedPoint ? '#7f8c8d' : featureColor;
     const iconLayer = L.marker(feature.type === 'point' ? feature.coordinates : feature.coordinates[0], {
       icon: L.divIcon({
         className: '',
@@ -9083,9 +9155,9 @@ const ALL_FA_ICONS = [
       })
     });
     const style = {
-      color: feature.color,
+      color: featureColor,
       weight: feature.type === 'point' ? 1 : 3,
-      fillColor: feature.color,
+      fillColor: featureColor,
       fillOpacity: feature.type === 'polygon' ? 0.25 : 0
     };
     let layer;
@@ -9144,7 +9216,8 @@ const ALL_FA_ICONS = [
       throw new TypeError('Incident popups require an original address, a fields array, and a sheet name.');
     }
     const statusLabel = incident.isOpen ? 'Open' : 'Closed';
-    const badgeBg = incident.isOpen ? sheet.color : sheet.closedColor;
+    const sheetColor = normalizeHexColor(sheet.color) || COLOR_PALETTE[0];
+    const badgeBg = incident.isOpen ? sheetColor : normalizeHexColor(sheet.closedColor) || '#7F8C8D';
     const fieldsHtml = incident.fields.map(field =>
       `<tr><th scope="row">${escHtml(field.name)}</th><td>${escHtml(field.value)}</td></tr>`
     ).join('');
@@ -9173,11 +9246,11 @@ const ALL_FA_ICONS = [
     return `
       <div class="incident-popup">
         <div style="font-size:0.75rem; font-weight:bold; color:#666; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:2px;">
-          <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background-color:${sheet.color}; margin-right:4px;"></span>
+          <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background-color:${escHtml(sheetColor)}; margin-right:4px;"></span>
           ${escHtml(sheet.name)}
         </div>
         <strong>${escHtml(incident.label || 'Incident #' + (incident.index + 1))}</strong><br>
-        <span class="badge" style="background-color: ${badgeBg};">${statusLabel}</span><br>
+        <span class="badge" style="background-color: ${escHtml(badgeBg)};">${statusLabel}</span><br>
         ${locationLine}
         <br><small><strong>Original address:</strong> ${escHtml(incident.address)}</small>
         ${incident.lat != null ? `<br><small>Lat: ${incident.lat.toFixed(5)}, Lon: ${incident.lon.toFixed(5)}</small>` : ''}
@@ -9753,7 +9826,7 @@ const ALL_FA_ICONS = [
         renderFieldTeamTeamOptions();
         renderFieldTeamIncidentList();
         updateFieldTeamMarkerVisibility();
-        const warnings = [];
+        const warnings = mapStyleWarningMessage() ? [mapStyleWarningMessage()] : [];
         if (fieldTeamAssignmentColumn < 0) {
           warnings.push('Team assignment column missing. Add an "Assigned Team" or "Field Team" header to filter by team; incidents are shown as unassigned.');
         }
@@ -10311,6 +10384,7 @@ const ALL_FA_ICONS = [
     }
 
     selectedDisasterModeId = sourceMode.id;
+    mapStyleWarnings = new Set(sourceMode.styleWarnings);
     sheets = [normalizePresetSheet(incidentPreset, 0)];
     fieldTeamSheetId = sheets[0].id;
     if (addressesData && !geocoderIndex) {
@@ -10476,7 +10550,7 @@ const ALL_FA_ICONS = [
    *
    * @pre Input has the documented primitive, array, or object shape; malformed optional values are handled explicitly.
    * @post Returns a normalized, escaped, or validated value without mutating unrelated application state.
-   * @sideEffects Normally has no side effects beyond allocation of the returned value.
+   * @sideEffects None.
    * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
    */
   function normalizeHexColor(val) {
@@ -10497,10 +10571,10 @@ const ALL_FA_ICONS = [
    *
    * @pre `value` may define string `columnHeaders` names for address, status, label, category, and severity fields.
    * @post Returns a runtime sheet with trimmed header selectors; malformed optional values use defaults.
-   * @sideEffects Normally has no side effects beyond allocation of the returned value.
+   * @sideEffects Allocates a sheet id and records invalid style fields in the warnings Set.
    * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
    */
-  function normalizePresetSheet(value, index) {
+  function normalizePresetSheet(value, index, warnings = mapStyleWarnings) {
     const restored = createSheet(
       value && typeof value.name === 'string' && value.name.trim()
         ? value.name.trim()
@@ -10516,43 +10590,16 @@ const ALL_FA_ICONS = [
       )
       : {};
     restored.closedStatusValues = normalizeClosedStatusValues(value && value.closedStatusValues);
-    restored.closedColor = normalizeHexColor(value && value.closedColor) || '#7F8C8D';
+    restored.closedColor = normalizeStyleColor(value ? value.closedColor : undefined, '#7F8C8D', `sheets[${index}].closedColor`, warnings);
     restored.categoryEnabled = typeof (value && value.categoryEnabled) === 'boolean'
       ? value.categoryEnabled
       : Boolean(restored.columnHeaders.category) || Number.isInteger(restored.columnMapping.category);
     if (Array.isArray(value && value.headers)) {
       restored.headers = value.headers.map(header => String(header));
     }
-    if (value && value.icon && typeof value.icon.fa === 'string') {
-      restored.icon = {
-        fa: value.icon.fa,
-        label: value.icon.label || formatIconLabel(value.icon.fa)
-      };
-    }
-    const normalizedColor = normalizeHexColor(value && value.color);
-    if (normalizedColor) restored.color = normalizedColor;
-    if (Array.isArray(value && value.categoryOptions)) {
-      restored.categoryOptions = value.categoryOptions
-        .filter(option => option && typeof option.value === 'string')
-        .map((option, optionIndex) => ({
-          value: option.value.trim(),
-          icon: option.icon && typeof option.icon.fa === 'string'
-            ? { fa: option.icon.fa, label: option.icon.label || formatIconLabel(option.icon.fa) }
-            : ICON_OPTIONS[optionIndex % ICON_OPTIONS.length],
-          color: normalizeHexColor(option.color) || COLOR_PALETTE[optionIndex % COLOR_PALETTE.length]
-          ,visible: option.visible !== false,
-          colorMappingColumn: Number.isInteger(option.colorMappingColumn) ? option.colorMappingColumn : null,
-          colorMappings: Array.isArray(option.colorMappings)
-            ? option.colorMappings
-              .filter(mapping => mapping && typeof mapping.value === 'string' && normalizeHexColor(mapping.color))
-              .map(mapping => ({ value: mapping.value.trim(), color: normalizeHexColor(mapping.color) }))
-              .filter(mapping => mapping.value)
-          : [],
-          colorMappingScheme: option.colorMappingScheme === 'palette' ? 'palette' : 'monochromatic',
-          colorMappingBaseColor: normalizeHexColor(option.colorMappingBaseColor) || normalizeHexColor(option.color) || COLOR_PALETTE[optionIndex % COLOR_PALETTE.length]
-        }))
-        .filter(option => option.value);
-    }
+    restored.icon = normalizeStyleIcon(value ? value.icon : undefined, restored.icon, `sheets[${index}].icon`, warnings);
+    restored.color = normalizeStyleColor(value ? value.color : undefined, restored.color, `sheets[${index}].color`, warnings);
+    restored.categoryOptions = normalizeCategoryOptions(value && value.categoryOptions, `sheets[${index}].categoryOptions`, warnings);
     restored.severityEnabled = value && value.severityEnabled === true;
     if (Array.isArray(value && value.severityLevels)) {
       restored.severityLevels = value.severityLevels
@@ -10583,39 +10630,43 @@ const ALL_FA_ICONS = [
         mode.preset &&
         typeof mode.preset === 'object' &&
         Array.isArray(mode.preset.sheets))
-      .map(mode => ({
-        id: mode.id.trim(),
-        label: mode.label.trim(),
-        description: typeof mode.description === 'string' ? mode.description.trim() : '',
-        icon: mode.icon && typeof mode.icon.fa === 'string'
-          ? { fa: mode.icon.fa, label: mode.icon.label || formatIconLabel(mode.icon.fa) }
-          : { fa: 'fa-solid fa-triangle-exclamation', label: mode.label.trim() },
-        preset: {
-          sheets: mode.preset.sheets.map(normalizePresetSheet),
-          geocoder: mode.preset && mode.preset.geocoder && typeof mode.preset.geocoder === 'object'
-            ? {
-                url: typeof mode.preset.geocoder.url === 'string' ? mode.preset.geocoder.url : '',
-                useLocalFile: mode.preset.geocoder.useLocalFile !== false
-              }
-            : { url: '', useLocalFile: true },
-          baseLayer: mode.preset && typeof mode.preset.baseLayer === 'string'
-            ? mode.preset.baseLayer
-            : null,
-          enabledThirdPartyLayers: Array.isArray(mode.preset && mode.preset.enabledThirdPartyLayers)
-            ? mode.preset.enabledThirdPartyLayers.filter(name => typeof name === 'string')
-            : undefined,
-          mapView: mode.preset && mode.preset.mapView &&
-            Number.isFinite(mode.preset.mapView.lat) &&
-            Number.isFinite(mode.preset.mapView.lng) &&
-            Number.isFinite(mode.preset.mapView.zoom)
-            ? {
-                lat: mode.preset.mapView.lat,
-                lng: mode.preset.mapView.lng,
-                zoom: mode.preset.mapView.zoom
-              }
-            : null
-        }
-      }));
+      .map((mode, modeIndex) => {
+        const warnings = new Set();
+        const normalized = {
+          id: mode.id.trim(),
+          label: mode.label.trim(),
+          description: typeof mode.description === 'string' ? mode.description.trim() : '',
+          icon: normalizeStyleIcon(mode.icon, { fa: 'fa-solid fa-triangle-exclamation', label: mode.label.trim() },
+            `modes[${modeIndex}].icon`, warnings),
+          preset: {
+            sheets: mode.preset.sheets.map((sheet, index) => normalizePresetSheet(sheet, index, warnings)),
+            geocoder: mode.preset && mode.preset.geocoder && typeof mode.preset.geocoder === 'object'
+              ? {
+                  url: typeof mode.preset.geocoder.url === 'string' ? mode.preset.geocoder.url : '',
+                  useLocalFile: mode.preset.geocoder.useLocalFile !== false
+                }
+              : { url: '', useLocalFile: true },
+            baseLayer: mode.preset && typeof mode.preset.baseLayer === 'string'
+              ? mode.preset.baseLayer
+              : null,
+            enabledThirdPartyLayers: Array.isArray(mode.preset && mode.preset.enabledThirdPartyLayers)
+              ? mode.preset.enabledThirdPartyLayers.filter(name => typeof name === 'string')
+              : undefined,
+            mapView: mode.preset && mode.preset.mapView &&
+              Number.isFinite(mode.preset.mapView.lat) &&
+              Number.isFinite(mode.preset.mapView.lng) &&
+              Number.isFinite(mode.preset.mapView.zoom)
+              ? {
+                  lat: mode.preset.mapView.lat,
+                  lng: mode.preset.mapView.lng,
+                  zoom: mode.preset.mapView.zoom
+                }
+              : null
+          }
+        };
+        normalized.styleWarnings = [...warnings];
+        return normalized;
+      });
     if (normalizedModes.length === 0) {
       throw new Error('No valid disaster modes were found in the preset file.');
     }
@@ -10828,7 +10879,7 @@ const ALL_FA_ICONS = [
       const btn = document.createElement('span');
       btn.className = 'icon-option' + (opt.fa === currentIcon.fa ? ' active' : '');
       btn.title = opt.label || formatIconLabel(opt.fa);
-      btn.innerHTML = `<i class="${opt.fa}"></i>`;
+      btn.innerHTML = `<i class="${escHtml(opt.fa)}"></i>`;
       if (!disabled) {
         btn.addEventListener('click', function () {
           wrapper.querySelectorAll('.icon-option').forEach(b => b.classList.remove('active'));
@@ -11727,7 +11778,12 @@ const ALL_FA_ICONS = [
     if (!mode) return;
     selectedDisasterModeId = mode.id;
     pendingDisasterRuntime = cloneJson(buildRuntimeConfigFromPreset(mode.preset));
-    sheets = mode.preset.sheets.map(normalizePresetSheet);
+    mapStyleWarnings = new Set([
+      ...[...mapStyleWarnings].filter(path => !path.startsWith('sheets[') && !path.startsWith('modes[')),
+      ...mode.styleWarnings
+    ]);
+    sheets = mode.preset.sheets.map((sheet, index) => normalizePresetSheet(sheet, index));
+    updateMapAlerts();
     savedGeocoderUrl = mode.preset.geocoder.url || '';
     savedGeocoderOverridden = mode.preset.geocoder.useLocalFile === false;
     isOverridden = savedGeocoderOverridden;
@@ -11982,11 +12038,11 @@ const ALL_FA_ICONS = [
     card.innerHTML = `
       <div class="sheet-card-header">
         <div class="sheet-card-title-group">
-          <button type="button" class="sheet-badge-preview" style="background-color: ${sheet.color};" title="Customize sheet icon and color" aria-label="Customize ${escHtml(sheet.name)} icon and color">
-            <i class="${sheet.icon.fa}"></i>
+          <button type="button" class="sheet-badge-preview" style="background-color: ${sanitizeLegendColor(sheet.color)};" title="Customize sheet icon and color" aria-label="Customize ${escHtml(sheet.name)} icon and color">
+            <i class="${escHtml(sheet.icon.fa)}"></i>
           </button>
-          <button type="button" class="sheet-badge-preview closed-color-preview" style="background-color: ${sheet.closedColor}; opacity: 0.55;" title="Customize closed incident color" aria-label="Customize ${escHtml(sheet.name)} closed incident color">
-            <i class="${sheet.icon.fa}"></i>
+          <button type="button" class="sheet-badge-preview closed-color-preview" style="background-color: ${sanitizeLegendColor(sheet.closedColor)}; opacity: 0.55;" title="Customize closed incident color" aria-label="Customize ${escHtml(sheet.name)} closed incident color">
+            <i class="${escHtml(sheet.icon.fa)}"></i>
           </button>
           <input type="text" class="text-input sheet-name-input" value="${escHtml(sheet.name)}" placeholder="Sheet name" />
         </div>
@@ -12206,6 +12262,9 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
    */
   function renderSheetsModal() {
+    const styleWarning = document.getElementById('sheet-style-warning');
+    styleWarning.textContent = mapStyleWarningMessage();
+    styleWarning.classList.toggle('hidden', !styleWarning.textContent);
     sheetsContainer.innerHTML = '';
     sheets.forEach(sheet => {
       sheetsContainer.appendChild(renderSheetCard(sheet));
@@ -12656,6 +12715,7 @@ const ALL_FA_ICONS = [
       selectedDisasterModeId,
       geocoderUrl: savedGeocoderUrl,
       geocoderOverridden: savedGeocoderOverridden,
+      styleWarnings: [...mapStyleWarnings],
       pendingDisasterRuntime: cloneJson(pendingDisasterRuntime)
     };
     persistAppState();
@@ -12694,6 +12754,7 @@ const ALL_FA_ICONS = [
       selectedDisasterModeId,
       geocoderUrl: savedGeocoderUrl,
       geocoderOverridden: savedGeocoderOverridden,
+      styleWarnings: [...mapStyleWarnings],
       pendingDisasterRuntime: cloneJson(pendingDisasterRuntime)
     };
     renderDisasterModePicker();
@@ -12733,6 +12794,7 @@ const ALL_FA_ICONS = [
       savedGeocoderUrl = savedModalStateSnapshot.geocoderUrl || '';
       savedGeocoderOverridden = savedModalStateSnapshot.geocoderOverridden === true;
       pendingDisasterRuntime = cloneJson(savedModalStateSnapshot.pendingDisasterRuntime || {});
+      mapStyleWarnings = new Set(savedModalStateSnapshot.styleWarnings);
       isOverridden = savedGeocoderOverridden;
       geocoderInput.value = isOverridden ? savedGeocoderUrl : '';
       renderDisasterModePicker();
@@ -12741,6 +12803,7 @@ const ALL_FA_ICONS = [
     persistAppState();
     updateLegend();
     clearError();
+    updateMapAlerts();
     sheetModal.classList.add('hidden');
   }
 
@@ -12874,7 +12937,7 @@ const ALL_FA_ICONS = [
       const icon = feature.icon || { fa: 'fa-solid fa-location-dot', label: 'Pin' };
       const isClosedPoint = feature.type === 'point' && feature.closed === true;
       item.innerHTML = `
-        <span class="custom-feature-icon-preview${isClosedPoint ? ' closed' : ''}" style="background-color:${escHtml(isClosedPoint ? '#7f8c8d' : feature.color)}"><i class="${escHtml(icon.fa)}"></i></span>
+        <span class="custom-feature-icon-preview${isClosedPoint ? ' closed' : ''}" style="background-color:${sanitizeLegendColor(isClosedPoint ? '#7f8c8d' : feature.color)}"><i class="${escHtml(icon.fa)}"></i></span>
         <span class="custom-feature-name"><strong>${escHtml(feature.label || 'Custom feature')}</strong> (${escHtml(feature.type)})</span>
         <button type="button" class="btn-remove-sheet" title="Delete feature"><i class="fa-solid fa-trash"></i> Delete</button>
       `;
@@ -13099,6 +13162,7 @@ const ALL_FA_ICONS = [
   const faQueryText      = document.getElementById('fa-query-text');
   const faResultsCount   = document.getElementById('fa-results-count');
   const faCustomInput    = document.getElementById('fa-custom-class-input');
+  const faCustomError    = document.getElementById('fa-custom-class-error');
   const faPreviewBadge   = document.getElementById('fa-preview-badge');
   const faPreviewIcon    = document.getElementById('fa-preview-icon');
   const faSelectedName   = document.getElementById('fa-selected-name');
@@ -13117,30 +13181,39 @@ const ALL_FA_ICONS = [
   let allAvailableFaIcons     = [];
 
   /**
-   * normalize fa class.
-   *
-   * @pre Input has the documented primitive, array, or object shape; malformed optional values are handled explicitly.
-   * @post Returns a normalized, escaped, or validated value without mutating unrelated application state.
-   * @sideEffects Normally has no side effects beyond allocation of the returned value.
-   * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
+   * Convert picker shorthand to a strictly validated Font Awesome class pair.
+   * @pre input may be any value; currentStyle is an optional style selector.
+   * @post Returns a canonical class pair or null, never passes invalid input through.
+   * @sideEffects None.
    */
   function normalizeFaClass(input, currentStyle) {
-    if (!input) return `${currentStyle || 'fa-solid'} fa-bell-concierge`;
+    if (typeof input !== 'string' || !input.trim()) return null;
     const trimmed = input.trim();
-    if (/^fa-(solid|regular|brands)\s+fa-[\w-]+$/.test(trimmed)) {
-      return trimmed;
-    }
-    if (/^fa-(solid|regular|brands)\s+[\w-]+$/.test(trimmed)) {
+    const complete = validateIconClass(trimmed);
+    if (complete) return complete;
+    if (/^fa-(solid|regular|brands)\s+[a-z0-9-]+$/.test(trimmed)) {
       const parts = trimmed.split(/\s+/);
-      return `${parts[0]} fa-${parts[1].replace(/^fa-/, '')}`;
+      return validateIconClass(`${parts[0]} fa-${parts[1].replace(/^fa-/, '')}`);
     }
-    if (/^fa-[\w-]+$/.test(trimmed)) {
-      return `${currentStyle || 'fa-solid'} ${trimmed}`;
+    if (/^[a-z0-9-]+$/.test(trimmed)) {
+      return validateIconClass(`${currentStyle || 'fa-solid'} fa-${trimmed.replace(/^fa-/, '')}`);
     }
-    if (/^[\w-]+$/.test(trimmed)) {
-      return `${currentStyle || 'fa-solid'} fa-${trimmed}`;
-    }
-    return trimmed;
+    return null;
+  }
+
+  /**
+   * Reflect picker input validity without changing the last safe selection.
+   * @pre Picker DOM references are initialized; valid is a boolean.
+   * @post Invalid input displays a text error and cannot be confirmed.
+   * @sideEffects Updates the input validity, error text, and submit button.
+   */
+  function setIconInputValidity(valid) {
+    const message = valid ? '' : 'Enter an icon name or a class such as fa-solid fa-hospital.';
+    faCustomInput.setCustomValidity(message);
+    faCustomInput.setAttribute('aria-invalid', String(!valid));
+    faCustomError.textContent = message;
+    faCustomError.classList.toggle('hidden', valid);
+    faPickerSubmit.disabled = !valid;
   }
 
   /**
@@ -13172,6 +13245,7 @@ const ALL_FA_ICONS = [
     const label = formatIconLabel(name);
     faPickerCurrentSelected = { fa: fullClass, label: label };
     if (faCustomInput) faCustomInput.value = fullClass;
+    setIconInputValidity(true);
     updateSelectionPreview(fullClass, label);
   }
 
@@ -13245,7 +13319,7 @@ const ALL_FA_ICONS = [
       }
       tile.title = `${formatIconLabel(name)} (${fullClass})`;
       tile.innerHTML = `
-        <i class="${fullClass}"></i>
+        <i class="${escHtml(fullClass)}"></i>
         <span class="fa-icon-tile-name">${escHtml(name)}</span>
       `;
 
@@ -13274,7 +13348,11 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
    */
   function confirmIconSelection() {
-    if (!faPickerCurrentSelected || !faPickerCurrentSelected.fa) return;
+    if (!faPickerCurrentSelected || !validateIconClass(faPickerCurrentSelected.fa) ||
+        !normalizeFaClass(faCustomInput.value, faPickerActiveStyle)) {
+      setIconInputValidity(false);
+      return;
+    }
     closeManagedModal(faPickerModal);
     if (typeof faPickerCallback === 'function') {
       faPickerCallback(faPickerCurrentSelected);
@@ -13332,6 +13410,7 @@ const ALL_FA_ICONS = [
     });
 
     if (faCustomInput) faCustomInput.value = iconFa;
+    setIconInputValidity(Boolean(validateIconClass(iconFa)));
 
     updateSelectionPreview(iconFa, iconLabel);
     renderIconGrid(true);
@@ -13379,6 +13458,7 @@ const ALL_FA_ICONS = [
       const newFullClass = `${faPickerActiveStyle} fa-${currentClean}`;
       faPickerCurrentSelected.fa = newFullClass;
       if (faCustomInput) faCustomInput.value = newFullClass;
+      setIconInputValidity(Boolean(validateIconClass(newFullClass)));
       updateSelectionPreview(newFullClass, faPickerCurrentSelected.label);
       renderIconGrid(true);
     });
@@ -13406,16 +13486,14 @@ const ALL_FA_ICONS = [
   if (faCustomInput) {
     faCustomInput.addEventListener('input', function () {
       const val = faCustomInput.value.trim();
-      if (!val) {
-        updateSelectionPreview('fa-solid fa-question', 'No icon');
-        return;
-      }
       const fullClass = normalizeFaClass(val, faPickerActiveStyle);
+      setIconInputValidity(Boolean(fullClass));
+      if (!fullClass) return;
       const label = formatIconLabel(val);
       faPickerCurrentSelected = { fa: fullClass, label: label };
       updateSelectionPreview(fullClass, label);
 
-      const cleanName = val.replace(/^fa-(solid|regular|brands)\s+/, '').replace(/^fa-/, '');
+      const cleanName = fullClass.replace(/^fa-(solid|regular|brands) fa-/, '');
       faIconGrid.querySelectorAll('.fa-icon-tile.active').forEach(t => t.classList.remove('active'));
       const matching = faIconGrid.querySelector(`.fa-icon-tile[data-icon-name="${cleanName}"]`);
       if (matching) matching.classList.add('active');

@@ -380,8 +380,12 @@ The application operates without a dedicated backend server, resolving incident 
 
 * **FR-10.1: Code Quality & Linting**
   * JavaScript within `index.html` shall be validated using ESLint with HTML plugin rules (`npm run lint`).
+  * `npm test` shall run lint and Node security regressions (`npm run test:security`).
+    Imported/shared map styles shall be validated before rendering; invalid colors
+    and icons shall use safe defaults with a visible warning, without rejecting
+    otherwise usable maps. HTML attributes shall independently escape untrusted data.
   * Python scripts shall be tested using `unittest` (`python -m unittest discover tests`).
 
 * **FR-10.2: Continuous Deployment**
-  * GitHub Actions (`deploy-pages.yml`) shall run ESLint and Python tests on every push and pull request.
+  * GitHub Actions (`deploy-pages.yml`) shall run JavaScript lint/security regressions and Python tests on every push and pull request.
   * On commits merged into `main`, the workflow shall automatically execute `fetch_addresses.py` with the Pine Mountain Club bounding box (`34.8,-119.2,34.9,-119.1`) to build `addresses.json` and publish the site to GitHub Pages.
