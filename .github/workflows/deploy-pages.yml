@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   lint:
-    name: Lint JavaScript
+    name: Test JavaScript
     if: github.event_name != 'pull_request_target'
     runs-on: ubuntu-latest
     steps:
@@ -39,8 +39,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run ESLint
-        run: npm run lint
+      - name: Run JavaScript checks
+        run: npm test
 
   test-python:
     name: Run Python Tests

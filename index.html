@@ -71,6 +71,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     body.field-team-mode #app-update-alert,
     body.field-team-mode #zoom-alert,
     body.field-team-mode #shared-map-mode-banner,
+    body.field-team-mode #sheet-data-warning,
     body.field-team-mode .map-legend,
     body.field-team-mode .leaflet-control-layers,
     body.field-team-mode .leaflet-control-zoom,
@@ -381,6 +382,23 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       overflow: hidden;
     }
     #map { width: 100%; flex: 1 1 auto; min-height: 0; }
+
+    .sheet-data-warning, .sheet-freshness-status {
+      background: #fff7df;
+      color: #713f12;
+      border: 1px solid #b7791f;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+    }
+    .sheet-data-warning {
+      flex: 0 0 auto;
+      max-height: 25vh;
+      overflow-y: auto;
+    }
+    .sheet-freshness-messages { white-space: pre-line; margin: 4px 0; }
+    .sheet-freshness-status { margin-bottom: 12px; }
 
     /* ── Modal overlay ───────────────────────────────────────── */
     .modal-overlay {
@@ -1659,7 +1677,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     /* ── Toolbar ─────────────────────────────────────────────── */
     #toolbar {
       position: fixed;
-      top: 10px;
+      top: calc(10px + var(--sheet-warning-height, 0px));
       left: 50px;
       z-index: 500;
     }
@@ -2472,6 +2490,11 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     </div>
     <p id="fieldteam-status" class="fieldteam-status" role="status" aria-live="polite">Loading assigned incidents…</p>
     <p id="fieldteam-notice" class="fieldteam-notice hidden" role="status" aria-live="polite"></p>
+    <div id="fieldteam-data-warning" class="sheet-data-warning hidden" role="status" aria-live="polite" tabindex="0">
+      <strong><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Sheet refresh failed</strong>
+      <div class="sheet-freshness-messages"></div>
+      <p>Use Refresh to try again. Automatic refresh retries when enabled.</p>
+    </div>
     <p id="fieldteam-summary" class="fieldteam-summary" aria-live="polite">Select a team to see its assigned incidents.</p>
     <section id="fieldteam-list-view" class="fieldteam-list-view" aria-label="Field team incidents">
       <ul id="fieldteam-incident-list" class="fieldteam-incident-list"></ul>
@@ -2484,6 +2507,11 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   <div id="shared-map-mode-banner" class="hidden" role="status" aria-live="polite">
     <strong id="shared-map-mode-title"></strong>
     <span id="shared-map-mode-description"></span>
+  </div>
+  <div id="sheet-data-warning" class="sheet-data-warning hidden" role="status" aria-live="polite" tabindex="0">
+    <strong><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Sheet refresh failed</strong>
+    <div class="sheet-freshness-messages"></div>
+    <p>Use Refresh All or a sheet's Refresh button to try again. Automatic refresh retries when enabled.</p>
   </div>
   <div id="map"></div>
 </div>
@@ -5248,6 +5276,9 @@ const ALL_FA_ICONS = [
   }
 
   let sheets = [createSheet('Sheet 1')];
+  const sheetRefreshStates = new Map();
+  const SHEET_FRESHNESS_INTERVAL_MS = 60000; // Recompute retained-data age once per minute.
+  let sheetFreshnessTimer = null;
   const hasSavedSheetsState = savedAppState && Array.isArray(savedAppState.sheets);
 
   if (hasSavedSheetsState) {
@@ -7363,7 +7394,11 @@ const ALL_FA_ICONS = [
       hasLoadedMap = false;
       renderSheetsModal();
       await checkLocalAddresses();
-      await handleSubmit({ allowReadOnly: true, skipSharedWrite: options.skipSharedWrite === true });
+      await handleSubmit({
+        allowReadOnly: true,
+        skipSharedWrite: options.skipSharedWrite === true,
+        resetSheetData: true
+      });
       if (!errorMsgEl.textContent && !options.silent) {
         setStatus(options.remote
           ? 'Shared map updated from Google Drive.'
@@ -9473,12 +9508,13 @@ const ALL_FA_ICONS = [
    * @param {object} sheet Configured sheet, including its id, name, source URL, and column mapping.
    * @param {Array<Array<*>>} rows Header row followed by sheet data rows.
    * @param {Set<string>} [currentKeys] Optional set that receives keys for rows in this sheet.
+   * @param {function(): boolean} [isCurrent] Guard against a removed/replaced source during geocoding.
    * @pre The sheet has an address-column mapping and optional string source URL; rows and map/geocoding state are initialized. A missing assignment column in field-team mode means all rows are unassigned.
-   * @post Plots geocoded incidents and returns counts, unmatched-address diagnostics, and normalized incident records.
+   * @post Returns counts, diagnostics, and incidents, or null when isCurrent invalidates the source.
    * @sideEffects Updates Leaflet markers, the currentKeys set, map alerts, and console diagnostics.
    * @throws {Error} Rejects if a geocoding/network operation fails or required application state is unavailable.
    */
-  async function plotSheetRows(sheet, rows, currentKeys) {
+  async function plotSheetRows(sheet, rows, currentKeys, isCurrent = () => true) {
     if (rows.length > 0) resolveSheetColumnMapping(sheet, rows[0]);
     ensureCategoryOptionsFromRows(sheet, rows);
 
@@ -9571,6 +9607,7 @@ const ALL_FA_ICONS = [
       if (!geo && address) {
         geo = await googleGeocode(address, googleGeocoding);
       }
+      if (!isCurrent()) return null;
 
       const lat = geo ? geo.lat : null;
       const lon = geo ? geo.lon : null;
@@ -9700,6 +9737,195 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Identifies the configured data source independently of CSV fallback selection.
+   * @param {object} sheet A configured sheet with optional rawUrl/csvUrl strings.
+   * @returns {string} The trimmed source URL, or an empty string for an unconfigured sheet.
+   * @sideEffects None.
+   */
+  function sheetRefreshSource(sheet) {
+    return (sheet.rawUrl || sheet.csvUrl || '').trim();
+  }
+
+  /**
+   * Removes only a sheet's markers that are absent from an authoritative key set.
+   * @param {string} sheetId Marker owner.
+   * @param {Set<string>} [keys] Keys to retain; omitted means remove this sheet's markers.
+   * @pre incidentMarkers and the map are initialized.
+   * @post Other sheets' markers and custom features are untouched.
+   * @sideEffects Removes Leaflet layers and their incidentMarkers entries.
+   */
+  function removeObsoleteSheetMarkers(sheetId, keys = new Set()) {
+    Object.entries(incidentMarkers).forEach(([key, marker]) => {
+      if (marker._sheetId !== sheetId || keys.has(key)) return;
+      if (marker._incidentLayerGroup) marker._incidentLayerGroup.removeLayer(marker);
+      else map.removeLayer(marker);
+      delete incidentMarkers[key];
+    });
+  }
+
+  /**
+   * Discards runtime data belonging to removed or explicitly replaced sources.
+   * @pre sheets contains the current configuration; freshness is never persisted.
+   * @post Unchanged sources keep their data, timestamps, and in-flight refreshes.
+   * @sideEffects Removes obsolete markers/state and invalidates replaced-source caches.
+   */
+  function reconcileSheetRefreshStates() {
+    for (const [id, state] of sheetRefreshStates) {
+      const sheet = sheets.find(candidate => candidate.id === id);
+      if (sheet && sheetRefreshSource(sheet) === state.source) continue;
+      sheetRefreshStates.delete(id);
+      removeObsoleteSheetMarkers(id);
+      if (sheet) {
+        delete sheet.lastRows;
+        delete sheet.importedRows;
+      }
+    }
+    const configuredIds = new Set(sheets.filter(sheet => sheetRefreshSource(sheet)).map(sheet => sheet.id));
+    Object.values(incidentMarkers).forEach(marker => {
+      if (!configuredIds.has(marker._sheetId)) removeObsoleteSheetMarkers(marker._sheetId);
+    });
+    updateSheetFreshnessUI();
+    updateMapAlerts();
+  }
+
+  /**
+   * Formats an active refresh failure without inventing a live update timestamp.
+   * @param {object} sheet Configured sheet with optional lastRows.
+   * @param {object} state Runtime source, error, and nullable lastSuccessAt timestamp.
+   * @param {number} now Current epoch milliseconds.
+   * @returns {string} Empty for a healthy/replaced source, otherwise a named warning.
+   * @sideEffects None.
+   */
+  function sheetFreshnessMessage(sheet, state, now) {
+    if (!state || !state.error || state.source !== sheetRefreshSource(sheet)) return '';
+    let detail = 'No incident data is available.';
+    if (Array.isArray(sheet.lastRows)) {
+      detail = 'Showing last known data; last live update time unknown.';
+      if (Number.isFinite(state.lastSuccessAt)) {
+        const minutes = Math.floor(Math.max(0, now - state.lastSuccessAt) / SHEET_FRESHNESS_INTERVAL_MS);
+        const age = minutes === 0 ? 'less than 1 min ago' : `${minutes} min ago`;
+        detail = `Showing last known data, updated ${new Date(state.lastSuccessAt).toLocaleString()} (${age}).`;
+      }
+    }
+    return `${sheet.name}: ${detail} Refresh failed: ${state.error}`;
+  }
+
+  /**
+   * Updates persistent warnings independently of transient status and polling.
+   * @pre Sheet state and page markup are initialized.
+   * @post Only failed sources are listed; a single age timer runs while needed.
+   * @sideEffects Updates warning text/cards, toolbar offset, Leaflet size, and timer.
+   * Unchanged text is not rewritten, avoiding redundant live-region announcements.
+   */
+  function updateSheetFreshnessUI() {
+    const now = Date.now();
+    const messages = new Map(sheets.map(sheet => [
+      sheet.id, sheetFreshnessMessage(sheet, sheetRefreshStates.get(sheet.id), now)
+    ]));
+    const text = [...messages.values()].filter(Boolean).join('\n');
+    const mapWarning = document.getElementById('sheet-data-warning');
+    const fieldTeamWarning = document.getElementById('fieldteam-data-warning');
+    const previousHeight = mapWarning.offsetHeight;
+    const previousFieldTeamHeight = fieldTeamWarning.offsetHeight;
+    for (const id of ['sheet-data-warning', 'fieldteam-data-warning']) {
+      const warning = document.getElementById(id);
+      const content = warning.querySelector('.sheet-freshness-messages');
+      const visible = Boolean(text) && (id === 'fieldteam-data-warning') === fieldTeamMode;
+      if (content.textContent !== text) content.textContent = text;
+      warning.classList.toggle('hidden', !visible);
+    }
+    document.querySelectorAll('.sheet-freshness-status').forEach(status => {
+      const message = messages.get(status.dataset.sheetId) || '';
+      if (status.textContent !== message) status.textContent = message;
+      status.classList.toggle('hidden', !message);
+    });
+    const height = mapWarning.offsetHeight;
+    const offset = height ? height + document.getElementById('shared-map-mode-banner').offsetHeight : 0;
+    document.documentElement.style.setProperty('--sheet-warning-height', `${offset}px`);
+    if (height !== previousHeight || fieldTeamWarning.offsetHeight !== previousFieldTeamHeight) {
+      map.invalidateSize({ pan: false });
+    }
+    const needsTimer = sheets.some(sheet =>
+      messages.get(sheet.id) && Number.isFinite(sheetRefreshStates.get(sheet.id).lastSuccessAt)
+    );
+    if (needsTimer && sheetFreshnessTimer === null) {
+      sheetFreshnessTimer = setInterval(updateSheetFreshnessUI, SHEET_FRESHNESS_INTERVAL_MS);
+    } else if (!needsTimer && sheetFreshnessTimer !== null) {
+      clearInterval(sheetFreshnessTimer);
+      sheetFreshnessTimer = null;
+    }
+  }
+
+  window.addEventListener('resize', updateSheetFreshnessUI);
+
+  /**
+   * Fetches, plots, and reconciles one source, sharing concurrent refresh work.
+   * @param {object} sheet A currently configured sheet.
+   * @param {Array<Array<*>>} [rowsOverride] Cached rows to replot, not a live update.
+   * @returns {Promise<object|null>} Plot statistics, or null if the source was replaced.
+   * @pre The map is initialized and source changes have been reconciled.
+   * @post Fetch failures retain markers, lastRows, and lastSuccessAt. Only successful
+   * live fetch/plot operations clear errors; only successful plotting removes rows.
+   * Existing snapshot rows are displayed before the first live attempt, without
+   * claiming they were fetched now.
+   * @sideEffects Performs I/O, updates markers/cache/runtime freshness and warnings.
+   * @throws {Error} Propagates fetch/plot failures to the caller's existing error UI.
+   */
+  async function refreshSheetData(sheet, rowsOverride) {
+    const source = sheetRefreshSource(sheet);
+    let state = sheetRefreshStates.get(sheet.id);
+    const snapshotRows = !state && Array.isArray(sheet.lastRows) ? sheet.lastRows : null;
+    if (!state) {
+      state = { source, lastSuccessAt: null, error: '', pending: null };
+      sheetRefreshStates.set(sheet.id, state);
+    }
+    if (state.source !== source) throw new Error('Sheet source changed before refresh.');
+    if (state.pending) return state.pending;
+    const isLiveFetch = !Array.isArray(rowsOverride) &&
+      !(!sheet.rawUrl && Array.isArray(sheet.importedRows) && sheet.importedRows.length > 1);
+    const isCurrent = () => sheetRefreshStates.get(sheet.id) === state &&
+      sheets.some(candidate => candidate.id === sheet.id && sheetRefreshSource(candidate) === source);
+    state.pending = (async function () {
+      try {
+        if (snapshotRows && !Array.isArray(rowsOverride)) {
+          const cachedStats = await plotSheetRows(sheet, snapshotRows, undefined, isCurrent);
+          if (!cachedStats || !isCurrent()) return null;
+        }
+        const rows = Array.isArray(rowsOverride) ? rowsOverride : await fetchSheetRows(sheet);
+        const activeSheet = sheets.find(candidate =>
+          candidate.id === sheet.id && sheetRefreshSource(candidate) === source
+        );
+        if (!activeSheet || sheetRefreshStates.get(sheet.id) !== state) return null;
+        if (fieldTeamMode) {
+          resolveSheetColumnMapping(activeSheet, rows[0]);
+          fieldTeamAssignmentColumn = findFieldTeamAssignmentColumn(activeSheet.headers);
+          fieldTeamAssignmentColumnChecked = true;
+        }
+        const keys = new Set();
+        const stats = await plotSheetRows(activeSheet, rows, keys, isCurrent);
+        if (!stats || !isCurrent()) return null;
+        removeObsoleteSheetMarkers(sheet.id, keys);
+        sheets.find(candidate => candidate.id === sheet.id).lastRows = rows;
+        if (isLiveFetch) {
+          state.lastSuccessAt = Date.now();
+          state.error = '';
+        }
+        updateMapAlerts();
+        return stats;
+      } catch (err) {
+        if (sheetRefreshStates.get(sheet.id) === state) {
+          state.error = err.message || String(err);
+        }
+        throw err;
+      } finally {
+        state.pending = null;
+        updateSheetFreshnessUI();
+      }
+    })();
+    return state.pending;
+  }
+
+  /**
    * fetch and plot sheet.
    *
    * @param {string} sheetId Sheet identifier to refresh.
@@ -9712,6 +9938,7 @@ const ALL_FA_ICONS = [
   async function fetchAndPlotSheet(sheetId, rowsOverride) {
     const sheet = sheets.find(s => s.id === sheetId);
     if (!sheet) return;
+    reconcileSheetRefreshStates();
     if (fieldTeamMode && fieldTeamRefreshInFlight) return;
     if (fieldTeamMode) {
       fieldTeamRefreshInFlight = true;
@@ -9719,30 +9946,8 @@ const ALL_FA_ICONS = [
     }
     try {
       setStatus(`Refreshing "${sheet.name}"…`);
-      if (fieldTeamMode && fieldTeamNotice) {
-        fieldTeamNotice.textContent = '';
-        fieldTeamNotice.classList.add('hidden');
-      }
-      const rows = Array.isArray(rowsOverride) ? rowsOverride : await fetchSheetRows(sheet);
-      sheet.lastRows = rows;
-      if (fieldTeamMode) {
-        resolveSheetColumnMapping(sheet, rows[0]);
-        fieldTeamAssignmentColumn = findFieldTeamAssignmentColumn(sheet.headers);
-        fieldTeamAssignmentColumnChecked = true;
-      }
-      const sheetKeys = new Set();
-      const stats = await plotSheetRows(sheet, rows, sheetKeys);
-
-      // Clean up removed rows for this specific sheet
-      Object.keys(incidentMarkers).forEach(k => {
-        if (incidentMarkers[k]._sheetId === sheet.id && !sheetKeys.has(k)) {
-          const marker = incidentMarkers[k];
-          if (marker._incidentLayerGroup) marker._incidentLayerGroup.removeLayer(marker);
-          else map.removeLayer(marker);
-          delete incidentMarkers[k];
-        }
-      });
-      updateMapAlerts();
+      const stats = await refreshSheetData(sheet, rowsOverride);
+      if (!stats) return;
 
       const now = new Date().toLocaleTimeString();
       if (fieldTeamMode) {
@@ -9772,7 +9977,10 @@ const ALL_FA_ICONS = [
         setStatus(`Updated ${now} · ${stats.count} ${incidentLabel}`);
       } else {
         setStatusWithUnmatchedLocations(
-          `Refreshed "${sheet.name}" at ${now} — ${stats.count} incident(s): ` +
+          (Array.isArray(rowsOverride)
+            ? `Replotted cached data for "${sheet.name}" — `
+            : `Refreshed "${sheet.name}" at ${now} — `) +
+          `${stats.count} incident(s): ` +
           `${stats.open} open, ${stats.closed} closed`,
           stats.unmatchedLocations
         );
@@ -10366,6 +10574,7 @@ const ALL_FA_ICONS = [
    * @throws This function reports fetch and plotting failures in its result rather than rejecting.
    */
   async function fetchAndPlot() {
+    reconcileSheetRefreshStates();
     const validSheets = sheets.filter(s => s.rawUrl || s.csvUrl);
     if (validSheets.length === 0) return { success: true };
 
@@ -10375,14 +10584,13 @@ const ALL_FA_ICONS = [
       let totalClosed = 0;
       let totalIncidents = 0;
       const totalUnmatchedLocations = [];
-      const currentKeys = new Set();
       const sheetErrors = [];
 
       for (const sheet of validSheets) {
         try {
-          const rows = await fetchSheetRows(sheet);
-          sheet.lastRows = rows;
-          const stats = await plotSheetRows(sheet, rows, currentKeys);
+          if (!sheets.includes(sheet)) continue;
+          const stats = await refreshSheetData(sheet);
+          if (!stats) continue;
           totalOpen += stats.open;
           totalClosed += stats.closed;
           totalUnmatchedLocations.push(...stats.unmatchedLocations);
@@ -10393,14 +10601,6 @@ const ALL_FA_ICONS = [
         }
       }
 
-      Object.keys(incidentMarkers).forEach(k => {
-        if (!currentKeys.has(k)) {
-          const marker = incidentMarkers[k];
-          if (marker._incidentLayerGroup) marker._incidentLayerGroup.removeLayer(marker);
-          else map.removeLayer(marker);
-          delete incidentMarkers[k];
-        }
-      });
       updateMapAlerts();
 
       if (sheetErrors.length > 0) {
@@ -10435,13 +10635,18 @@ const ALL_FA_ICONS = [
   /**
    * Starts the initial sheet fetch and recurring refresh timer.
    *
+   * @param {boolean} [resetSheetData=false] Discard the prior dataset when loading a map snapshot.
    * @pre The map and its configured sheets are initialized.
    * @post Resolves to the result of the initial sheet fetch; subsequent fetches run at the configured polling interval.
-   * @sideEffects Clears markers and replaces the polling timer.
+   * @sideEffects Resets snapshot data when requested; otherwise retains unchanged sources.
+   * Reconciles removed/replaced sources and replaces the polling timer.
    * @throws This function reports initial fetch failures in its result rather than rejecting.
    */
-  function startPolling() {
-    clearMarkers();
+  function startPolling(resetSheetData = false) {
+    if (resetSheetData) {
+      sheetRefreshStates.clear();
+      clearMarkers();
+    }
     const initialFetch = fetchAndPlot();
     if (pollTimer !== null) clearInterval(pollTimer);
     if (pollIntervalMs > 0) {
@@ -12000,6 +12205,8 @@ const ALL_FA_ICONS = [
         </div>
       </div>
 
+      <div class="sheet-freshness-status hidden" data-sheet-id="${escHtml(sheet.id)}" role="status" aria-live="polite"></div>
+
       <label class="field-label">Google Sheet URL</label>
       <input
         class="text-input sheet-url-input"
@@ -12094,6 +12301,7 @@ const ALL_FA_ICONS = [
 
     nameInput.addEventListener('input', function () {
       sheet.name = nameInput.value.trim() || `Sheet ${sheet.id}`;
+      updateSheetFreshnessUI();
     });
 
     let debounceTimer = null;
@@ -12221,6 +12429,7 @@ const ALL_FA_ICONS = [
       }
     });
     updateReadOnlyUI();
+    updateSheetFreshnessUI();
   }
 
   btnAddSheet.addEventListener('click', function () {
@@ -12668,7 +12877,7 @@ const ALL_FA_ICONS = [
     sheetModal.classList.add('hidden');
     updateLegend();
     setStatus(configuredSheets.length > 0 ? 'Loading…' : 'Map ready — no Google Sheets configured.');
-    const result = await startPolling();
+    const result = await startPolling(options.resetSheetData === true);
     if (!result.success) {
       sheetModal.classList.remove('hidden');
       showError(result.message);
@@ -12725,7 +12934,16 @@ const ALL_FA_ICONS = [
       setVectorLayers(savedVectorLayersSnapshot);
     }
     if (savedSheetsSnapshot) {
-      sheets = JSON.parse(JSON.stringify(savedSheetsSnapshot));
+      sheets = JSON.parse(JSON.stringify(savedSheetsSnapshot)).map(restored => {
+        const current = sheets.find(sheet =>
+          sheet.id === restored.id && sheetRefreshSource(sheet) === sheetRefreshSource(restored)
+        );
+        if (current && Array.isArray(current.lastRows)) {
+          restored.lastRows = current.lastRows;
+          if (!Array.isArray(current.importedRows)) delete restored.importedRows;
+        }
+        return restored;
+      });
       renderSheetsModal();
     }
     if (savedModalStateSnapshot) {
@@ -12738,6 +12956,7 @@ const ALL_FA_ICONS = [
       renderDisasterModePicker();
       updateGeocoderUi();
     }
+    reconcileSheetRefreshStates();
     persistAppState();
     updateLegend();
     clearError();
