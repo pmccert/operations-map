@@ -1,0 +1,322 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import vm from 'node:vm';
+
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const payload = 'red"><img src=x onerror="globalThis.__styleXss=true">';
+const iconPayload = `fa-solid fa-fire" onmouseover="globalThis.__styleXss=true`;
+const invalidValues = [payload, iconPayload, "'><svg onload=alert(1)>",
+  '&quot;><img src=x onerror=alert(1)>', '', null, 42, {}, []];
+
+/**
+ * Extract an actual top-level app function; fail loudly if the source layout changes.
+ * @post Returns executable source including its closing brace, not a copied implementation.
+ */
+function functionSource(name, source = html) {
+  const start = source.match(new RegExp(`^  (?:async )?function ${name}\\(`, 'm'));
+  assert.ok(start, `Missing production function ${name}`);
+  const rest = source.slice(start.index);
+  const end = rest.match(/^  }\r?$/m);
+  assert.ok(end, `Missing end of production function ${name}`);
+  return rest.slice(0, end.index + end[0].length);
+}
+
+/** Return an actual array constant declaration, rejecting source-layout drift. */
+function arraySource(name) {
+  const start = html.indexOf(`  const ${name} = [`);
+  assert.notEqual(start, -1);
+  const end = html.indexOf('  ];', start);
+  assert.notEqual(end, -1);
+  return html.slice(start, end + 4);
+}
+
+/** Minimal effect recorder; HTML parsing/execution is verified separately in a browser. */
+class Element {
+  constructor() {
+    this.innerHTML = '';
+    this.textContent = '';
+    this.value = '';
+    this.children = [];
+    this.attributes = {};
+    this.style = {};
+    this.dataset = {};
+    this.handlers = {};
+    this.classList = { add() {}, remove() {}, toggle() {} };
+  }
+  appendChild(child) { this.children.push(child); return child; }
+  querySelector() { return new Element(); }
+  querySelectorAll() { return []; }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  addEventListener(name, handler) { this.handlers[name] = handler; }
+  setCustomValidity(value) { this.validationMessage = value; }
+}
+
+const functions = [
+  'normalizeHexColor', 'reportStyleWarning', 'normalizeStyleColor', 'validateIconClass',
+  'normalizeStyleIcon', 'normalizeCategoryOptions', 'formatIconLabel', 'normalizeClosedStatusValues',
+  'createSheet', 'validateImportedSheet', 'normalizeImportedCustomFeatures', 'normalizePresetSheet',
+  'normalizeDisasterModesData', 'normalizeFaClass', 'escHtml', 'sanitizeLegendColor',
+  'buildDivIcon', 'popupHtml', 'buildIconPicker', 'renderSheetCard', 'updateLegend',
+  'updateMapAlerts', 'normalizeVectorLayerConfig', 'normalizeVectorLayerConfigs',
+  'applyMapSnapshot', 'importMapSnapshot', 'pullSharedMapFromDrive', 'startSharedMapPolling',
+  'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
+  'setIconInputValidity', 'confirmIconSelection', 'selectIconTile', 'renderSeverityGradient',
+  'mixHexColors', 'mapStyleWarningMessage', 'connectSharedMapFile', 'applyDisasterModeSelection'
+];
+
+/**
+ * Load real functions into an isolated VM; stub unrelated DOM, map and network effects.
+ * @post Each call gets fresh state and a diagnostic log; no browser or credentials needed.
+ */
+function harness() {
+  const elements = new Map();
+  const logs = [];
+  const context = vm.createContext({
+    console: { warn: (...args) => logs.push(args.join(' ')) },
+    Set, Date, URL,
+    document: {
+      createElement: () => new Element(),
+      getElementById: id => {
+        if (!elements.has(id)) elements.set(id, new Element());
+        return elements.get(id);
+      }
+    },
+    L: { divIcon: config => config },
+    mapStyleWarnings: new Set(), sheetRefreshStates: new Map(), pollTimer: null,
+    sheetIdCounter: 1, sheets: [], vectorLayers: [],
+    customFeatures: [], mapIsReadOnly: true, showClosedIncidents: true,
+    hiddenCategoryMappings: new Set(), hiddenThirdPartyRamps: new Set(),
+    thirdPartyLayers: {}, incidentMarkers: {}, sharedMapState: {},
+    currentBaseLayer: { options: {} }, baseLayers: {},
+    zoomAlert: new Element(), zoomAlertIcon: new Element(), zoomAlertText: new Element(),
+    map: { getZoom: () => 13, hasLayer: () => false, setView: () => {},
+      getCenter: () => ({ lat: 34.85, lng: -119.15 }) },
+    customFeatureList: new Element(), faCustomInput: new Element(), faCustomError: new Element(),
+    faPickerSubmit: new Element(), faPickerModal: new Element(), faPickerActiveStyle: 'fa-solid',
+    faIconGrid: new Element(), faPickerCallback: () => {}, closeManagedModal: () => {},
+    updateSelectionPreview: () => {},
+    toCsvUrl: value => value, populateSelect: () => {}, renderCategoryStyles: () => {},
+    buildSharedMapAlertMessage: () => '', VECTOR_LAYER_POPUP_MAX_PROPERTIES: 30,
+    VECTOR_LAYER_SOURCE_LABELS: { geojson: 'GeoJSON' },
+    detectDataSourceUrl: url => ({ kind: 'geojson', url }),
+    disasterModes: { defaultModeId: 'test', modes: [{ id: 'test' }] }, selectedDisasterModeId: 'test',
+    getCurrentBaseLayerName: () => '', cloneJson: value => JSON.parse(JSON.stringify(value)),
+    geocoderInput: new Element(), errorMsgEl: new Element(),
+    DEFAULT_POLL_INTERVAL_MS: 30000, normalizePollIntervalMs: value => value,
+    pollIntervalMs: 0, pendingDisasterRuntime: {}, isOverridden: false,
+    savedGeocoderUrl: '', savedGeocoderOverridden: false, geocoderIndex: null, hasLoadedMap: false,
+    renderAllCustomFeatures: () => {}, renderSheetsModal: () => {}, updateMatchSourceMapButton: () => {},
+    applySharedLayerState: () => {}, checkLocalAddresses: async () => {},
+    handleSubmit: async () => {}, setStatus: () => {}, saveCustomFeatures: () => {},
+    setVectorLayers: () => {}, serializeVectorLayers: () => [], remoteApplyInProgress: false,
+    refreshSharedMapMetadata: async () => ({ version: '2' }),
+    updateSharedMapStatusLabel: () => {}, updateSharedMapAlertTimer: () => {},
+    stopSharedMapPolling: () => {}, requireDriveFileId: value => value, persistSharedMapLinkInUrl: () => {},
+    buildRuntimeConfigFromPreset: () => ({}), renderDisasterModePicker: () => {},
+    updateGeocoderUi: () => {}, clearError: () => {},
+    SHARED_MAP_POLL_INTERVAL_MS: 10000, clearTimeout: () => {}, clearInterval: () => {},
+    nextVectorLayerId: () => 'vector_2'
+  });
+  vm.runInContext("'use strict';\n" + arraySource('ICON_OPTIONS') + '\n' + arraySource('COLOR_PALETTE') +
+    '\n' + functions.map(name => functionSource(name)).join('\n'), context);
+  return { context, logs, elements, run: code => vm.runInContext(code, context) };
+}
+
+/** A map-file-compatible sheet whose rows need no live Sheet or geocoder access. */
+function sheet(overrides = {}) {
+  return {
+    id: 'sheet_1', name: 'Incidents', rawUrl: '', columnMapping: { address: 0 },
+    headers: ['Location'], rows: [['34.85,-119.15']], ...overrides
+  };
+}
+
+/** Remove VM prototypes for assertions on JSON data. */
+function plain(value) { return JSON.parse(JSON.stringify(value)); }
+
+test('import validator rejects malicious sheet colors and icons before rendering', () => {
+  const { context: c, run, logs } = harness();
+  for (const value of invalidValues) {
+    const result = c.validateImportedSheet(sheet({ color: value, icon: { fa: value } }), 0);
+    assert.equal(result.color, run('COLOR_PALETTE[0]'));
+    assert.equal(result.icon.fa, run('ICON_OPTIONS[0].fa'));
+  }
+  assert.deepEqual([...c.mapStyleWarnings], ['sheets[0].icon', 'sheets[0].color']);
+  assert.equal(logs.length, 2, 'same field is reported once per load');
+  assert.ok(logs.every(log => !log.includes('<') && !log.includes('onerror')));
+});
+
+test('normalizers preserve valid full-library icons, canonical colors and omitted defaults', () => {
+  const { context: c } = harness();
+  c.validateImportedSheet(sheet(), 0);
+  assert.equal(c.mapStyleWarnings.size, 0);
+  for (const fa of ['fa-solid fa-house-crack', 'fa-regular fa-map', 'fa-brands fa-github']) {
+    const input = { fa: `  ${fa.replace(' ', '\t')}  `, label: 'Custom <label>' };
+    const result = c.validateImportedSheet(sheet({ icon: input, color: ' abc ' }), 0);
+    assert.deepEqual(plain(result.icon), { fa, label: input.label });
+    assert.notEqual(result.icon, input);
+    assert.equal(result.color, '#AABBCC');
+  }
+  assert.equal(c.mapStyleWarnings.size, 0);
+  assert.equal(c.normalizeStyleIcon({ fa: 'fa-solid fa-fire', label: {} },
+    { fa: 'fa-solid fa-star', label: 'Star' }, 'icon').label, 'Fire');
+  assert.ok(c.mapStyleWarnings.has('icon.label'));
+});
+
+test('category styles and all custom feature geometry types normalize malicious styles', () => {
+  const { context: c } = harness();
+  const result = c.validateImportedSheet(sheet({
+    closedColor: payload,
+    categoryOptions: [{ value: 'A', icon: { fa: iconPayload }, color: payload,
+      colorMappingBaseColor: payload, colorMappings: [{ value: 'B', color: payload }] }]
+  }), 0);
+  assert.equal(result.closedColor, '#7F8C8D');
+  assert.equal(result.categoryOptions[0].colorMappings.length, 0);
+  assert.match(result.categoryOptions[0].icon.fa, /^fa-solid fa-[a-z-]+$/);
+  for (const type of ['point', 'line', 'polygon']) {
+    const coordinates = type === 'point' ? [34.85, -119.15] :
+      [[34.85, -119.15], [34.86, -119.16], [34.84, -119.14]];
+    const features = c.normalizeImportedCustomFeatures([{ type, coordinates, color: payload, icon: { fa: iconPayload } }]);
+    assert.equal(features[0].color, '#2C7BB6');
+    assert.equal(features[0].icon.fa, 'fa-solid fa-location-dot');
+  }
+  assert.ok(c.mapStyleWarnings.has('customFeatures[0].icon'));
+  assert.ok(c.mapStyleWarnings.has('sheets[0].categoryOptions[0].colorMappings[0].color'));
+});
+
+test('saved sheets and presets use the same style rules', () => {
+  const { context: c, run } = harness();
+  c.savedAppState = { sheets: [sheet({ icon: { fa: iconPayload }, color: payload,
+    categoryOptions: [{ value: 'A', icon: { fa: iconPayload } }] })] };
+  const start = html.indexOf('  if (hasSavedSheetsState) {');
+  assert.notEqual(start, -1);
+  const rest = html.slice(start);
+  const end = rest.match(/^  }\r?$/m);
+  assert.ok(end);
+  c.hasSavedSheetsState = true;
+  run(rest.slice(0, end.index + end[0].length));
+  assert.equal(c.sheets[0].icon.fa, 'fa-solid fa-bell-concierge');
+  assert.equal(c.sheets[0].categoryOptions[0].icon.fa, 'fa-solid fa-bell-concierge');
+  assert.equal(c.sheets[0].color, '#e74c3c');
+  const preset = c.normalizePresetSheet(c.savedAppState.sheets[0], 0);
+  assert.match(preset.icon.fa, /^fa-solid fa-[a-z-]+$/);
+  assert.ok(c.mapStyleWarnings.has('sheets[0].color'));
+  c.mapStyleWarnings.clear();
+  const modes = c.normalizeDisasterModesData(JSON.parse(readFileSync(
+    new URL('../assets/disaster-modes.json', import.meta.url), 'utf8')));
+  assert.ok(modes.modes.every(mode => mode.styleWarnings.length === 0));
+  assert.equal(c.mapStyleWarnings.size, 0);
+});
+
+test('picker supports shorthand but never returns malformed classes or permits invalid confirmation', () => {
+  assert.match(html.match(/<input\b[^>]*id="fa-custom-class-input"[^>]*>/)[0],
+    /aria-describedby="fa-custom-class-error"/);
+  const { context: c } = harness();
+  for (const value of [...invalidValues, 'fa-solid fa-fire fa-spin', 'fa-solid fa_bad', 'fa-evil fa-fire']) {
+    assert.equal(c.normalizeFaClass(value, 'fa-solid'), null);
+  }
+  for (const value of ['fire', 'fa-fire', 'fa-solid fire', 'fa-solid fa-fire']) {
+    assert.equal(c.normalizeFaClass(value, 'fa-solid'), 'fa-solid fa-fire');
+  }
+  let confirmed = false;
+  c.faPickerCallback = () => { confirmed = true; };
+  c.faPickerCurrentSelected = { fa: 'fa-solid fa-fire', label: 'Fire' };
+  c.faCustomInput.value = iconPayload;
+  c.confirmIconSelection();
+  assert.equal(confirmed, false);
+  assert.equal(c.faPickerSubmit.disabled, true);
+  assert.ok(c.faCustomError.textContent);
+  c.selectIconTile('fire', 'fa-solid fa-fire', null);
+  c.confirmIconSelection();
+  assert.equal(confirmed, true);
+  assert.equal(c.faCustomError.textContent, '');
+});
+
+test('HTML sinks escape unnormalized attributes independently of the import validator', () => {
+  const { context: c, elements } = harness();
+  const unsafe = { ...c.validateImportedSheet(sheet(), 0), color: payload,
+    closedColor: payload, icon: { fa: iconPayload }, categoryEnabled: true,
+    categoryOptions: [{ value: 'A', color: payload, icon: { fa: iconPayload } }] };
+  c.sheets = [unsafe];
+  const card = c.renderSheetCard(unsafe).innerHTML;
+  const marker = c.buildDivIcon(true, iconPayload, payload).html;
+  const popup = c.popupHtml({ address: 'A', fields: [{ name: payload, value: payload }],
+    isOpen: true }, unsafe);
+  c.updateLegend();
+  const legend = elements.get('map-legend-box').innerHTML;
+  const picker = new Element();
+  c.buildIconPicker(picker, unsafe.icon, () => {}, payload, { disabled: true });
+  for (const output of [card, marker, popup, legend, picker.children[0].children[0].innerHTML]) {
+    assert.ok(!output.includes('<img'), output);
+    assert.ok(!output.includes('" onmouseover="'), output);
+  }
+  assert.ok(card.includes('&quot; onmouseover=&quot;'));
+  assert.ok(!marker.includes('background-color: red'));
+  assert.equal(c.escHtml(`'"<>&`), '&#39;&quot;&lt;&gt;&amp;');
+});
+
+test('vector configs, custom feature lists and severity labels remain safe data', () => {
+  const { context: c } = harness();
+  const vector = c.normalizeVectorLayerConfigs([{ url: 'https://example.test/layer.geojson',
+    name: payload, color: payload }])[0];
+  assert.equal(vector.color, '#e74c3c');
+  assert.ok(c.mapStyleWarnings.has('vectorLayers[0].color'));
+  assert.ok(!c.vectorFeaturePopupHtml(payload, { properties: { [payload]: payload } }).includes('<img'));
+  c.customFeatures = [{ id: 'custom_1', type: 'point', color: payload, icon: { fa: iconPayload }, label: payload }];
+  c.renderCustomFeatureList();
+  assert.ok(!c.customFeatureList.children[0].innerHTML.includes('<img'));
+  const container = new Element();
+  c.renderSeverityGradient(container, { severityEnabled: true, color: '#ABCDEF',
+    severityLevels: [{ value: payload, position: 0.5 }] }, null, { disabled: true });
+  assert.equal(container.children[0].children[1].children[0].value, payload);
+});
+
+test('file and shared loads sanitize before effects; warnings survive silent polling and clear on clean load', async () => {
+  const { context: c } = harness();
+  const bad = { format: 'pmc-cert-map', version: 2,
+    sheets: [sheet({ color: payload, icon: { fa: iconPayload } })] };
+  let writes = 0;
+  c.saveCustomFeatures = () => { if (!c.remoteApplyInProgress) writes++; };
+  await c.importMapSnapshot({ text: async () => JSON.stringify(bad) });
+  assert.equal(c.sheets[0].color, '#e74c3c');
+  assert.equal(c.mapStyleWarnings.size, 2);
+  c.sharedMapState = { fileId: 'mock-file', lastVersion: '1' };
+  c.driveFetchJson = async () => bad;
+  writes = 0;
+  await c.pullSharedMapFromDrive({ silent: true });
+  assert.equal(writes, 0);
+  assert.equal(c.remoteApplyInProgress, false);
+  assert.match(c.zoomAlertText.textContent, /Invalid map styles/);
+  let scheduled;
+  c.setTimeout = callback => { scheduled = callback; return 1; };
+  c.driveFetchMetadata = async () => ({ version: '3' });
+  await c.connectSharedMapFile('mock-file', { loadNow: true });
+  assert.equal(writes, 0, 'initial shared connection does not write normalized data back');
+  await scheduled();
+  assert.equal(writes, 0);
+  assert.match(c.zoomAlertText.textContent, /Invalid map styles/);
+  assert.equal(c.sharedMapState.lastVersion, '3');
+  const exported = c.mapSnapshot();
+  assert.equal(exported.styleWarnings, undefined);
+  for (const version of [1, 2]) {
+    await c.applyMapSnapshot({ ...exported, version }, { remote: true, skipSharedWrite: true });
+    assert.equal(c.mapStyleWarnings.size, 0);
+    assert.ok(!c.zoomAlertText.textContent.includes('Invalid map styles'));
+    assert.equal(c.sheets[0].icon.fa, 'fa-solid fa-bell-concierge');
+  }
+  await assert.rejects(c.applyMapSnapshot({ ...bad, version: 99 }), /Unsupported map file version/);
+});
+
+test('preset warnings are scoped to selection, retained through normalization, and replaced on clean selection', () => {
+  const { context: c } = harness();
+  c.disasterModes = c.normalizeDisasterModesData({ modes: [
+    { id: 'bad', label: 'Bad', preset: { sheets: [sheet({ color: payload })] } },
+    { id: 'clean', label: 'Clean', preset: { sheets: [sheet({ color: '#abc' })] } }
+  ] });
+  assert.equal(c.mapStyleWarnings.size, 0, 'unselected preset does not affect current map');
+  c.applyDisasterModeSelection('bad');
+  assert.match(c.zoomAlertText.textContent, /Invalid map styles/);
+  c.applyDisasterModeSelection('clean');
+  assert.equal(c.mapStyleWarnings.size, 0);
+  assert.equal(c.sheets[0].color, '#AABBCC');
+});

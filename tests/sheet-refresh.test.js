@@ -98,6 +98,7 @@ function harness({ fieldTeamMode = false } = {}) {
     fieldTeamAssignmentColumn: 3,
     fieldTeamDetailsBackdrop: element(),
     fieldTeamIncidents: [],
+    mapStyleWarningMessage: () => '',
     FIELD_TEAM_UNASSIGNED_COLOR: '#bbb',
     renderFieldTeamTeamOptions() {},
     renderFieldTeamIncidentList() {},

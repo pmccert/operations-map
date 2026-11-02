@@ -235,6 +235,14 @@ sheet, and all row field values.
 13. Use **Save Map File** to export the current configuration and loaded data. Use
     **Load Map File** in another browser to restore it; the imported snapshot is
     displayed first and then normal sheet refresh resumes.
+    Imported/shared maps and restored browser settings validate colors and icons
+    before rendering. Invalid styles use safe defaults (invalid color mappings
+    are omitted), with a warning in the map alert and field details in the console.
+    The warning survives shared-map polling and clears when a clean map replaces
+    the affected configuration. Omitted optional styles use defaults without a warning.
+    Colors accept three- or six-digit hex, with or without `#`. Icons accept
+    `fa-solid`, `fa-regular`, or `fa-brands` followed by a `fa-` icon name containing
+    lowercase letters, digits, and hyphens; full-library icons remain supported.
     The current map settings are also remembered in this browser across page
     reloads. Use **Export FlatGeobuf** to download a `.fgb` snapshot of all
     currently loaded vector features, including hidden sheet incidents and
@@ -370,7 +378,8 @@ The app loads `assets/disaster-modes.json` at startup. The file shape is:
 Notes:
 
 * `modes` is the list shown in the startup picker modal.
-* `icon.fa` must be a valid Font Awesome class string.
+* `icon.fa` must be a valid Font Awesome class pair, such as `fa-solid fa-house-crack`
+  or `fa-regular fa-map`; extra classes or HTML are not accepted.
 * `preset.sheets` may be an empty array for a true blank-map startup.
 * `rawUrl` is optional, so presets can provide sheet styling before a Google Sheet is attached.
 * `columnHeaders` maps app fields (`address`, `status`, `label`, `category`, and
@@ -395,3 +404,10 @@ To automatically resolve addresses missing from `addresses.json`:
 2. Restrict the key to your GitHub Pages site's HTTP referrers. The key is included in the deployed client-side app, so it must be treated as public.
 3. Add it as a GitHub Actions repository secret named `GOOGLE_GEOCODING_API_KEY` (Repository Settings → Secrets and variables → Actions).
 4. The GitHub Actions deployment workflow injects the key when deploying to GitHub Pages. Without the secret, Google fallback remains disabled.
+
+## Development checks
+
+Run `npm ci` to install development dependencies, then `npm test` for JavaScript
+linting and the map-style security regression suite. Use `npm run test:security`
+to run just the regressions. These checks require Node.js 22 or newer and do not
+add a build step to the static site.
