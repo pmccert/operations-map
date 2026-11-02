@@ -322,6 +322,34 @@ test('shared-map toolbar offsets include warning height once', () => {
   assert.match(declaration('updateSheetFreshnessUI'), /setProperty\('--sheet-warning-height', `\$\{height\}px`\)/);
 });
 
+test('custom icon classes are added without parsing them as HTML', () => {
+  const createElement = tagName => ({
+    tagName: tagName.toUpperCase(),
+    children: [],
+    style: {},
+    setAttribute() {},
+    addEventListener() {},
+    appendChild(child) { this.children.push(child); },
+    querySelectorAll() { return []; }
+  });
+  const context = vm.createContext({
+    ICON_OPTIONS: [],
+    document: { createElement },
+    formatIconLabel: () => 'Custom icon',
+    openFontAwesomePickerDialog() {}
+  });
+  vm.runInContext(declaration('buildIconPicker'), context);
+  const container = createElement('div');
+  const injectedMarkup = '"><img src=x onerror=alert(1)>';
+
+  context.buildIconPicker(container, { fa: injectedMarkup }, () => {}, '#000000');
+
+  const icon = container.children[0].children[0].children[0];
+  assert.equal(icon.tagName, 'I');
+  assert.equal(icon.className, injectedMarkup);
+  assert.equal(container.children[0].children[0].innerHTML, undefined);
+});
+
 test('field-team refresh retains incidents and warns until recovery without losing other notices', async () => {
   const h = harness({ fieldTeamMode: true });
   h.addSheet('a');

@@ -11042,7 +11042,9 @@ const ALL_FA_ICONS = [
       const btn = document.createElement('span');
       btn.className = 'icon-option' + (opt.fa === currentIcon.fa ? ' active' : '');
       btn.title = opt.label || formatIconLabel(opt.fa);
-      btn.innerHTML = `<i class="${opt.fa}"></i>`;
+      const icon = document.createElement('i');
+      icon.className = opt.fa;
+      btn.appendChild(icon);
       if (!disabled) {
         btn.addEventListener('click', function () {
           wrapper.querySelectorAll('.icon-option').forEach(b => b.classList.remove('active'));
