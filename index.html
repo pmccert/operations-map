@@ -1681,9 +1681,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       left: 50px;
       z-index: 500;
     }
-    body.shared-map-active #toolbar { top: 62px; }
+    body.shared-map-active #toolbar { top: calc(62px + var(--sheet-warning-height, 0px)); }
     @media (max-width: 680px) {
-      body.shared-map-active #toolbar { top: 102px; }
+      body.shared-map-active #toolbar { top: calc(102px + var(--sheet-warning-height, 0px)); }
     }
     .toolbar-menu {
       position: relative;
@@ -7288,7 +7288,7 @@ const ALL_FA_ICONS = [
    * apply map snapshot.
    *
    * @pre Referenced DOM elements, map layers, and application state are initialized; arguments satisfy the documented shape.
-   * @post Returns the requested value or leaves the UI/map/state consistent with the new operation.
+   * @post Replaces the configured map and invalidates prior refresh work before yielding to asynchronous setup.
    * @sideEffects May mutate DOM, Leaflet layers, timers, persisted state, or shared-map synchronization state.
    * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
    */
@@ -7303,6 +7303,11 @@ const ALL_FA_ICONS = [
     const importedSheets = parsed.sheets.map(validateImportedSheet);
     const importedCustomFeatures = normalizeImportedCustomFeatures(parsed.customFeatures);
     const importedVectorLayers = normalizeVectorLayerConfigs(parsed.vectorLayers);
+    sheetRefreshStates.clear();
+    if (pollTimer !== null) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
     remoteApplyInProgress = options.remote === true;
     try {
       sheets = importedSheets;
@@ -9840,8 +9845,7 @@ const ALL_FA_ICONS = [
       status.classList.toggle('hidden', !message);
     });
     const height = mapWarning.offsetHeight;
-    const offset = height ? height + document.getElementById('shared-map-mode-banner').offsetHeight : 0;
-    document.documentElement.style.setProperty('--sheet-warning-height', `${offset}px`);
+    document.documentElement.style.setProperty('--sheet-warning-height', `${height}px`);
     if (height !== previousHeight || fieldTeamWarning.offsetHeight !== previousFieldTeamHeight) {
       map.invalidateSize({ pan: false });
     }
@@ -9938,6 +9942,11 @@ const ALL_FA_ICONS = [
   async function fetchAndPlotSheet(sheetId, rowsOverride) {
     const sheet = sheets.find(s => s.id === sheetId);
     if (!sheet) return;
+    const trackedState = sheetRefreshStates.get(sheet.id);
+    if (Array.isArray(rowsOverride) && trackedState &&
+        trackedState.source !== sheetRefreshSource(sheet)) {
+      rowsOverride = undefined;
+    }
     reconcileSheetRefreshStates();
     if (fieldTeamMode && fieldTeamRefreshInFlight) return;
     if (fieldTeamMode) {
@@ -12924,12 +12933,14 @@ const ALL_FA_ICONS = [
    * cancel sheet modal.
    *
    * @pre Arguments satisfy the documented shape and current application invariants hold.
-   * @post Returns the requested value or completes its state transition without weakening those invariants.
-   * @sideEffects May update application state or user-visible UI when required by the operation.
-   * @throws {Error} Throws/rejects on invalid required input; recoverable failures are reported explicitly.
+   * @returns {Promise<void>} Resolves after any restored cached rows have been replotted.
+   * @post Restores modal state, discards temporary-source markers/state, and replots the restored cache.
+   * @sideEffects Updates application state, map markers, persisted state, and user-visible UI.
+   * @throws {Error} Unexpected restoration failures reject; refresh failures use the existing status UI.
    */
   function cancelSheetModal() {
     sheetModalSessionToken += 1;
+    const sheetsToReplot = [];
     if (savedVectorLayersSnapshot) {
       setVectorLayers(savedVectorLayersSnapshot);
     }
@@ -12944,6 +12955,15 @@ const ALL_FA_ICONS = [
         }
         return restored;
       });
+      for (const [id, state] of [...sheetRefreshStates]) {
+        const restored = sheets.find(sheet => sheet.id === id);
+        if (!restored || sheetRefreshSource(restored) === state.source) continue;
+        sheetRefreshStates.delete(id);
+        removeObsoleteSheetMarkers(id);
+        if (Array.isArray(restored.lastRows)) {
+          sheetsToReplot.push({ id, rows: restored.lastRows });
+        }
+      }
       renderSheetsModal();
     }
     if (savedModalStateSnapshot) {
@@ -12961,6 +12981,7 @@ const ALL_FA_ICONS = [
     updateLegend();
     clearError();
     sheetModal.classList.add('hidden');
+    return Promise.all(sheetsToReplot.map(({ id, rows }) => fetchAndPlotSheet(id, rows)));
   }
 
   submitBtn.addEventListener('click', handleSubmit);

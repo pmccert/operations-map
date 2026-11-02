@@ -300,6 +300,28 @@ test('cached replot preserves stale state, time, and existing visibility rules',
   assert.match(h.app.statusBar.textContent, /Replotted cached data/);
 });
 
+test('cached rows are not applied after a tracked sheet source changes', async () => {
+  const h = harness();
+  const sheet = h.addSheet('a');
+  h.responses.set('a', rows('Source A incident'));
+  await h.app.fetchAndPlotSheet('a');
+  const sourceARows = sheet.lastRows;
+
+  sheet.rawUrl = 'https://example.test/source-b.csv';
+  h.responses.set('a', rows('Source B incident'));
+  await h.app.fetchAndPlotSheet('a', sourceARows);
+
+  assert.equal(h.app.incidentMarkers.a__0.popup, 'Source B incident');
+  assert.equal(sheet.lastRows[1][2], 'Source B incident');
+  assert.equal(h.calls.length, 2);
+});
+
+test('shared-map toolbar offsets include warning height once', () => {
+  assert.match(html, /body\.shared-map-active #toolbar \{ top: calc\(62px \+ var\(--sheet-warning-height, 0px\)\); \}/);
+  assert.match(html, /body\.shared-map-active #toolbar \{ top: calc\(102px \+ var\(--sheet-warning-height, 0px\)\); \}/);
+  assert.match(declaration('updateSheetFreshnessUI'), /setProperty\('--sheet-warning-height', `\$\{height\}px`\)/);
+});
+
 test('field-team refresh retains incidents and warns until recovery without losing other notices', async () => {
   const h = harness({ fieldTeamMode: true });
   h.addSheet('a');
@@ -358,6 +380,28 @@ test('cancelling Manage Sheets does not rewind data or freshness', async () => {
   assert.match(h.cards[0].textContent, /Offline/);
 });
 
+test('cancelling a changed sheet URL preserves and replots the saved rows', async () => {
+  const h = harness();
+  const sheet = h.addSheet('a');
+  h.responses.set('a', rows('Original source incident'));
+  await h.app.fetchAndPlotSheet('a');
+  const originalSource = sheet.rawUrl;
+  h.app.savedSheetsSnapshot = JSON.parse(JSON.stringify(h.app.sheets));
+
+  sheet.rawUrl = 'https://example.test/temporary.csv';
+  h.responses.set('a', rows('Temporary source incident'));
+  await h.app.fetchAndPlotSheet('a');
+  assert.equal(h.app.incidentMarkers.a__0.popup, 'Temporary source incident');
+
+  await h.app.cancelSheetModal();
+
+  assert.equal(h.app.sheets[0].rawUrl, originalSource);
+  assert.equal(h.app.sheets[0].lastRows[1][2], 'Original source incident');
+  assert.equal(h.app.incidentMarkers.a__0.popup, 'Original source incident');
+  assert.equal(h.app.sheetRefreshStates.get('a').source, originalSource);
+  assert.equal(h.calls.length, 2);
+});
+
 test('snapshot replacement resets the prior dataset but retains imported data if live access fails', async () => {
   const h = harness();
   const sheet = h.addSheet('a');
@@ -372,6 +416,55 @@ test('snapshot replacement resets the prior dataset but retains imported data if
   assert.ok(h.removed.includes(marker));
   assert.equal(h.app.sheetRefreshStates.get('a').lastSuccessAt, null);
   assert.match(h.cards[0].textContent, /last live update time unknown/);
+});
+
+test('snapshot application invalidates refresh state and polling before yielding', async () => {
+  const h = harness();
+  const oldSheet = h.addSheet('a');
+  h.app.sheetRefreshStates.set('a', {
+    source: h.app.sheetRefreshSource(oldSheet), lastSuccessAt: 1, error: 'Offline', pending: null
+  });
+  const timer = h.app.setInterval(() => {}, 30000);
+  h.app.pollTimer = timer;
+
+  let finishAddressCheck;
+  h.app.validateImportedSheet = sheet => sheet;
+  h.app.normalizeImportedCustomFeatures = () => [];
+  h.app.normalizeVectorLayerConfigs = () => [];
+  h.app.disasterModes = { modes: [], defaultModeId: '' };
+  h.app.baseLayers = {};
+  h.app.getCurrentBaseLayerName = () => 'OpenStreetMap';
+  h.app.sharedMapState = { hasLocalBaseLayerOverride: false };
+  h.app.cloneJson = value => JSON.parse(JSON.stringify(value));
+  h.app.customFeatures = [];
+  h.app.saveCustomFeatures = () => {};
+  h.app.renderAllCustomFeatures = () => {};
+  h.app.renderCustomFeatureList = () => {};
+  h.app.setVectorLayers = () => {};
+  h.app.normalizePollIntervalMs = value => value;
+  h.app.DEFAULT_POLL_INTERVAL_MS = 30000;
+  h.app.geocoderInput = { value: '' };
+  h.app.updateMatchSourceMapButton = () => {};
+  h.app.checkLocalAddresses = () => new Promise(resolve => { finishAddressCheck = resolve; });
+  h.app.handleSubmit = async options => {
+    assert.equal(options.resetSheetData, true);
+    return { success: true };
+  };
+  h.app.errorMsgEl = { textContent: '' };
+  h.app.setStatus = () => {};
+  vm.runInContext(declaration('applyMapSnapshot'), h.app);
+
+  const loading = h.app.applyMapSnapshot({
+    format: 'pmc-cert-map', version: 1,
+    sheets: [{ id: 'a', rawUrl: 'https://example.test/imported.csv' }]
+  });
+  assert.equal(h.app.sheetRefreshStates.size, 0);
+  assert.equal(h.app.pollTimer, null);
+  assert.equal(h.timers.has(timer), false);
+  assert.equal(h.app.sheets[0].rawUrl, 'https://example.test/imported.csv');
+
+  finishAddressCheck();
+  await loading;
 });
 
 test('overlapping refreshes share I/O and late responses cannot resurrect removed sources', async () => {
