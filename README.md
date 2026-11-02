@@ -61,6 +61,16 @@ publicly accessible Google Sheet.
   signing in separately.
 * **Auto-refresh every 30 seconds** — all configured sheets are polled and re-read;
   markers are added, updated, or removed to match the current sheet contents.
+  If a sheet fails to refresh, its last-known-good incidents remain visible
+  without a timeout while other sheets continue updating. A persistent warning
+  above the map and an indicator in **Manage Sheets** identify affected sheets
+  and show the last successful update time and advancing data age. The field-team
+  list and map views show the same warning. Each warning clears on that sheet's
+  next successful refresh, including a successful refresh with no incidents.
+  Use **Refresh All** or a sheet's **Refresh** button to retry immediately;
+  automatic refresh retries when enabled. If no data has loaded, the warning says
+  data is unavailable; imported data without a live timestamp has an unknown age.
+  Retention is limited to the open page, not an offline cache across reloads.
 * **Field-team page** — `/fieldteam` opens a mobile-first, read-only incident
   queue backed by the first configured preset that contains an **Incidents**
   sheet. Visitors choose a team, browse its assigned incidents in the default

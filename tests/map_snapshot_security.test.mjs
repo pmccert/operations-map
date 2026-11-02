@@ -83,7 +83,8 @@ function harness() {
       }
     },
     L: { divIcon: config => config },
-    mapStyleWarnings: new Set(), sheetIdCounter: 1, sheets: [], vectorLayers: [],
+    mapStyleWarnings: new Set(), sheetRefreshStates: new Map(), pollTimer: null,
+    sheetIdCounter: 1, sheets: [], vectorLayers: [],
     customFeatures: [], mapIsReadOnly: true, showClosedIncidents: true,
     hiddenCategoryMappings: new Set(), hiddenThirdPartyRamps: new Set(),
     thirdPartyLayers: {}, incidentMarkers: {}, sharedMapState: {},
@@ -114,7 +115,7 @@ function harness() {
     stopSharedMapPolling: () => {}, requireDriveFileId: value => value, persistSharedMapLinkInUrl: () => {},
     buildRuntimeConfigFromPreset: () => ({}), renderDisasterModePicker: () => {},
     updateGeocoderUi: () => {}, clearError: () => {},
-    SHARED_MAP_POLL_INTERVAL_MS: 10000, clearTimeout: () => {},
+    SHARED_MAP_POLL_INTERVAL_MS: 10000, clearTimeout: () => {}, clearInterval: () => {},
     nextVectorLayerId: () => 'vector_2'
   });
   vm.runInContext("'use strict';\n" + arraySource('ICON_OPTIONS') + '\n' + arraySource('COLOR_PALETTE') +
