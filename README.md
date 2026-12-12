@@ -13,7 +13,7 @@ publicly accessible Google Sheet.
 * **Multiple Google Sheets support** — add and plot multiple sheets simultaneously.
   Each sheet can have its own name, Google Sheets URL, column mapping, icon, and badge color.
 * **Startup disaster modes** — begin with a **Blank Map** or choose a predefined
-  disaster preset such as **Earthquake**, **Evacuation**, or **Snow Emergency**.
+  disaster preset such as **Earthquake**, **Evacuation**, or **Winter Storm**.
   `assets/disaster-modes.json` is the single source of truth for these presets
   and can prefill sheet names, URLs, icons, category values and colours, and
   other startup settings.
@@ -193,7 +193,7 @@ sheet, and all row field values.
    `index.html` from that server URL.
 2. Choose a **startup disaster mode**:
    * **Blank Map** starts with no Google Sheets so you can build the map from scratch.
-   * **Earthquake**, **Evacuation**, and **Snow Emergency** each preload the
+   * **Earthquake**, **Evacuation**, and **Winter Storm** each preload the
      **Incidents**, **Traffic**, and **Field Teams** sheets, with their category
      columns and colors configured.
    Alternatively, add `?startupmode=earthquake` to the URL to automatically load
