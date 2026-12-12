@@ -14,7 +14,7 @@ The application operates without a dedicated backend server, resolving incident 
 
 * **FR-1.0: Startup Disaster Mode Picker**
   * On startup, the application shall present a disaster picker in the configuration modal before sheet data is loaded.
-  * Users shall be able to choose **Blank Map**, **Earthquake**, **Evacuation**, or **Snow Emergency**.
+  * Users shall be able to choose **Blank Map**, **Earthquake**, **Evacuation**, or **Winter Storm**.
   * Each picker option shall display a relevant Font Awesome icon.
   * Choosing a disaster mode shall preload the configuration specified for that mode from the disaster preset JSON file.
   * **Blank Map** shall allow loading the map with zero configured Google Sheets so the user can fully customise map layers manually.

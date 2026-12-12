@@ -309,12 +309,12 @@
       }
     },
     {
-      "id": "snow-emergency",
-      "label": "Snow Emergency",
-      "description": "Preload incident, traffic, and field team sheets for snow emergency operations.",
+      "id": "winter-storm",
+      "label": "Winter Storm",
+      "description": "Preload incident, traffic, and field team sheets for winter storm operations.",
       "icon": {
         "fa": "fa-solid fa-snowflake",
-        "label": "Snow Emergency"
+        "label": "Winter Storm"
       },
       "preset": {
         "sheets": [
