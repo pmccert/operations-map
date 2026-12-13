@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const disasterModes = JSON.parse(readFileSync(new URL('../assets/disaster-modes.json', import.meta.url), 'utf8'));
 const payload = 'red"><img src=x onerror="globalThis.__styleXss=true">';
 const iconPayload = `fa-solid fa-fire" onmouseover="globalThis.__styleXss=true`;
 const invalidValues = [payload, iconPayload, "'><svg onload=alert(1)>",
@@ -133,6 +134,13 @@ function sheet(overrides = {}) {
 
 /** Remove VM prototypes for assertions on JSON data. */
 function plain(value) { return JSON.parse(JSON.stringify(value)); }
+
+test('winter storm is the default startup preset and bypasses the setup dialog', () => {
+  assert.equal(disasterModes.defaultModeId, 'winter-storm');
+  assert.ok(disasterModes.modes.some(mode => mode.id === 'winter-storm'));
+  assert.match(html,
+    /startupModeFromUrlIsValid \|\|\r?\n\s*!hasSavedSheetsState \|\|\r?\n\s*Boolean\(savedAppState/);
+});
 
 test('import validator rejects malicious sheet colors and icons before rendering', () => {
   const { context: c, run, logs } = harness();

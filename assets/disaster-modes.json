@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "defaultModeId": "blank-map",
+  "defaultModeId": "winter-storm",
   "modes": [
     {
       "id": "blank-map",

@@ -196,8 +196,11 @@ sheet, and all row field values.
    * **Earthquake**, **Evacuation**, and **Winter Storm** each preload the
      **Incidents**, **Traffic**, and **Field Teams** sheets, with their category
      columns and colors configured.
+   * **Winter Storm** is the default startup mode and is loaded automatically
+     when no saved sheet state is available.
    Alternatively, add `?startupmode=earthquake` to the URL to automatically load
    a startup disaster mode and all its layers without submitting the setup dialog.
+   Default startup and valid `?startupmode=` selections both skip the setup dialog.
    Mode IDs are defined in `assets/disaster-modes.json`. An unknown mode ID
    is removed from the URL and the default mode is selected.
 3. Review or edit a preloaded **Google Sheet URL**, or click **+ Add Another Sheet** to add your own.
@@ -297,7 +300,7 @@ The app loads `assets/disaster-modes.json` at startup. The file shape is:
 ```json
 {
   "version": 1,
-  "defaultModeId": "blank-map",
+  "defaultModeId": "winter-storm",
   "modes": [
     {
      "id": "earthquake",
