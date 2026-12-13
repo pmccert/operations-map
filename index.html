@@ -13077,6 +13077,7 @@ const ALL_FA_ICONS = [
   const startupInitializationPromise = loadDisasterModes()
     .then(function () {
       shouldAutoLoadMapState = !openedFromSharedMapUrl && (startupModeFromUrlIsValid ||
+        !hasSavedSheetsState ||
         Boolean(savedAppState && (sheets.length === 0 || sheets.some(sheet => sheet.rawUrl))));
       if (fieldTeamMode) {
         renderDisasterModePicker();
