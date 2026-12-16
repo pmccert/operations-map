@@ -1,0 +1,459 @@
+{
+  "version": 1,
+  "defaultModeId": "winter-storm",
+  "modes": [
+    {
+      "id": "blank-map",
+      "label": "Blank Map",
+      "description": "Start with no Google Sheets and build your own map layers.",
+      "icon": {
+        "fa": "fa-regular fa-map",
+        "label": "Blank Map"
+      },
+      "preset": {
+        "sheets": []
+      }
+    },
+    {
+      "id": "earthquake",
+      "label": "Earthquake",
+      "description": "Preload incident, traffic, and field team sheets for earthquake response.",
+      "icon": {
+        "fa": "fa-solid fa-house-crack",
+        "label": "Earthquake"
+      },
+      "preset": {
+        "sheets": [
+          {
+            "name": "Incidents",
+            "rawUrl": "https://docs.google.com/spreadsheets/d/1p16mHGA-vOk-s1Kn5sR8a5ReGLPuQvJiAHuNvsTuW60/edit?usp=share_link",
+            "columnHeaders": {
+              "address": "Location",
+              "status": "Status",
+              "label": "Description",
+              "category": "Urgency"
+            },
+            "categoryEnabled": true,
+            "categoryOptions": [
+              {
+                "value": "Severe",
+                "icon": {
+                  "fa": "fa-solid fa-triangle-exclamation",
+                  "label": "Severe"
+                },
+                "color": "#B51A00"
+              },
+              {
+                "value": "Intermediate",
+                "icon": {
+                  "fa": "fa-solid fa-triangle-exclamation",
+                  "label": "Intermediate"
+                },
+                "color": "#F06200"
+              },
+              {
+                "value": "Minor",
+                "icon": {
+                  "fa": "fa-solid fa-triangle-exclamation",
+                  "label": "Minor"
+                },
+                "color": "#E4A804"
+              }
+            ],
+            "icon": {
+              "fa": "fa-solid fa-triangle-exclamation",
+              "label": "Incidents"
+            },
+            "color": "#B51A00"
+          },
+          {
+            "name": "Traffic",
+            "rawUrl": "https://docs.google.com/spreadsheets/d/1RJNZNICTt98bAIcGlrDb_P5vstcEuVPd9-veMdqwSkQ/edit?usp=share_link",
+            "columnHeaders": {
+              "address": "Location",
+              "status": "Status",
+              "label": "Name",
+              "category": "Status"
+            },
+            "categoryEnabled": true,
+            "categoryOptions": [
+              {
+                "value": "Free Flowing",
+                "icon": {
+                  "fa": "fa-solid fa-car-side",
+                  "label": "Free Flowing"
+                },
+                "color": "#00B5E9"
+              },
+              {
+                "value": "Slowdown",
+                "icon": {
+                  "fa": "fa-solid fa-car-side",
+                  "label": "Slowdown"
+                },
+                "color": "#0072BE"
+              },
+              {
+                "value": "Gridlock",
+                "icon": {
+                  "fa": "fa-solid fa-car-side",
+                  "label": "Gridlock"
+                },
+                "color": "#34495E"
+              }
+            ],
+            "icon": {
+              "fa": "fa-solid fa-car-side",
+              "label": "Traffic"
+            },
+            "color": "#00B5E9"
+          },
+          {
+            "name": "Field Teams",
+            "rawUrl": "https://docs.google.com/spreadsheets/d/1ukw7CJ3bsQPbokmoH2jYBG6_oIM6PQMomHP69sSqBh8/edit?usp=share_link",
+            "columnHeaders": {
+              "address": "Location",
+              "status": "Status",
+              "label": "Team",
+              "category": "Status"
+            },
+            "categoryEnabled": true,
+            "categoryOptions": [
+              {
+                "value": "Deployed",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Deployed"
+                },
+                "color": "#609331"
+              },
+              {
+                "value": "Responding",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Responding"
+                },
+                "color": "#316002"
+              },
+              {
+                "value": "Recalled",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Recalled"
+                },
+                "color": "#C9DF00"
+              },
+              {
+                "value": "Idle",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Idle"
+                },
+                "color": "#D1D5BC"
+              }
+            ],
+            "icon": {
+              "fa": "fa-solid fa-people-group",
+              "label": "Field Teams"
+            },
+            "color": "#609331"
+          }
+        ]
+      }
+    },
+    {
+      "id": "evacuation",
+      "label": "Evacuation",
+      "description": "Preload incident, traffic, and field team sheets for evacuation response.",
+      "icon": {
+        "fa": "fa-solid fa-person-walking-arrow-right",
+        "label": "Evacuation"
+      },
+      "preset": {
+        "sheets": [
+          {
+            "name": "Incidents",
+            "rawUrl": "https://docs.google.com/spreadsheets/d/1p16mHGA-vOk-s1Kn5sR8a5ReGLPuQvJiAHuNvsTuW60/edit?usp=share_link",
+            "columnHeaders": {
+              "address": "Location",
+              "status": "Status",
+              "label": "Description",
+              "category": "Urgency"
+            },
+            "categoryEnabled": true,
+            "categoryOptions": [
+              {
+                "value": "Severe",
+                "icon": {
+                  "fa": "fa-solid fa-triangle-exclamation",
+                  "label": "Severe"
+                },
+                "color": "#B51A00"
+              },
+              {
+                "value": "Intermediate",
+                "icon": {
+                  "fa": "fa-solid fa-triangle-exclamation",
+                  "label": "Intermediate"
+                },
+                "color": "#F06200"
+              },
+              {
+                "value": "Minor",
+                "icon": {
+                  "fa": "fa-solid fa-triangle-exclamation",
+                  "label": "Minor"
+                },
+                "color": "#E4A804"
+              }
+            ],
+            "icon": {
+              "fa": "fa-solid fa-triangle-exclamation",
+              "label": "Incidents"
+            },
+            "color": "#B51A00"
+          },
+          {
+            "name": "Traffic",
+            "rawUrl": "https://docs.google.com/spreadsheets/d/1RJNZNICTt98bAIcGlrDb_P5vstcEuVPd9-veMdqwSkQ/edit?usp=share_link",
+            "columnHeaders": {
+              "address": "Location",
+              "status": "Status",
+              "label": "Name",
+              "category": "Status"
+            },
+            "categoryEnabled": true,
+            "categoryOptions": [
+              {
+                "value": "Free Flowing",
+                "icon": {
+                  "fa": "fa-solid fa-car-side",
+                  "label": "Free Flowing"
+                },
+                "color": "#00B5E9"
+              },
+              {
+                "value": "Slowdown",
+                "icon": {
+                  "fa": "fa-solid fa-car-side",
+                  "label": "Slowdown"
+                },
+                "color": "#0072BE"
+              },
+              {
+                "value": "Gridlock",
+                "icon": {
+                  "fa": "fa-solid fa-car-side",
+                  "label": "Gridlock"
+                },
+                "color": "#34495E"
+              }
+            ],
+            "icon": {
+              "fa": "fa-solid fa-car-side",
+              "label": "Traffic"
+            },
+            "color": "#00B5E9"
+          },
+          {
+            "name": "Field Teams",
+            "rawUrl": "https://docs.google.com/spreadsheets/d/1ukw7CJ3bsQPbokmoH2jYBG6_oIM6PQMomHP69sSqBh8/edit?usp=share_link",
+            "columnHeaders": {
+              "address": "Location",
+              "status": "Status",
+              "label": "Team",
+              "category": "Status"
+            },
+            "categoryEnabled": true,
+            "categoryOptions": [
+              {
+                "value": "Deployed",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Deployed"
+                },
+                "color": "#609331"
+              },
+              {
+                "value": "Responding",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Responding"
+                },
+                "color": "#316002"
+              },
+              {
+                "value": "Recalled",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Recalled"
+                },
+                "color": "#C9DF00"
+              },
+              {
+                "value": "Idle",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Idle"
+                },
+                "color": "#D1D5BC"
+              }
+            ],
+            "icon": {
+              "fa": "fa-solid fa-people-group",
+              "label": "Field Teams"
+            },
+            "color": "#609331"
+          }
+        ]
+      }
+    },
+    {
+      "id": "winter-storm",
+      "label": "Winter Storm",
+      "description": "Preload incident, traffic, and field team sheets for winter storm operations.",
+      "icon": {
+        "fa": "fa-solid fa-snowflake",
+        "label": "Winter Storm"
+      },
+      "preset": {
+        "sheets": [
+          {
+            "name": "Incidents",
+            "rawUrl": "https://docs.google.com/spreadsheets/d/1p16mHGA-vOk-s1Kn5sR8a5ReGLPuQvJiAHuNvsTuW60/edit?usp=share_link",
+            "columnHeaders": {
+              "address": "Location",
+              "status": "Status",
+              "label": "Description",
+              "category": "Urgency"
+            },
+            "categoryEnabled": true,
+            "categoryOptions": [
+              {
+                "value": "Severe",
+                "icon": {
+                  "fa": "fa-solid fa-triangle-exclamation",
+                  "label": "Severe"
+                },
+                "color": "#B51A00"
+              },
+              {
+                "value": "Intermediate",
+                "icon": {
+                  "fa": "fa-solid fa-triangle-exclamation",
+                  "label": "Intermediate"
+                },
+                "color": "#F06200"
+              },
+              {
+                "value": "Minor",
+                "icon": {
+                  "fa": "fa-solid fa-triangle-exclamation",
+                  "label": "Minor"
+                },
+                "color": "#E4A804"
+              }
+            ],
+            "icon": {
+              "fa": "fa-solid fa-triangle-exclamation",
+              "label": "Incidents"
+            },
+            "color": "#B51A00"
+          },
+          {
+            "name": "Traffic",
+            "rawUrl": "https://docs.google.com/spreadsheets/d/1RJNZNICTt98bAIcGlrDb_P5vstcEuVPd9-veMdqwSkQ/edit?usp=share_link",
+            "columnHeaders": {
+              "address": "Location",
+              "status": "Status",
+              "label": "Name",
+              "category": "Status"
+            },
+            "categoryEnabled": true,
+            "categoryOptions": [
+              {
+                "value": "Free Flowing",
+                "icon": {
+                  "fa": "fa-solid fa-car-side",
+                  "label": "Free Flowing"
+                },
+                "color": "#00B5E9"
+              },
+              {
+                "value": "Slowdown",
+                "icon": {
+                  "fa": "fa-solid fa-car-side",
+                  "label": "Slowdown"
+                },
+                "color": "#0072BE"
+              },
+              {
+                "value": "Gridlock",
+                "icon": {
+                  "fa": "fa-solid fa-car-side",
+                  "label": "Gridlock"
+                },
+                "color": "#34495E"
+              }
+            ],
+            "icon": {
+              "fa": "fa-solid fa-car-side",
+              "label": "Traffic"
+            },
+            "color": "#00B5E9"
+          },
+          {
+            "name": "Field Teams",
+            "rawUrl": "https://docs.google.com/spreadsheets/d/1ukw7CJ3bsQPbokmoH2jYBG6_oIM6PQMomHP69sSqBh8/edit?usp=share_link",
+            "columnHeaders": {
+              "address": "Location",
+              "status": "Status",
+              "label": "Team",
+              "category": "Status"
+            },
+            "categoryEnabled": true,
+            "categoryOptions": [
+              {
+                "value": "Deployed",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Deployed"
+                },
+                "color": "#609331"
+              },
+              {
+                "value": "Responding",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Responding"
+                },
+                "color": "#316002"
+              },
+              {
+                "value": "Recalled",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Recalled"
+                },
+                "color": "#C9DF00"
+              },
+              {
+                "value": "Idle",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Idle"
+                },
+                "color": "#D1D5BC"
+              }
+            ],
+            "icon": {
+              "fa": "fa-solid fa-people-group",
+              "label": "Field Teams"
+            },
+            "color": "#609331"
+          }
+        ]
+      }
+    }
+  ]
+}

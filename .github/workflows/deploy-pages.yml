@@ -1,0 +1,267 @@
+name: Update Pages site state
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  pull_request_target:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - closed
+  # Allow manual triggering from the Actions tab
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Test JavaScript
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run lint and security regressions
+        run: npm test
+
+  test-python:
+    name: Run Python Tests
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+
+      - name: Run unit tests
+        run: python -m unittest discover tests
+
+  publish-state:
+    name: Update Pages site state
+    needs:
+      - lint
+      - test-python
+    # `always()` lets this job run for pull_request_target, where both dependencies are skipped.
+    # For PRs, allow cleanup on close and preview updates only from this repository.
+    # For production updates, require a main-branch push or manual run and successful checks.
+    if: >-
+      always() &&
+      (
+        (
+          github.event_name == 'pull_request_target' &&
+          (
+            github.event.action == 'closed' ||
+            github.event.pull_request.head.repo.full_name == github.repository
+          )
+        ) ||
+        (
+          (
+            (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+          ) &&
+          needs.lint.result == 'success' &&
+          needs.test-python.result == 'success'
+        )
+      )
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages-state-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout site source
+        if: github.event_name != 'pull_request_target' || github.event.action != 'closed'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/head', github.event.pull_request.number) || github.sha }}
+          path: source
+          persist-credentials: false
+
+      - name: Checkout production baseline
+        if: github.event_name == 'pull_request_target'
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: baseline
+          persist-credentials: false
+
+      - name: Inject production Google Geocoding key
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+        env:
+          GOOGLE_GEOCODING_API_KEY: ${{ secrets.GOOGLE_GEOCODING_API_KEY }}
+        run: |
+          python3 -c "
+          import json, os
+          path = 'source/index.html'
+          with open(path, 'r', encoding='utf-8') as f:
+              content = f.read()
+          key_placeholder = \"const GOOGLE_GEOCODING_API_KEY = '__GOOGLE_GEOCODING_API_KEY__';\"
+          if key_placeholder not in content:
+              raise SystemExit('Google Geocoding API key placeholder was not found in index.html')
+          content = content.replace(
+              key_placeholder,
+              'const GOOGLE_GEOCODING_API_KEY = ' + json.dumps(os.environ.get('GOOGLE_GEOCODING_API_KEY', '')) + ';'
+          )
+          with open(path, 'w', encoding='utf-8') as f:
+              f.write(content)
+          "
+
+      - name: Inject production Google Geocoding key into initial baseline
+        if: github.event_name == 'pull_request_target'
+        env:
+          GOOGLE_GEOCODING_API_KEY: ${{ secrets.GOOGLE_GEOCODING_API_KEY }}
+        run: |
+          python3 -c "
+          import json, os
+          path = 'baseline/index.html'
+          with open(path, 'r', encoding='utf-8') as f:
+              content = f.read()
+          key_placeholder = \"const GOOGLE_GEOCODING_API_KEY = '__GOOGLE_GEOCODING_API_KEY__';\"
+          if key_placeholder not in content:
+              raise SystemExit('Google Geocoding API key placeholder was not found in index.html')
+          content = content.replace(
+              key_placeholder,
+              'const GOOGLE_GEOCODING_API_KEY = ' + json.dumps(os.environ.get('GOOGLE_GEOCODING_API_KEY', '')) + ';'
+          )
+          with open(path, 'w', encoding='utf-8') as f:
+              f.write(content)
+          "
+
+      - name: Prepare site metadata
+        if: github.event_name != 'pull_request_target' || github.event.action != 'closed'
+        run: |
+          export BUILD_TIME=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          python3 -c "
+          import os, re, subprocess
+          b = os.environ['BUILD_TIME']
+          site_dirs = ['source']
+          if os.path.isdir('baseline'):
+              site_dirs.append('baseline')
+          for site_dir in site_dirs:
+              path = os.path.join(site_dir, 'index.html')
+              if os.path.islink(path):
+                  raise SystemExit(f'{path} must not be a symlink')
+              repository = os.environ['GITHUB_REPOSITORY']
+              h = subprocess.check_output(
+                  ['git', '-C', site_dir, 'rev-parse', '--short', 'HEAD'], text=True
+              ).strip()
+              t = subprocess.check_output(
+                  ['git', '-C', site_dir, 'log', '-1', '--format=%cd', '--date=iso'], text=True
+              ).strip()
+              with open(path, 'r', encoding='utf-8') as f:
+                  content = f.read()
+              content = re.sub(r'<a\\s+([^>]*?)href=\"https://github\\.com/' + re.escape(repository) + r'/commit/[^\"]*\"([^>]*)>[^<]*</a>',
+                               fr'<a \\1href=\"https://github.com/{repository}/commit/{h}\"\\2>{h}</a>',
+                               content)
+              content = re.sub(r'(<meta\\s+name=\"app-version\"\\s+content=\")[^\"]*(\")',
+                               fr'\\g<1>{h}\\g<2>',
+                               content)
+              content = re.sub(r'(<(?:span|time)\\s+id=\"commit-date\">)[^<]*(</(?:span|time)>)',
+                               fr'\\g<1>{t}\\g<2>',
+                               content)
+              content = re.sub(r'(<(?:span|time)\\s+id=\"build-date\">)[^<]*(</(?:span|time)>)',
+                               fr'\\g<1>{b}\\g<2>',
+                               content)
+              with open(path, 'w', encoding='utf-8') as f:
+                  f.write(content)
+          "
+
+      - name: Inject empty Google Geocoding key into preview
+        if: github.event_name == 'pull_request_target' && github.event.action != 'closed'
+        run: |
+          python3 -c "
+          path = 'source/index.html'
+          with open(path, 'r', encoding='utf-8') as f:
+              content = f.read()
+          key_placeholder = \"const GOOGLE_GEOCODING_API_KEY = '__GOOGLE_GEOCODING_API_KEY__';\"
+          if key_placeholder not in content:
+              raise SystemExit('Google Geocoding API key placeholder was not found in index.html')
+          content = content.replace(key_placeholder, \"const GOOGLE_GEOCODING_API_KEY = '';\")
+          with open(path, 'w', encoding='utf-8') as f:
+              f.write(content)
+          "
+
+      - name: Update shared Pages state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_ACTION: ${{ github.event.action }}
+        run: |
+          set -euo pipefail
+          mkdir state
+          git -C state init --initial-branch=gh-pages
+          git -C state config user.name "github-actions[bot]"
+          git -C state config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C state remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request_target" ]]; then
+            if [[ ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+              echo "Invalid pull request number: $PR_NUMBER" >&2
+              exit 1
+            fi
+            preview_dir="preview/pr-${PR_NUMBER}"
+          fi
+
+          for attempt in 1 2 3 4 5; do
+            remote_ref=$(git -C state -c http.extraheader="$auth_header" ls-remote origin refs/heads/gh-pages)
+            if [[ -n "$remote_ref" ]]; then
+              git -C state -c http.extraheader="$auth_header" fetch origin gh-pages
+              git -C state reset --hard FETCH_HEAD
+            elif ! git -C state rev-parse --verify HEAD >/dev/null 2>&1; then
+              baseline_dir=source
+              if [[ "$GITHUB_EVENT_NAME" == "pull_request_target" ]]; then
+                baseline_dir=baseline
+              fi
+              rsync -a --delete --exclude='/.git/' "$baseline_dir/" state/
+              git -C state add --all
+              git -C state commit -m "Initialize Pages site state"
+            fi
+
+            if [[ "$GITHUB_EVENT_NAME" == "pull_request_target" ]]; then
+              if [[ "$PR_ACTION" == "closed" ]]; then
+                rm -rf -- "state/${preview_dir}"
+              else
+                mkdir -p "state/${preview_dir}"
+                rsync -a --delete --exclude='/.git/' --exclude='/.github/' --exclude='/preview/' source/ "state/${preview_dir}/"
+              fi
+            else
+              rsync -a --delete --exclude='/.git/' --exclude='/preview/' source/ state/
+            fi
+
+            git -C state add --all
+            if ! git -C state diff --cached --quiet; then
+              git -C state commit -m "Update Pages site state"
+            fi
+
+            if git -C state -c http.extraheader="$auth_header" push origin HEAD:gh-pages; then
+              exit 0
+            fi
+            sleep "$attempt"
+          done
+
+          echo "Failed to publish Pages site state after five attempts." >&2
+          exit 1
