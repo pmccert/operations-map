@@ -125,8 +125,9 @@ The application operates without a dedicated backend server, resolving incident 
     legend without changing configured Google Sheet incidents.
   * The optional Snowplow Status overlay shall load Pine Mountain Club street
     lines from the snowplow GeoJSON feed. The map and legend shall show Clear
-    in solid green, Plowed in solid blue, Unplowed in solid orange, Cindered in
-    dotted blue, Not serviceable as a black outline, and Unknown in gray.
+    in solid light green, Plowed in solid dark blue, Unplowed in thicker burnt
+    orange, Cindered in dotted blue, Not serviceable as a black outline, and
+    Unknown in gray.
     Selecting a street shall show its name, status, available plowed/cindered
     dates, and the feed's update time.
   * Snowplow status shall refresh every minute while enabled, independently of

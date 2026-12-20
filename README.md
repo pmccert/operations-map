@@ -129,10 +129,11 @@ publicly accessible Google Sheet.
   Landslide, fire perimeter, and flood layers include color legends that can
   be collapsed to save space, and ArcGIS-backed layers keep the highest
   available native resolution visible at deeper zoom levels.
-  **Snowplow Status** shows clear streets in green, plowed streets in blue,
-  unplowed streets in orange, cindered streets in dotted blue, and streets
-  that are not serviceable as black outlines. Unknown statuses use long gray
-  dashes and are labeled "Unknown status".
+  **Snowplow Status** uses light green for clear streets, dark blue for plowed
+  streets, and burnt orange with a thicker line for unplowed streets, making
+  these statuses easier to distinguish for color-blind users. Cindered streets
+  use dotted blue, streets that are not serviceable use black outlines, and
+  unknown statuses use long gray dashes labeled "Unknown status".
   Select a street to see its name, **Status**, plowed/cindered dates, and
   update time. The layer's info button shows the published STAC metadata
   for the street geometries without leaving the map. The layer loads when
