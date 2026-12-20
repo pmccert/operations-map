@@ -131,7 +131,8 @@ publicly accessible Google Sheet.
   available native resolution visible at deeper zoom levels.
   **Snowplow Status** shows clear streets in green, plowed streets in blue,
   unplowed streets in orange, cindered streets in dotted blue, and streets
-  that are not serviceable as black outlines. Unknown statuses are gray.
+  that are not serviceable as black outlines. Unknown statuses use long gray
+  dashes and are labeled "Unknown status".
   Select a street to see its name and status. The layer's info button shows
   the published STAC metadata for the street geometries without leaving the
   map. The layer loads when enabled and refreshes every minute, even if
