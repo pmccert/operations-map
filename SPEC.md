@@ -109,8 +109,9 @@ The application operates without a dedicated backend server, resolving incident 
   * The map shall provide selectable overlay layers for known fire incident
     locations and current-year fire perimeters from the National Interagency
     Fire Center, as well as the California Geological Survey landslide risk map.
-  * Each third-party map layer shall provide an info link to an appropriate
-    source or layer-details page.
+  * Each third-party map layer shall provide access to its source or layer
+    details. Snowplow Status shall display its published STAC Item metadata
+    in the map rather than opening the GeoJSON feed.
   * Fire perimeter features shall show the incident name and reported perimeter
     acreage when those attributes are available. Perimeters may not be available
     for every incident.
@@ -122,6 +123,16 @@ The application operates without a dedicated backend server, resolving incident 
   * Third-party overlays shall load on demand when selected from the layer menu,
     appear as entries in the legend while enabled, and be hideable from that
     legend without changing configured Google Sheet incidents.
+  * The optional Snowplow Status overlay shall load Pine Mountain Club street
+    lines from the snowplow GeoJSON feed. The map and legend shall show Clear
+    in solid teal green, Plowed in solid dark blue, Unplowed in thicker burnt
+    orange, Cindered in dotted dark blue, Not serviceable as a black outline, and
+    Unknown in gray.
+    Selecting a street shall show its name, status, available plowed/cindered
+    dates, and the feed's update time.
+  * Snowplow status shall refresh every minute while enabled, independently of
+    incident-sheet polling. Failed refreshes shall retain the last successful
+    data and mark it as stale in the legend.
 
 * **FR-3.5: User-Added Map Layers from a URL**
   * The setup dialog shall accept a layer title and URL, detect whether the URL

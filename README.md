@@ -118,17 +118,28 @@ publicly accessible Google Sheet.
 * **Third-party map layers** — use the top-right layers menu to load current
   wildland fire incident locations and current-year fire perimeters from the
   National Interagency Fire Center, the California Geological Survey landslide
-  risk map, the 100-year flood zone, and Genasys Protect evacuation zones.
+  risk map, the 100-year flood zone, Genasys Protect evacuation zones, and
+  Pine Mountain Club snowplow status.
   Fire incident locations are points; perimeter coverage is not available for
-  every incident. Each third-party layer has an info button linking to its
-  source details in a new tab. Enabled third-party layers with legend entries
-  also appear in the legend, where they can be hidden without affecting the
-  incident sheets. Genasys Protect zones are outline-only, labeled with their
+  every incident. Third-party layer info buttons open source details. Enabled
+  layers with legend entries can be hidden without affecting the incident
+  sheets. Genasys Protect zones are outline-only, labeled with their
   zone IDs in place, and controlled from the layers menu rather than the
   legend.
   Landslide, fire perimeter, and flood layers include color legends that can
   be collapsed to save space, and ArcGIS-backed layers keep the highest
   available native resolution visible at deeper zoom levels.
+  **Snowplow Status** uses teal green for clear streets, dark blue for plowed
+  streets, and burnt orange with a thicker line for unplowed streets, which
+  helps distinguish these statuses for color-blind users. Cindered streets
+  use dotted dark blue, streets that are not serviceable use black outlines, and
+  unknown statuses use long gray dashes labeled "Unknown status".
+  Select a street to see its name, **Status**, plowed/cindered dates, and
+  update time. The layer's info button shows the published STAC metadata
+  for the street geometries without leaving the map. The layer loads when
+  enabled and refreshes every minute, even if incident-sheet refresh is off.
+  If a refresh fails, the legend marks the last successfully loaded data as
+  stale.
 * **Map layers from a URL** — in the setup dialog, enter a layer title and a
   URL under **Map layers from a URL**. The app detects the URL type: Google
   Sheet URLs are added as incident sheets; GeoJSON files (public URLs, or
@@ -287,9 +298,10 @@ sheet, and all row field values.
       updates to layers and geometries.
 15. Open the top-right layers menu and select **Known Fire Incidents**,
     **Current-Year Fire Perimeters**, **Landslide Risk Map**, **100 Year
-    Flood Zone**, or **Genasys Protect Zones** to load those third-party
-    overlays. The info buttons link to the appropriate source pages for each
-    layer. Use the layer-menu checkboxes to toggle Genasys Protect Zones; use
+    Flood Zone**, **Genasys Protect Zones**, or **Snowplow Status** to load
+    those third-party overlays. The info buttons show layer metadata or open
+    the source page.
+    Use the layer-menu checkboxes to toggle Genasys Protect Zones; use
     the legend checkboxes for other enabled overlays, or use **Hide colors** /
     **Show colors** to collapse or expand a layer's color ramp.
 
