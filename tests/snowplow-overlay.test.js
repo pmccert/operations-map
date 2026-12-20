@@ -31,8 +31,8 @@ function harness() {
   const context = vm.createContext({
     AbortController,
     console: { error: (...args) => errors.push(args) },
-    fetch: (_url, { signal }) => new Promise(resolve => {
-      requests.push({ signal, respond: body => resolve({ ok: true, json: async () => body }) });
+    fetch: (url, { signal }) => new Promise(resolve => {
+      requests.push({ url, signal, respond: body => resolve({ ok: true, json: async () => body }) });
     }),
     setInterval: (callback, interval) => {
       const id = Symbol();
@@ -72,16 +72,22 @@ function harness() {
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-test('snowplow feed renders all statuses and the legend uses the same styles', async () => {
+test('snowplow feed renders all mapped statuses and the legend uses the same styles', async () => {
   const { config, layer, requests } = harness();
   layer.events.add();
+  assert.equal(requests[0].url,
+    'https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-streetname-geojson/' +
+    '2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As' +
+    '?location_column=Street');
   const statuses = [' Clear ', 'Plowed', 'Unplowed', 'Cindered', 'Not serviceable', 'unrecognized'];
   const features = statuses.map(status => street(status, '<Fixture & Road>'));
-  features[0].properties['Date plowed'] = '2/18/2026';
+  features[0].properties.Plowed = '2/18/2026';
   features[0].properties['Date Cindered'] = 'N/A';
-  features[0].properties['Time updated'] = '2:00:00 PM';
+  features[0].properties.Time = '15:30';
   features[1].geometry = { type: 'MultiLineString', coordinates: [features[1].geometry.coordinates] };
-  requests[0].respond(collection(...features));
+  const unmapped = street('Unplowed', 'No Line Road');
+  unmapped.geometry = null;
+  requests[0].respond(collection(...features, unmapped));
   await flush();
   const roads = layer.getLayers();
   assert.deepEqual(roads.map(road => road.style.label),
@@ -103,8 +109,9 @@ test('snowplow feed renders all statuses and the legend uses the same styles', a
   assert.deepEqual(roads.map(road => road.style.color), Array.from(config.legendItems, item => item.color));
   assert.match(roads[0].popup, /&lt;Fixture &amp; Road&gt;.*<br><strong>Status:<\/strong> Clear/);
   assert.match(roads[0].popup, /<br><strong>Date plowed:<\/strong> 2\/18\/2026/);
-  assert.match(roads[0].popup, /<br><strong>Date cindered:<\/strong> N\/A<br><strong>Time updated:<\/strong> 2:00:00 PM/);
+  assert.match(roads[0].popup, /<br><strong>Date cindered:<\/strong> N\/A<br><strong>Time updated:<\/strong> 15:30/);
   assert.match(roads[1].popup, /<br><strong>Status:<\/strong> Plowed<\/div>$/);
+  assert.equal(config.legendNotice(), 'Street geometry unavailable for 1 street.');
 });
 
 test('snowplow refresh runs while visible, keeps stale roads on failure, and recovers', async () => {

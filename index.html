@@ -3444,7 +3444,7 @@ const ALL_FA_ICONS = [
     });
   }
 
-  const SNOWPLOW_LAYER_URL = 'https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-streetname-geojson/1NUYUwkYlvggxjNBIT5MNiTsd-SZ8CNe7X9fZoEayOPQ?location_column=Street';
+  const SNOWPLOW_LAYER_URL = 'https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-streetname-geojson/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As?location_column=Street';
   const SNOWPLOW_REFRESH_INTERVAL_MS = 60000; // Refresh the visible snowplow overlay once per minute.
   const SNOWPLOW_ROAD_WEIGHT = 4; // Stroke width in pixels for solid and dotted roads.
   const SNOWPLOW_UNPLOWED_ROAD_WEIGHT = 6; // Wider stroke in pixels to distinguish Unplowed roads without color.
@@ -3470,11 +3470,10 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * Validate the entire snowplow feed before replacing any displayed roads.
+   * Validate the snowplow feed's named street features before replacing displayed roads.
    * @param {*} data Decoded response from the street GeoJSON service.
-   * @returns {object} The input FeatureCollection, including a valid empty collection.
-   * @throws {Error} If a feature lacks a street name or valid WGS84 line geometry.
-   * Status is optional; it is handled separately by `snowplowStatusStyle`.
+   * @returns {object} The input FeatureCollection; null geometries are allowed for unmapped streets.
+   * @throws {Error} If the collection or a named feature is invalid, or non-null geometry is not a valid WGS84 line.
    * @sideEffects None.
    */
   function validateSnowplowGeoJson(data) {
@@ -3485,11 +3484,12 @@ const ALL_FA_ICONS = [
       const geometry = feature?.geometry;
       const lines = geometry?.type === 'LineString' ? [geometry.coordinates]
         : geometry?.type === 'MultiLineString' ? geometry.coordinates : null;
+      const validLines = Array.isArray(lines) && lines.length &&
+        lines.every(line => Array.isArray(line) && line.length >= 2 &&
+          line.every(position => Array.isArray(position) && position.length >= 2 &&
+            position.every(Number.isFinite) && Math.abs(position[0]) <= 180 && Math.abs(position[1]) <= 90));
       if (feature?.type !== 'Feature' || typeof feature.properties?.Street !== 'string' ||
-          !feature.properties.Street.trim() || !Array.isArray(lines) || !lines.length ||
-          !lines.every(line => Array.isArray(line) && line.length >= 2 &&
-            line.every(position => Array.isArray(position) && position.length >= 2 &&
-              position.every(Number.isFinite) && Math.abs(position[0]) <= 180 && Math.abs(position[1]) <= 90))) {
+          !feature.properties.Street.trim() || (geometry !== null && !validLines)) {
         throw new Error(`Invalid street or line geometry in snowplow feature ${index + 1}.`);
       }
     });
@@ -3512,12 +3512,12 @@ const ALL_FA_ICONS = [
         ...snowplowStatusStyle(feature.properties.Status)
       }),
       onEachFeature: (feature, featureLayer) => {
-        const { Street, Status } = feature.properties;
+        const { Street, Status, Plowed, Time } = feature.properties;
         const detailsHtml = [
           ['Status', snowplowStatusStyle(Status).label],
-          ['Date plowed', feature.properties['Date plowed']],
+          ['Date plowed', feature.properties['Date plowed'] ?? Plowed],
           ['Date cindered', feature.properties['Date Cindered']],
-          ['Time updated', feature.properties['Time updated']]
+          ['Time updated', feature.properties['Time updated'] ?? Time]
         ]
           .filter(([, value]) => typeof value === 'string' && value.trim())
           .map(([label, value]) =>
@@ -3565,14 +3565,17 @@ const ALL_FA_ICONS = [
         if (!response.ok) throw new Error(`Request failed (${response.status}).`);
         const data = validateSnowplowGeoJson(await response.json());
         if (request !== controller) return;
-        const updated = L.geoJSON(data, options);
+        const features = data.features.filter(feature => feature.geometry !== null);
+        const unmapped = data.features.length - features.length;
+        const updated = L.geoJSON({ ...data, features }, options);
         layer.clearLayers();
         updated.getLayers().forEach(road => {
           updated.removeLayer(road);
           layer.addLayer(road);
         });
         hasData = true;
-        nextNotice = data.features.length ? '' : 'No streets reported.';
+        nextNotice = unmapped ? `Street geometry unavailable for ${unmapped} ${unmapped === 1 ? 'street' : 'streets'}.`
+          : features.length ? '' : 'No streets reported.';
       } catch (err) {
         if (request !== controller) return;
         console.error('Error refreshing Snowplow Status:', err);
