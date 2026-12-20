@@ -77,6 +77,9 @@ test('snowplow feed renders all statuses and the legend uses the same styles', a
   layer.events.add();
   const statuses = [' Clear ', 'Plowed', 'Unplowed', 'Cindered', 'Not serviceable', 'unrecognized'];
   const features = statuses.map(status => street(status, '<Fixture & Road>'));
+  features[0].properties['Date plowed'] = '2/18/2026';
+  features[0].properties['Date Cindered'] = 'N/A';
+  features[0].properties['Time updated'] = '2:00:00 PM';
   features[1].geometry = { type: 'MultiLineString', coordinates: [features[1].geometry.coordinates] };
   requests[0].respond(collection(...features));
   await flush();
@@ -93,7 +96,10 @@ test('snowplow feed renders all statuses and the legend uses the same styles', a
   assert.equal(roads[5].style.weight, 2);
   assert.equal(roads[5].style.dashArray, '12 6');
   assert.deepEqual(roads.map(road => road.style.color), Array.from(config.legendItems, item => item.color));
-  assert.match(roads[0].popup, /&lt;Fixture &amp; Road&gt;.*<br>Clear/);
+  assert.match(roads[0].popup, /&lt;Fixture &amp; Road&gt;.*<br><strong>Status:<\/strong> Clear/);
+  assert.match(roads[0].popup, /<br><strong>Date plowed:<\/strong> 2\/18\/2026/);
+  assert.match(roads[0].popup, /<br><strong>Date cindered:<\/strong> N\/A<br><strong>Time updated:<\/strong> 2:00:00 PM/);
+  assert.match(roads[1].popup, /<br><strong>Status:<\/strong> Plowed<\/div>$/);
 });
 
 test('snowplow refresh runs while visible, keeps stale roads on failure, and recovers', async () => {

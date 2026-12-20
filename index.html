@@ -3512,9 +3512,18 @@ const ALL_FA_ICONS = [
       }),
       onEachFeature: (feature, featureLayer) => {
         const { Street, Status } = feature.properties;
+        const detailsHtml = [
+          ['Status', snowplowStatusStyle(Status).label],
+          ['Date plowed', feature.properties['Date plowed']],
+          ['Date cindered', feature.properties['Date Cindered']],
+          ['Time updated', feature.properties['Time updated']]
+        ]
+          .filter(([, value]) => typeof value === 'string' && value.trim())
+          .map(([label, value]) =>
+            `<br><strong>${escHtml(label)}:</strong> ${escHtml(value.trim())}`)
+          .join('');
         featureLayer.bindPopup(
-          `<div class="incident-popup"><strong>${escHtml(Street.trim())}</strong>` +
-          `<br>${escHtml(snowplowStatusStyle(Status).label)}</div>`
+          `<div class="incident-popup"><strong>${escHtml(Street.trim())}</strong>${detailsHtml}</div>`
         );
       }
     };
