@@ -383,7 +383,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
     #map { width: 100%; flex: 1 1 auto; min-height: 0; }
 
-    .sheet-data-warning, .sheet-freshness-status {
+    .sheet-data-warning, .sheet-freshness-status, #layer-metadata-load-warning {
       background: #fff7df;
       color: #713f12;
       border: 1px solid #b7791f;
@@ -1600,7 +1600,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       overflow-wrap: anywhere;
     }
     #layer-metadata-load-warning {
-      overflow-wrap: anywhere;
+      border-radius: 4px;
     }
     #layer-metadata-load-warning:empty, #layer-metadata-status:empty, #layer-metadata-description:empty {
       display: none;
