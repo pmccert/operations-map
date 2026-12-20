@@ -143,9 +143,11 @@ publicly accessible Google Sheet.
   incident-sheet refresh is off.
   If loading fails or streets have no mapped line, an orange warning triangle
   replaces the info icon in the layers menu. Select it to see the warning
-  details and STAC metadata. The legend shows no warnings and omits the layer
-  when warnings are present but no roads are mapped. If a refresh fails, the
-  last loaded roads stay on the map, and the warning explains they may be stale.
+  and STAC metadata. Expand **Streets with missing geometry** in the warning
+  to see which streets are affected. The legend shows no warnings and omits
+  the layer when warnings are present but no roads are mapped. If a refresh
+  fails, the last loaded roads stay on the map, and the warning explains
+  they may be stale.
 * **Map layers from a URL** — in the setup dialog, enter a layer title and a
   URL under **Map layers from a URL**. The app detects the URL type: Google
   Sheet URLs are added as incident sheets; GeoJSON files (public URLs, or

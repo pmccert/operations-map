@@ -1601,8 +1601,20 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
     #layer-metadata-load-warning {
       border-radius: 4px;
+      margin-bottom: 14px;
     }
-    #layer-metadata-load-warning:empty, #layer-metadata-status:empty, #layer-metadata-description:empty {
+    #layer-metadata-load-warning details {
+      margin-top: 6px;
+    }
+    #layer-metadata-load-warning summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    #layer-metadata-load-warning ul {
+      margin: 6px 0 0;
+      padding-inline-start: 20px;
+    }
+    #layer-metadata-status:empty, #layer-metadata-description:empty {
       display: none;
     }
 
@@ -2659,13 +2671,19 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   </div>
 </div>
 
-<div id="layer-metadata-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="layer-metadata-title" aria-describedby="layer-metadata-load-warning">
+<div id="layer-metadata-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="layer-metadata-title" aria-describedby="layer-metadata-load-warning-summary">
   <div class="modal-box layer-metadata-modal-box">
     <div style="display: flex; justify-content: space-between; align-items: flex-start;">
       <h2 id="layer-metadata-title"></h2>
       <button type="button" id="layer-metadata-close" class="modal-close-btn" aria-label="Close layer information">&times;</button>
     </div>
-    <p id="layer-metadata-load-warning"></p>
+    <div id="layer-metadata-load-warning" class="hidden">
+      <div id="layer-metadata-load-warning-summary"></div>
+      <details class="hidden">
+        <summary tabindex="0">Streets with missing geometry</summary>
+        <ul></ul>
+      </details>
+    </div>
     <p id="layer-metadata-status" role="status"></p>
     <p id="layer-metadata-description"></p>
     <dl id="layer-metadata-fields" class="layer-metadata-fields"></dl>
@@ -3506,7 +3524,8 @@ const ALL_FA_ICONS = [
   /**
    * Create the opt-in snowplow catalog entry and its visibility-bound refresh.
    * @pre Leaflet is loaded. The legend and layers control are initialized before the layer is added.
-   * @returns {object} An inactive layer config with current load warnings and legend visibility.
+   * @returns {object} An inactive layer config with the latest warning summary,
+   * unmapped street names in feed order, and legend visibility.
    * @sideEffects Creates an empty Leaflet layer. Its add/remove events start/stop
    * network and timer work, retain the last good visible data on failure, and
    * prevent a request from a prior activation from updating the current layer.
@@ -3541,7 +3560,7 @@ const ALL_FA_ICONS = [
     let hasMappedRoads = false;
     let notice = '';
     let loadError = '';
-    let geometryWarning = '';
+    let unmappedStreets = [];
     let renderer = null;
 
     /**
@@ -3560,8 +3579,8 @@ const ALL_FA_ICONS = [
     /**
      * Fetch and apply one update only if this activation still owns the request.
      * @pre Called while the layer is enabled.
-     * @post Updates roads and reports missing geometry, or reports the failed
-     * update without dropping the previous roads or their geometry warning.
+     * @post Updates roads and the list of streets missing geometry, or reports
+     * the failed update without dropping the previous roads or list.
      * An in-flight refresh is not repeated.
      * @sideEffects Fetches the feed and updates the roads, legend, and layer info button.
      */
@@ -3572,14 +3591,18 @@ const ALL_FA_ICONS = [
       const hadMappedRoads = hasMappedRoads;
       let nextNotice = '';
       let nextError = '';
-      let nextGeometryWarning = geometryWarning;
+      let nextUnmappedStreets = unmappedStreets;
       try {
         const response = await fetch(SNOWPLOW_LAYER_URL, { cache: 'no-store', signal: controller.signal });
         if (!response.ok) throw new Error(`Request failed (${response.status}).`);
         const data = validateSnowplowGeoJson(await response.json());
         if (request !== controller) return;
-        const features = data.features.filter(feature => feature.geometry !== null);
-        const unmapped = data.features.length - features.length;
+        const features = [];
+        const missingStreets = [];
+        for (const feature of data.features) {
+          if (feature.geometry === null) missingStreets.push(feature.properties.Street.trim());
+          else features.push(feature);
+        }
         const updated = L.geoJSON({ ...data, features }, options);
         layer.clearLayers();
         updated.getLayers().forEach(road => {
@@ -3587,9 +3610,7 @@ const ALL_FA_ICONS = [
           layer.addLayer(road);
         });
         hasMappedRoads = features.length > 0;
-        nextGeometryWarning = unmapped
-          ? `Street geometry unavailable for ${unmapped} ${unmapped === 1 ? 'street' : 'streets'}.`
-          : '';
+        nextUnmappedStreets = missingStreets;
         nextNotice = data.features.length ? '' : 'No streets reported.';
       } catch (err) {
         if (request !== controller) return;
@@ -3601,11 +3622,11 @@ const ALL_FA_ICONS = [
       } finally {
         if (request === controller) request = null;
       }
-      const warningChanged = loadError !== nextError || geometryWarning !== nextGeometryWarning;
+      const warningChanged = loadError !== nextError || unmappedStreets.length !== nextUnmappedStreets.length;
+      unmappedStreets = nextUnmappedStreets;
       if (notice !== nextNotice || warningChanged || hadMappedRoads !== hasMappedRoads) {
         notice = nextNotice;
         loadError = nextError;
-        geometryWarning = nextGeometryWarning;
         if (warningChanged) decorateThirdPartyLayerControl();
         updateLegend();
       }
@@ -3630,7 +3651,7 @@ const ALL_FA_ICONS = [
         hasMappedRoads = false;
         notice = '';
         loadError = '';
-        geometryWarning = '';
+        unmappedStreets = [];
         layer.clearLayers();
       }
     });
@@ -3643,8 +3664,14 @@ const ALL_FA_ICONS = [
       color: snowplowStatusStyle('plowed').color,
       stacItemUrl: 'https://storage.googleapis.com/pmc-cert-stac-catalog/pmcpoa-snowplow-map/item.json',
       legendItems: Array.from(SNOWPLOW_STATUS_STYLES.values(), style => ({ ...style, lineSwatch: true })),
-      get loadWarning() { return [loadError, geometryWarning].filter(Boolean).join(' '); },
-      get showInLegend() { return hasMappedRoads || (!loadError && !geometryWarning); },
+      get loadWarning() {
+        const count = unmappedStreets.length;
+        const geometryWarning = count
+          ? `Street geometry unavailable for ${count} ${count === 1 ? 'street' : 'streets'}.`
+          : '';
+        return { summary: [loadError, geometryWarning].filter(Boolean).join(' '), unmappedStreets };
+      },
+      get showInLegend() { return hasMappedRoads || (!loadError && !unmappedStreets.length); },
       legendNotice: () => notice
     };
   }
@@ -4313,7 +4340,7 @@ const ALL_FA_ICONS = [
           label.appendChild(control);
         }
       }
-      const hasWarning = Boolean(config.loadWarning);
+      const hasWarning = Boolean(config.loadWarning?.summary);
       control.classList.toggle('third-party-layer-info-warning', hasWarning);
       if (hasWarning) {
         control.title = `Show ${layerName} load warnings and metadata`;
@@ -4407,19 +4434,33 @@ const ALL_FA_ICONS = [
    * Open the layer information dialog and load its public STAC Item on demand.
    * @param {string} layerName Catalog display name.
    * @param {string} stacItemUrl Configured public STAC Item URL.
-   * @param {string} loadWarning Plain-text load warnings, if any, at the time of opening.
+   * @param {{summary: string, unmappedStreets: string[]}} [loadWarning]
+   * Plain-text warning summary and names of streets missing geometry at opening.
    * @pre The layer name and STAC URL come from the app's catalog; the modal is initialized.
-   * @post Shows the layer warnings independently of the metadata request; a closed dialog is not updated.
+   * @post Shows layer warnings and a collapsed street list when there are unmapped
+   * streets, independently of the metadata request; a closed dialog is not updated.
    * @sideEffects Opens and focuses the modal, fetches the Item, and renders remote strings as text.
    */
-  async function showLayerMetadata(layerName, stacItemUrl, loadWarning = '') {
+  async function showLayerMetadata(layerName, stacItemUrl, { summary = '', unmappedStreets = [] } = {}) {
     if (isModalVisible(layerMetadataModal)) return;
     const title = document.getElementById('layer-metadata-title');
     const status = document.getElementById('layer-metadata-status');
     const description = document.getElementById('layer-metadata-description');
     const fields = document.getElementById('layer-metadata-fields');
     title.textContent = layerName;
-    document.getElementById('layer-metadata-load-warning').textContent = loadWarning;
+    const warning = document.getElementById('layer-metadata-load-warning');
+    const warningDetails = warning.querySelector('details');
+    const streetList = warningDetails.querySelector('ul');
+    document.getElementById('layer-metadata-load-warning-summary').textContent = summary;
+    warning.classList.toggle('hidden', !summary);
+    warningDetails.classList.toggle('hidden', !unmappedStreets.length);
+    warningDetails.open = false;
+    streetList.replaceChildren();
+    for (const street of unmappedStreets) {
+      const item = document.createElement('li');
+      item.textContent = street;
+      streetList.append(item);
+    }
     status.textContent = 'Loading layer metadata…';
     description.textContent = '';
     fields.replaceChildren();
