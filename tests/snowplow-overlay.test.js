@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import vm from 'node:vm';
+
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const styles = html.slice(html.indexOf('  const SNOWPLOW_LAYER_URL'), html.indexOf('  /**\n   * Resolve a feed status'));
+const declarations = ['snowplowStatusStyle', 'validateSnowplowGeoJson', 'createSnowplowOverlay', 'escHtml']
+  .map(name => html.match(new RegExp(`^  function ${name}\\([^]*?^  }`, 'm'))[0]);
+
+function street(status, name = 'Fixture Road') {
+  return {
+    type: 'Feature',
+    properties: { Street: name, Status: status },
+    geometry: { type: 'LineString', coordinates: [[-119.16, 34.85], [-119.15, 34.86]] }
+  };
+}
+
+function collection(...features) {
+  return { type: 'FeatureCollection', features };
+}
+
+/**
+ * Run the real catalog entry with fake transport, timers, and Leaflet layers.
+ * @returns {object} Observable layer, scheduled callbacks, and deferred responses.
+ */
+function harness() {
+  const requests = [];
+  const timers = new Map();
+  const errors = [];
+  const context = vm.createContext({
+    AbortController,
+    console: { error: (...args) => errors.push(args) },
+    fetch: (_url, { signal }) => new Promise(resolve => {
+      requests.push({ signal, respond: body => resolve({ ok: true, json: async () => body }) });
+    }),
+    setInterval: (callback, interval) => {
+      const id = Symbol();
+      timers.set(id, { callback, interval });
+      return id;
+    },
+    clearInterval: id => timers.delete(id),
+    updateLegend() {},
+    document: { getElementById: () => null },
+    map: {
+      getRenderer: () => ({ on() {}, off() {} }),
+      getPane: () => ({ querySelector: () => null })
+    },
+    L: {
+      geoJSON(data, options) {
+        let roads = (data?.features || []).map(feature => {
+          const road = {
+            feature, style: options.style(feature),
+            bindPopup(markup) { this.popup = markup; }
+          };
+          options.onEachFeature(feature, road);
+          return road;
+        });
+        return {
+          on(events) { this.events = events; },
+          getLayers: () => roads.slice(),
+          clearLayers: () => { roads = []; },
+          addLayer: road => roads.push(road),
+          removeLayer: road => { roads = roads.filter(item => item !== road); }
+        };
+      }
+    }
+  });
+  const config = vm.runInContext(`${styles}\n${declarations.join('\n')}\ncreateSnowplowOverlay()`, context);
+  return { config, layer: config.layer, requests, timers, errors };
+}
+
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test('snowplow feed renders all statuses and the legend uses the same styles', async () => {
+  const { config, layer, requests } = harness();
+  layer.events.add();
+  const statuses = [' Clear ', 'Plowed', 'Unplowed', 'Cindered', 'Not serviceable', 'unrecognized'];
+  const features = statuses.map(status => street(status, '<Fixture & Road>'));
+  features[1].geometry = { type: 'MultiLineString', coordinates: [features[1].geometry.coordinates] };
+  requests[0].respond(collection(...features));
+  await flush();
+  const roads = layer.getLayers();
+  assert.deepEqual(roads.map(road => road.style.label),
+    ['Clear', 'Plowed', 'Unplowed', 'Cindered', 'Not serviceable', 'Unknown']);
+  assert.equal(new Set(roads.slice(0, 3).map(road => road.style.color)).size, 3);
+  assert.ok(roads.slice(0, 3).every(road => !road.style.dashArray));
+  assert.equal(roads[1].style.color, roads[3].style.color);
+  assert.equal(roads[3].style.dashArray, '1 8');
+  assert.equal(roads[4].style.color, '#000000');
+  assert.equal(roads[4].style.className, 'snowplow-road-outline');
+  assert.deepEqual(roads.map(road => road.style.color), Array.from(config.legendItems, item => item.color));
+  assert.match(roads[0].popup, /&lt;Fixture &amp; Road&gt;.*<br>Clear/);
+});
+
+test('snowplow refresh runs while visible, keeps stale roads on failure, and recovers', async () => {
+  const { config, layer, requests, timers, errors } = harness();
+  layer.events.add();
+  const { callback, interval } = [...timers.values()][0];
+  assert.equal(interval, 60000);
+  await callback();
+  assert.equal(requests.length, 1);
+  requests[0].respond(collection(street('Clear')));
+  await flush();
+
+  const failed = callback();
+  const invalid = street('Plowed');
+  invalid.geometry.coordinates[0][1] = 100;
+  requests[1].respond(collection(street('Plowed'), invalid));
+  await failed;
+  assert.match(config.legendNotice(), /stale/i);
+  assert.equal(layer.getLayers()[0].style.label, 'Clear');
+  assert.match(errors[0][1].message, /feature 2/);
+
+  const recovered = callback();
+  requests[2].respond(collection(street('Plowed')));
+  await recovered;
+  assert.equal(config.legendNotice(), '');
+  assert.equal(layer.getLayers()[0].style.label, 'Plowed');
+  layer.events.remove();
+  assert.equal(timers.size, 0);
+  assert.equal(layer.getLayers().length, 0);
+});
+
+test('a late response from a disabled activation cannot overwrite the new one', async () => {
+  const { config, layer, requests, timers } = harness();
+  layer.events.add();
+  layer.events.remove();
+  assert.equal(requests[0].signal.aborted, true);
+  layer.events.add();
+  assert.equal(timers.size, 1);
+  requests[1].respond(collection(street('Cindered')));
+  await flush();
+  requests[0].respond(collection(street('Clear')));
+  await flush();
+  assert.equal(layer.getLayers()[0].style.label, 'Cindered');
+  assert.equal(config.legendNotice(), '');
+});
+
+test('layer info formats a STAC Item rather than treating the GeoJSON feed as metadata', () => {
+  const declaration = html.match(/^  function formatLayerStacItem\([^]*?^  }/m)[0];
+  const format = vm.runInNewContext(`${declaration}\nformatLayerStacItem`);
+  const timestamp = '2026-12-20T03:30:13Z';
+  const metadata = format({
+    type: 'Feature',
+    id: 'pmcpoa-snowplow-map',
+    stac_version: '1.0.0',
+    properties: {
+      title: 'Snowplow street geometries',
+      description: 'Named streets.',
+      updated: timestamp,
+      datetime: timestamp
+    },
+    bbox: [-119.1760547, 34.8321089, -119.1202316, 34.8578593],
+    assets: { data: { href: './snowplow-map.geojson' } }
+  });
+  assert.equal(metadata.title, 'Snowplow street geometries');
+  assert.equal(metadata.description, 'Named streets.');
+  const fields = Object.fromEntries(metadata.fields);
+  assert.match(fields.Updated, /UTC$/);
+  assert.equal(fields['Item date'], undefined);
+  assert.equal(fields['Bounds (W, S, E, N)'], '-119.17605, 34.83211, -119.12023, 34.85786');
+  assert.equal(fields['Item ID'], 'pmcpoa-snowplow-map');
+  assert.equal(fields['STAC version'], '1.0.0');
+  assert.throws(() => format(collection(street('Plowed'))), /Expected STAC Item/);
+});
