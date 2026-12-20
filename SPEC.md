@@ -125,15 +125,19 @@ The application operates without a dedicated backend server, resolving incident 
     legend without changing configured Google Sheet incidents.
   * The optional Snowplow Status overlay shall load Pine Mountain Club street
     lines and statuses from the GeoJSON service for the published snowplow
-    sheet. The legend shall report how many streets have no mapped line.
+    sheet. The layer details shall report how many streets have no mapped line.
     The map and legend shall show Clear in solid teal green, Plowed in
     solid dark blue, Unplowed in thicker burnt orange, Cindered in dotted
     dark blue, Not serviceable as a black outline, and Unknown in gray.
     Selecting a street shall show its name, status, available plowed/cindered
     dates, and the feed's update time.
   * Snowplow status shall refresh every minute while enabled, independently of
-    incident-sheet polling. Failed refreshes shall retain the last successful
-    data and mark it as stale in the legend.
+    incident-sheet polling. Failed refreshes shall keep the last successfully
+    loaded roads visible. Load errors and missing street geometry shall replace
+    the layer menu's info icon with an orange warning triangle that opens the
+    STAC Item metadata and warning details, including whether the data is
+    stale. Warnings shall not appear in the legend. If a warning is present
+    and no roads are mapped, Snowplow Status shall stay out of the legend.
 
 * **FR-3.5: User-Added Map Layers from a URL**
   * The setup dialog shall accept a layer title and URL, detect whether the URL

@@ -1599,7 +1599,10 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       margin: 2px 0 12px;
       overflow-wrap: anywhere;
     }
-    #layer-metadata-status:empty, #layer-metadata-description:empty {
+    #layer-metadata-load-warning {
+      overflow-wrap: anywhere;
+    }
+    #layer-metadata-load-warning:empty, #layer-metadata-status:empty, #layer-metadata-description:empty {
       display: none;
     }
 
@@ -2134,6 +2137,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       padding: 0;
       cursor: pointer;
     }
+    .third-party-layer-info.third-party-layer-info-warning {
+      color: #cc691a;
+    }
     .leaflet-tooltip.genasys-zone-label {
       background: transparent;
       border: none;
@@ -2653,12 +2659,13 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   </div>
 </div>
 
-<div id="layer-metadata-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="layer-metadata-title">
+<div id="layer-metadata-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="layer-metadata-title" aria-describedby="layer-metadata-load-warning">
   <div class="modal-box layer-metadata-modal-box">
     <div style="display: flex; justify-content: space-between; align-items: flex-start;">
       <h2 id="layer-metadata-title"></h2>
       <button type="button" id="layer-metadata-close" class="modal-close-btn" aria-label="Close layer information">&times;</button>
     </div>
+    <p id="layer-metadata-load-warning"></p>
     <p id="layer-metadata-status" role="status"></p>
     <p id="layer-metadata-description"></p>
     <dl id="layer-metadata-fields" class="layer-metadata-fields"></dl>
@@ -3498,8 +3505,8 @@ const ALL_FA_ICONS = [
 
   /**
    * Create the opt-in snowplow catalog entry and its visibility-bound refresh.
-   * @pre Leaflet is loaded. Legend rendering is initialized before the layer is added.
-   * @returns {object} An inactive third-party layer config with a plain-text legend notice.
+   * @pre Leaflet is loaded. The legend and layers control are initialized before the layer is added.
+   * @returns {object} An inactive layer config with current load warnings and legend visibility.
    * @sideEffects Creates an empty Leaflet layer. Its add/remove events start/stop
    * network and timer work, retain the last good visible data on failure, and
    * prevent a request from a prior activation from updating the current layer.
@@ -3531,8 +3538,10 @@ const ALL_FA_ICONS = [
     const layer = L.geoJSON(null, options);
     let timer = null;
     let request = null;
-    let hasData = false;
+    let hasMappedRoads = false;
     let notice = '';
+    let loadError = '';
+    let geometryWarning = '';
     let renderer = null;
 
     /**
@@ -3551,15 +3560,19 @@ const ALL_FA_ICONS = [
     /**
      * Fetch and apply one update only if this activation still owns the request.
      * @pre Called while the layer is enabled.
-     * @post Updates roads and clears the warning, or reports the failed update
-     * without dropping the previous roads. An in-flight refresh is not repeated.
-     * @sideEffects Fetches the feed and updates Leaflet and the legend.
+     * @post Updates roads and reports missing geometry, or reports the failed
+     * update without dropping the previous roads or their geometry warning.
+     * An in-flight refresh is not repeated.
+     * @sideEffects Fetches the feed and updates the roads, legend, and layer info button.
      */
     async function refresh() {
       if (request) return;
       const controller = new AbortController();
       request = controller;
-      let nextNotice;
+      const hadMappedRoads = hasMappedRoads;
+      let nextNotice = '';
+      let nextError = '';
+      let nextGeometryWarning = geometryWarning;
       try {
         const response = await fetch(SNOWPLOW_LAYER_URL, { cache: 'no-store', signal: controller.signal });
         if (!response.ok) throw new Error(`Request failed (${response.status}).`);
@@ -3573,18 +3586,27 @@ const ALL_FA_ICONS = [
           updated.removeLayer(road);
           layer.addLayer(road);
         });
-        hasData = true;
-        nextNotice = unmapped ? `Street geometry unavailable for ${unmapped} ${unmapped === 1 ? 'street' : 'streets'}.`
-          : features.length ? '' : 'No streets reported.';
+        hasMappedRoads = features.length > 0;
+        nextGeometryWarning = unmapped
+          ? `Street geometry unavailable for ${unmapped} ${unmapped === 1 ? 'street' : 'streets'}.`
+          : '';
+        nextNotice = data.features.length ? '' : 'No streets reported.';
       } catch (err) {
         if (request !== controller) return;
         console.error('Error refreshing Snowplow Status:', err);
-        nextNotice = hasData ? 'Refresh failed; showing stale data.' : 'Could not load street status.';
+        const summary = hasMappedRoads
+          ? 'Street status refresh failed; the map is showing stale data.'
+          : 'Could not load street status.';
+        nextError = `${summary} ${err?.message || String(err)}`;
       } finally {
         if (request === controller) request = null;
       }
-      if (notice !== nextNotice) {
+      const warningChanged = loadError !== nextError || geometryWarning !== nextGeometryWarning;
+      if (notice !== nextNotice || warningChanged || hadMappedRoads !== hasMappedRoads) {
         notice = nextNotice;
+        loadError = nextError;
+        geometryWarning = nextGeometryWarning;
+        if (warningChanged) decorateThirdPartyLayerControl();
         updateLegend();
       }
     }
@@ -3605,8 +3627,10 @@ const ALL_FA_ICONS = [
         timer = null;
         request?.abort();
         request = null;
-        hasData = false;
+        hasMappedRoads = false;
         notice = '';
+        loadError = '';
+        geometryWarning = '';
         layer.clearLayers();
       }
     });
@@ -3619,6 +3643,8 @@ const ALL_FA_ICONS = [
       color: snowplowStatusStyle('plowed').color,
       stacItemUrl: 'https://storage.googleapis.com/pmc-cert-stac-catalog/pmcpoa-snowplow-map/item.json',
       legendItems: Array.from(SNOWPLOW_STATUS_STYLES.values(), style => ({ ...style, lineSwatch: true })),
+      get loadWarning() { return [loadError, geometryWarning].filter(Boolean).join(' '); },
+      get showInLegend() { return hasMappedRoads || (!loadError && !geometryWarning); },
       legendNotice: () => notice
     };
   }
@@ -4225,10 +4251,10 @@ const ALL_FA_ICONS = [
   baseLayerContainer.append(baseLayerLabel, baseLayerSelect);
   mapLayersControl.getContainer().prepend(baseLayerContainer);
   /**
-   * Decorate the Leaflet overlay list with source links for configured layers.
+   * Decorate the Leaflet overlay list with source and metadata controls.
    * @pre The Leaflet layers control and third-party layer configuration exist.
-   * @post Each configured source link appears once beside its matching overlay.
-   * @sideEffects Updates the layers-control DOM after Leaflet rebuilds it.
+   * @post Each control appears once beside its matching overlay and reflects current load warnings.
+   * @sideEffects Updates the layers-control DOM after Leaflet rebuilds it or load warnings change.
    * @throws {Error} If the control or a configured overlay entry is unavailable.
    */
   function decorateThirdPartyLayerControl() {
@@ -4259,36 +4285,44 @@ const ALL_FA_ICONS = [
       if (!label) {
         throw new Error(`Could not find the layer control entry for "${layerName}".`);
       }
-      if (label.querySelector('.third-party-layer-info') ||
-          label.parentElement.classList.contains('third-party-metadata-row')) return;
-      const control = document.createElement(config.stacItemUrl ? 'button' : 'a');
-      control.className = 'third-party-layer-info';
-      control.title = config.stacItemUrl ? `More information about ${layerName}` :
-        `More information about ${layerName} (opens in a new tab)`;
-      control.setAttribute('aria-label', control.title);
-      const infoIcon = document.createElement('i');
-      infoIcon.className = 'fa-solid fa-circle-info';
-      infoIcon.setAttribute('aria-hidden', 'true');
-      control.appendChild(infoIcon);
-      if (config.stacItemUrl) {
-        control.type = 'button';
-        control.setAttribute('aria-haspopup', 'dialog');
-        control.addEventListener('click', event => {
-          event.stopPropagation();
-          showLayerMetadata(layerName, config.stacItemUrl);
-        });
-        const row = document.createElement('div');
-        row.className = 'third-party-metadata-row';
-        label.before(row);
-        row.append(label, control);
-      } else {
-        label.classList.add('fire-layer-control-label');
-        control.href = config.infoUrl;
-        control.target = '_blank';
-        control.rel = 'noopener noreferrer';
-        control.addEventListener('click', event => event.stopPropagation());
-        label.appendChild(control);
+      const row = label.closest('.third-party-metadata-row');
+      let control = (row || label).querySelector('.third-party-layer-info');
+      if (!control) {
+        control = document.createElement(config.stacItemUrl ? 'button' : 'a');
+        control.className = 'third-party-layer-info';
+        const infoIcon = document.createElement('i');
+        infoIcon.setAttribute('aria-hidden', 'true');
+        control.appendChild(infoIcon);
+        if (config.stacItemUrl) {
+          control.type = 'button';
+          control.setAttribute('aria-haspopup', 'dialog');
+          control.addEventListener('click', event => {
+            event.stopPropagation();
+            showLayerMetadata(layerName, config.stacItemUrl, config.loadWarning);
+          });
+          const metadataRow = document.createElement('div');
+          metadataRow.className = 'third-party-metadata-row';
+          label.before(metadataRow);
+          metadataRow.append(label, control);
+        } else {
+          label.classList.add('fire-layer-control-label');
+          control.href = config.infoUrl;
+          control.target = '_blank';
+          control.rel = 'noopener noreferrer';
+          control.addEventListener('click', event => event.stopPropagation());
+          label.appendChild(control);
+        }
       }
+      const hasWarning = Boolean(config.loadWarning);
+      control.classList.toggle('third-party-layer-info-warning', hasWarning);
+      if (hasWarning) {
+        control.title = `Show ${layerName} load warnings and metadata`;
+      } else {
+        control.title = config.stacItemUrl ? `More information about ${layerName}` :
+          `More information about ${layerName} (opens in a new tab)`;
+      }
+      control.setAttribute('aria-label', control.title);
+      control.firstElementChild.className = hasWarning ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-circle-info';
     });
   }
   decorateThirdPartyLayerControl();
@@ -4371,17 +4405,21 @@ const ALL_FA_ICONS = [
 
   /**
    * Open the layer information dialog and load its public STAC Item on demand.
+   * @param {string} layerName Catalog display name.
+   * @param {string} stacItemUrl Configured public STAC Item URL.
+   * @param {string} loadWarning Plain-text load warnings, if any, at the time of opening.
    * @pre The layer name and STAC URL come from the app's catalog; the modal is initialized.
-   * @post Shows formatted metadata or a recoverable load error; a closed dialog is not updated.
+   * @post Shows the layer warnings independently of the metadata request; a closed dialog is not updated.
    * @sideEffects Opens and focuses the modal, fetches the Item, and renders remote strings as text.
    */
-  async function showLayerMetadata(layerName, stacItemUrl) {
+  async function showLayerMetadata(layerName, stacItemUrl, loadWarning = '') {
     if (isModalVisible(layerMetadataModal)) return;
     const title = document.getElementById('layer-metadata-title');
     const status = document.getElementById('layer-metadata-status');
     const description = document.getElementById('layer-metadata-description');
     const fields = document.getElementById('layer-metadata-fields');
     title.textContent = layerName;
+    document.getElementById('layer-metadata-load-warning').textContent = loadWarning;
     status.textContent = 'Loading layer metadata…';
     description.textContent = '';
     fields.replaceChildren();
@@ -8202,7 +8240,7 @@ const ALL_FA_ICONS = [
 
   /**
    * Renders the map legend from the current incident and third-party layer state.
-   * @post Every active third-party layer is listed; configured legend items expose their color ramp.
+   * @post Active third-party layers flagged for display are listed with their configured color ramps.
    * @sideEffects Replaces the legend control contents and preserves ramp collapse state.
    * @throws {Error} Reports invalid layer data through the rendered legend and diagnostics.
    */
