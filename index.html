@@ -3447,11 +3447,12 @@ const ALL_FA_ICONS = [
   const SNOWPLOW_LAYER_URL = 'https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-streetname-geojson/1NUYUwkYlvggxjNBIT5MNiTsd-SZ8CNe7X9fZoEayOPQ?location_column=Street';
   const SNOWPLOW_REFRESH_INTERVAL_MS = 60000; // Refresh the visible snowplow overlay once per minute.
   const SNOWPLOW_ROAD_WEIGHT = 4; // Stroke width in pixels for solid and dotted roads.
+  const SNOWPLOW_UNPLOWED_ROAD_WEIGHT = 6; // Wider stroke in pixels to distinguish Unplowed roads without color.
   const SNOWPLOW_STATUS_STYLES = new Map([
-    ['clear', { label: 'Clear', color: '#00b328' }],
-    ['plowed', { label: 'Plowed', color: '#0078ff' }],
-    ['unplowed', { label: 'Unplowed', color: '#f56b00' }],
-    ['cindered', { label: 'Cindered', color: '#0078ff', dashArray: '1 8' }],
+    ['clear', { label: 'Clear', color: '#33e07a' }],
+    ['plowed', { label: 'Plowed', color: '#0050c8' }],
+    ['unplowed', { label: 'Unplowed', color: '#c04000', weight: SNOWPLOW_UNPLOWED_ROAD_WEIGHT }],
+    ['cindered', { label: 'Cindered', color: '#0050c8', dashArray: '1 8' }],
     // The casing needs a wider stroke so the SVG filter can cut out its center.
     ['not serviceable', { label: 'Not serviceable', color: '#000000', weight: 7, className: 'snowplow-road-outline' }],
     ['unknown', { label: 'Unknown status', color: '#808080', weight: 2, dashArray: '12 6' }]

@@ -86,6 +86,11 @@ test('snowplow feed renders all statuses and the legend uses the same styles', a
   const roads = layer.getLayers();
   assert.deepEqual(roads.map(road => road.style.label),
     ['Clear', 'Plowed', 'Unplowed', 'Cindered', 'Not serviceable', 'Unknown status']);
+  assert.equal(roads[0].style.color, '#33e07a');
+  assert.equal(roads[1].style.color, '#0050c8');
+  assert.equal(roads[2].style.color, '#c04000');
+  assert.equal(roads[2].style.weight, 6);
+  assert.equal(config.legendItems[2].weight, 6);
   assert.equal(new Set(roads.slice(0, 3).map(road => road.style.color)).size, 3);
   assert.ok(roads.slice(0, 3).every(road => !road.style.dashArray));
   assert.equal(roads[1].style.color, roads[3].style.color);
