@@ -133,11 +133,12 @@ publicly accessible Google Sheet.
   unplowed streets in orange, cindered streets in dotted blue, and streets
   that are not serviceable as black outlines. Unknown statuses use long gray
   dashes and are labeled "Unknown status".
-  Select a street to see its name and status. The layer's info button shows
-  the published STAC metadata for the street geometries without leaving the
-  map. The layer loads when enabled and refreshes every minute, even if
-  incident-sheet refresh is off. If a
-  refresh fails, the legend marks the last successfully loaded data as stale.
+  Select a street to see its name, **Status**, plowed/cindered dates, and
+  update time. The layer's info button shows the published STAC metadata
+  for the street geometries without leaving the map. The layer loads when
+  enabled and refreshes every minute, even if incident-sheet refresh is off.
+  If a refresh fails, the legend marks the last successfully loaded data as
+  stale.
 * **Map layers from a URL** — in the setup dialog, enter a layer title and a
   URL under **Map layers from a URL**. The app detects the URL type: Google
   Sheet URLs are added as incident sheets; GeoJSON files (public URLs, or
