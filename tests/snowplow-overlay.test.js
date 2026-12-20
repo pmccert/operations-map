@@ -28,11 +28,15 @@ function harness() {
   const requests = [];
   const timers = new Map();
   const errors = [];
+  const legend = [];
   const context = vm.createContext({
     AbortController,
     console: { error: (...args) => errors.push(args) },
     fetch: (url, { signal }) => new Promise(resolve => {
-      requests.push({ url, signal, respond: body => resolve({ ok: true, json: async () => body }) });
+      requests.push({
+        url, signal,
+        respond: (body, status = 200) => resolve({ ok: status === 200, status, json: async () => body })
+      });
     }),
     setInterval: (callback, interval) => {
       const id = Symbol();
@@ -40,7 +44,8 @@ function harness() {
       return id;
     },
     clearInterval: id => timers.delete(id),
-    updateLegend() {},
+    decorateThirdPartyLayerControl() {},
+    updateLegend() { legend.push(config.showInLegend); },
     document: { getElementById: () => null },
     map: {
       getRenderer: () => ({ on() {}, off() {} }),
@@ -67,7 +72,7 @@ function harness() {
     }
   });
   const config = vm.runInContext(`${styles}\n${declarations.join('\n')}\ncreateSnowplowOverlay()`, context);
-  return { config, layer: config.layer, requests, timers, errors };
+  return { config, layer: config.layer, requests, timers, errors, legend };
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -85,7 +90,7 @@ test('snowplow feed renders all mapped statuses and the legend uses the same sty
   features[0].properties['Date Cindered'] = 'N/A';
   features[0].properties.Time = '15:30';
   features[1].geometry = { type: 'MultiLineString', coordinates: [features[1].geometry.coordinates] };
-  const unmapped = street('Unplowed', 'No Line Road');
+  const unmapped = street('Unplowed', ' <No Line & Road> ');
   unmapped.geometry = null;
   requests[0].respond(collection(...features, unmapped));
   await flush();
@@ -111,7 +116,65 @@ test('snowplow feed renders all mapped statuses and the legend uses the same sty
   assert.match(roads[0].popup, /<br><strong>Date plowed:<\/strong> 2\/18\/2026/);
   assert.match(roads[0].popup, /<br><strong>Date cindered:<\/strong> N\/A<br><strong>Time updated:<\/strong> 15:30/);
   assert.match(roads[1].popup, /<br><strong>Status:<\/strong> Plowed<\/div>$/);
-  assert.equal(config.legendNotice(), 'Street geometry unavailable for 1 street.');
+  assert.equal(config.legendNotice(), '');
+  assert.equal(config.loadWarning.summary, 'Street geometry unavailable for 1 street.');
+  assert.deepEqual(Array.from(config.loadWarning.unmappedStreets), ['<No Line & Road>']);
+  assert.equal(config.showInLegend, true);
+});
+
+test('all-unmapped feeds hide the legend entry until mapped roads return', async () => {
+  const { config, layer, requests, timers, legend } = harness();
+  const unmapped = { ...street('Clear', 'No Line Road'), geometry: null };
+  layer.events.add();
+  requests[0].respond(collection(unmapped));
+  await flush();
+  assert.equal(config.legendNotice(), '');
+  assert.equal(config.showInLegend, false);
+
+  const { callback } = [...timers.values()][0];
+  const partial = callback();
+  requests[1].respond(collection(unmapped, street('Clear')));
+  await partial;
+  assert.deepEqual(legend, [false, true]);
+  assert.equal(config.loadWarning.summary, 'Street geometry unavailable for 1 street.');
+});
+
+test('snowplow refresh updates the missing street names even when the count is unchanged', async () => {
+  const { config, layer, requests, timers } = harness();
+  layer.events.add();
+  requests[0].respond(collection(street('Clear'), { ...street('Clear', 'First Street'), geometry: null }));
+  await flush();
+  assert.deepEqual(Array.from(config.loadWarning.unmappedStreets), ['First Street']);
+
+  const { callback } = [...timers.values()][0];
+  const refreshed = callback();
+  requests[1].respond(collection(street('Clear'), { ...street('Clear', 'Second Street'), geometry: null }));
+  await refreshed;
+  assert.deepEqual(Array.from(config.loadWarning.unmappedStreets), ['Second Street']);
+});
+
+test('a failed first load stays out of the legend and reports the latest error until recovery', async () => {
+  const { config, layer, requests, timers } = harness();
+  layer.events.add();
+  requests[0].respond(null, 503);
+  await flush();
+  assert.equal(config.showInLegend, false);
+  assert.equal(config.legendNotice(), '');
+  assert.match(config.loadWarning.summary, /Could not load street status.*503/);
+
+  const { callback } = [...timers.values()][0];
+  const failed = callback();
+  requests[1].respond({});
+  await failed;
+  assert.equal(config.showInLegend, false);
+  assert.match(config.loadWarning.summary, /Expected a street GeoJSON FeatureCollection/);
+
+  const recovered = callback();
+  requests[2].respond(collection(street('Clear')));
+  await recovered;
+  assert.equal(config.loadWarning.summary, '');
+  assert.equal(config.showInLegend, true);
+  assert.equal(layer.getLayers()[0].style.label, 'Clear');
 });
 
 test('snowplow refresh runs while visible, keeps stale roads on failure, and recovers', async () => {
@@ -121,7 +184,8 @@ test('snowplow refresh runs while visible, keeps stale roads on failure, and rec
   assert.equal(interval, 60000);
   await callback();
   assert.equal(requests.length, 1);
-  requests[0].respond(collection(street('Clear')));
+  const unmapped = { ...street('Plowed', 'No Line Road'), geometry: null };
+  requests[0].respond(collection(street('Clear'), unmapped));
   await flush();
 
   const failed = callback();
@@ -129,7 +193,10 @@ test('snowplow refresh runs while visible, keeps stale roads on failure, and rec
   invalid.geometry.coordinates[0][1] = 100;
   requests[1].respond(collection(street('Plowed'), invalid));
   await failed;
-  assert.match(config.legendNotice(), /stale/i);
+  assert.equal(config.showInLegend, true);
+  assert.equal(config.legendNotice(), '');
+  assert.match(config.loadWarning.summary, /stale data.*feature 2.*geometry unavailable for 1 street/);
+  assert.deepEqual(Array.from(config.loadWarning.unmappedStreets), ['No Line Road']);
   assert.equal(layer.getLayers()[0].style.label, 'Clear');
   assert.match(errors[0][1].message, /feature 2/);
 
@@ -137,6 +204,8 @@ test('snowplow refresh runs while visible, keeps stale roads on failure, and rec
   requests[2].respond(collection(street('Plowed')));
   await recovered;
   assert.equal(config.legendNotice(), '');
+  assert.equal(config.loadWarning.summary, '');
+  assert.equal(config.loadWarning.unmappedStreets.length, 0);
   assert.equal(layer.getLayers()[0].style.label, 'Plowed');
   layer.events.remove();
   assert.equal(timers.size, 0);

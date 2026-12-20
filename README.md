@@ -137,12 +137,17 @@ publicly accessible Google Sheet.
   Select a street to see its name, **Status**, plowed/cindered dates, and
   update time. The GeoJSON service supplies lines and statuses from the
   [published snowplow sheet](https://docs.google.com/spreadsheets/u/1/d/e/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As/pubhtml).
-  The legend notes how many streets have no mapped line. The layer's info
-  button shows the published STAC metadata without leaving the map.
+  The layer's info button shows the published STAC metadata without leaving
+  the map.
   The layer loads when enabled and refreshes every minute, even if
   incident-sheet refresh is off.
-  If a refresh fails, the legend marks the last successfully loaded data as
-  stale.
+  If loading fails or streets have no mapped line, an orange warning triangle
+  replaces the info icon in the layers menu. Select it to see the warning
+  and STAC metadata. Expand **Streets with missing geometry** in the warning
+  to see which streets are affected. The legend shows no warnings and omits
+  the layer when warnings are present but no roads are mapped. If a refresh
+  fails, the last loaded roads stay on the map, and the warning explains
+  they may be stale.
 * **Map layers from a URL** — in the setup dialog, enter a layer title and a
   URL under **Map layers from a URL**. The app detects the URL type: Google
   Sheet URLs are added as incident sheets; GeoJSON files (public URLs, or
