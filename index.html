@@ -1578,7 +1578,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     #app-update-alert button:hover { background: #765500; }
 
     /* ── Commit info dialog ───────────────────────────────────── */
-    .commit-info-modal-box {
+    .commit-info-modal-box, .layer-metadata-modal-box {
       width: min(420px, 92vw);
     }
     .commit-info-details {
@@ -1591,6 +1591,16 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     .commit-info-details a {
       color: #1a5a8a;
       font-weight: 600;
+    }
+    .layer-metadata-fields dt {
+      font-weight: 600;
+    }
+    .layer-metadata-fields dd {
+      margin: 2px 0 12px;
+      overflow-wrap: anywhere;
+    }
+    #layer-metadata-status:empty, #layer-metadata-description:empty {
+      display: none;
     }
 
     /* ── PMC CERT logo (lower left) ───────────────────────────── */
@@ -2088,12 +2098,14 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       color: #444;
       line-height: 1.2;
     }
-    .leaflet-control-layers .fire-layer-control-label {
+    .leaflet-control-layers .fire-layer-control-label,
+    .leaflet-control-layers .third-party-metadata-row {
       display: flex;
       align-items: center;
       gap: 5px;
     }
-    .leaflet-control-layers .fire-layer-control-label > span {
+    .leaflet-control-layers .fire-layer-control-label > span,
+    .leaflet-control-layers .third-party-metadata-row > label {
       flex: 1;
       min-width: 0;
     }
@@ -2115,6 +2127,12 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       background: #e6f2f8;
       outline: 2px solid #1f6f9f;
       outline-offset: 1px;
+    }
+    button.third-party-layer-info {
+      border: 0;
+      background: transparent;
+      padding: 0;
+      cursor: pointer;
     }
     .leaflet-tooltip.genasys-zone-label {
       background: transparent;
@@ -2148,6 +2166,15 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     .map-legend .legend-third-party .legend-sheet-name {
       flex: 1;
       min-width: 0;
+    }
+    .snowplow-road-outline {
+      filter: url(#snowplow-road-outline-filter);
+    }
+    .map-legend .legend-line-swatch .snowplow-road-outline {
+      filter: url(#snowplow-legend-outline-filter);
+    }
+    .map-legend .legend-line-swatch {
+      flex-shrink: 0;
     }
     .map-legend .legend-vector-error {
       color: #c0392b;
@@ -2195,6 +2222,26 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   </style>
 </head>
 <body>
+  <svg width="0" height="0" style="position: absolute;" aria-hidden="true" focusable="false">
+    <defs>
+      <!--
+        Bounding-box units would give perfectly horizontal or vertical roads a
+        zero-size filter region.  The map region is synced to Leaflet's SVG
+        viewBox, which moves into large negative coordinates as the map pans.
+      -->
+      <filter id="snowplow-road-outline-filter" filterUnits="userSpaceOnUse"
+        x="0" y="0" width="0" height="0">
+        <feMorphology in="SourceAlpha" operator="erode" radius="1.5" result="center" />
+        <feComposite in="SourceGraphic" in2="center" operator="out" />
+      </filter>
+      <!-- Matches the 28x12 legend line swatch. -->
+      <filter id="snowplow-legend-outline-filter" filterUnits="userSpaceOnUse"
+        x="0" y="0" width="28" height="12">
+        <feMorphology in="SourceAlpha" operator="erode" radius="1.5" result="center" />
+        <feComposite in="SourceGraphic" in2="center" operator="out" />
+      </filter>
+    </defs>
+  </svg>
 
 <!-- ── Sheet URL + configuration modal ─────────────────────────── -->
 <div id="sheet-modal" class="modal-overlay hidden">
@@ -2603,6 +2650,18 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       <div>Website: <a href="https://pmccert.com" target="_blank" rel="noopener noreferrer">pmccert.com</a></div>
     </div>
     <button type="button" id="commit-info-done" class="btn-secondary">Close</button>
+  </div>
+</div>
+
+<div id="layer-metadata-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="layer-metadata-title">
+  <div class="modal-box layer-metadata-modal-box">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+      <h2 id="layer-metadata-title"></h2>
+      <button type="button" id="layer-metadata-close" class="modal-close-btn" aria-label="Close layer information">&times;</button>
+    </div>
+    <p id="layer-metadata-status" role="status"></p>
+    <p id="layer-metadata-description"></p>
+    <dl id="layer-metadata-fields" class="layer-metadata-fields"></dl>
   </div>
 </div>
 
@@ -3385,6 +3444,172 @@ const ALL_FA_ICONS = [
     });
   }
 
+  const SNOWPLOW_LAYER_URL = 'https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-streetname-geojson/1NUYUwkYlvggxjNBIT5MNiTsd-SZ8CNe7X9fZoEayOPQ?location_column=Street';
+  const SNOWPLOW_REFRESH_INTERVAL_MS = 60000; // Refresh the visible snowplow overlay once per minute.
+  const SNOWPLOW_ROAD_WEIGHT = 4; // Stroke width in pixels for solid and dotted roads.
+  const SNOWPLOW_STATUS_STYLES = new Map([
+    ['clear', { label: 'Clear', color: '#00b328' }],
+    ['plowed', { label: 'Plowed', color: '#0078ff' }],
+    ['unplowed', { label: 'Unplowed', color: '#f56b00' }],
+    ['cindered', { label: 'Cindered', color: '#0078ff', dashArray: '1 8' }],
+    // The casing needs a wider stroke so the SVG filter can cut out its center.
+    ['not serviceable', { label: 'Not serviceable', color: '#000000', weight: 7, className: 'snowplow-road-outline' }],
+    ['unknown', { label: 'Unknown', color: '#696969' }]
+  ]);
+
+  /**
+   * Resolve a feed status to its road style and display label.
+   * @param {*} status Value of the optional GeoJSON `Status` property.
+   * @returns {object} A catalog style; blank and unrecognized values use Unknown.
+   * @sideEffects None.
+   */
+  function snowplowStatusStyle(status) {
+    const key = typeof status === 'string' ? status.trim().toLowerCase() : '';
+    return SNOWPLOW_STATUS_STYLES.get(key) || SNOWPLOW_STATUS_STYLES.get('unknown');
+  }
+
+  /**
+   * Validate the entire snowplow feed before replacing any displayed roads.
+   * @param {*} data Decoded response from the street GeoJSON service.
+   * @returns {object} The input FeatureCollection, including a valid empty collection.
+   * @throws {Error} If a feature lacks a street name or valid WGS84 line geometry.
+   * Status is optional; it is handled separately by `snowplowStatusStyle`.
+   * @sideEffects None.
+   */
+  function validateSnowplowGeoJson(data) {
+    if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+      throw new Error('Expected a street GeoJSON FeatureCollection.');
+    }
+    data.features.forEach((feature, index) => {
+      const geometry = feature?.geometry;
+      const lines = geometry?.type === 'LineString' ? [geometry.coordinates]
+        : geometry?.type === 'MultiLineString' ? geometry.coordinates : null;
+      if (feature?.type !== 'Feature' || typeof feature.properties?.Street !== 'string' ||
+          !feature.properties.Street.trim() || !Array.isArray(lines) || !lines.length ||
+          !lines.every(line => Array.isArray(line) && line.length >= 2 &&
+            line.every(position => Array.isArray(position) && position.length >= 2 &&
+              position.every(Number.isFinite) && Math.abs(position[0]) <= 180 && Math.abs(position[1]) <= 90))) {
+        throw new Error(`Invalid street or line geometry in snowplow feature ${index + 1}.`);
+      }
+    });
+    return data;
+  }
+
+  /**
+   * Create the opt-in snowplow catalog entry and its visibility-bound refresh.
+   * @pre Leaflet is loaded. Legend rendering is initialized before the layer is added.
+   * @returns {object} An inactive third-party layer config with a plain-text legend notice.
+   * @sideEffects Creates an empty Leaflet layer. Its add/remove events start/stop
+   * network and timer work, retain the last good visible data on failure, and
+   * prevent a request from a prior activation from updating the current layer.
+   */
+  function createSnowplowOverlay() {
+    const options = {
+      style: feature => ({
+        weight: SNOWPLOW_ROAD_WEIGHT,
+        lineCap: 'round',
+        ...snowplowStatusStyle(feature.properties.Status)
+      }),
+      onEachFeature: (feature, featureLayer) => {
+        const { Street, Status } = feature.properties;
+        featureLayer.bindPopup(
+          `<div class="incident-popup"><strong>${escHtml(Street.trim())}</strong>` +
+          `<br>${escHtml(snowplowStatusStyle(Status).label)}</div>`
+        );
+      }
+    };
+    const layer = L.geoJSON(null, options);
+    let timer = null;
+    let request = null;
+    let hasData = false;
+    let notice = '';
+    let renderer = null;
+
+    /**
+     * Cover the map's current SVG drawing area with the outline filter region.
+     * @post The Not serviceable filter region equals the overlay SVG viewBox;
+     * nothing changes before Leaflet has created that SVG.
+     * @sideEffects Updates the outline filter's region attributes.
+     */
+    function syncOutlineFilter() {
+      const viewBox = map.getPane('overlayPane').querySelector('svg')?.viewBox.baseVal;
+      const filter = document.getElementById('snowplow-road-outline-filter');
+      if (!viewBox || !filter) return;
+      ['x', 'y', 'width', 'height'].forEach(name => filter.setAttribute(name, String(viewBox[name])));
+    }
+
+    /**
+     * Fetch and apply one update only if this activation still owns the request.
+     * @pre Called while the layer is enabled.
+     * @post Updates roads and clears the warning, or reports the failed update
+     * without dropping the previous roads. An in-flight refresh is not repeated.
+     * @sideEffects Fetches the feed and updates Leaflet and the legend.
+     */
+    async function refresh() {
+      if (request) return;
+      const controller = new AbortController();
+      request = controller;
+      let nextNotice;
+      try {
+        const response = await fetch(SNOWPLOW_LAYER_URL, { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error(`Request failed (${response.status}).`);
+        const data = validateSnowplowGeoJson(await response.json());
+        if (request !== controller) return;
+        const updated = L.geoJSON(data, options);
+        layer.clearLayers();
+        updated.getLayers().forEach(road => {
+          updated.removeLayer(road);
+          layer.addLayer(road);
+        });
+        hasData = true;
+        nextNotice = data.features.length ? '' : 'No streets reported.';
+      } catch (err) {
+        if (request !== controller) return;
+        console.error('Error refreshing Snowplow Status:', err);
+        nextNotice = hasData ? 'Refresh failed; showing stale data.' : 'Could not load street status.';
+      } finally {
+        if (request === controller) request = null;
+      }
+      if (notice !== nextNotice) {
+        notice = nextNotice;
+        updateLegend();
+      }
+    }
+
+    layer.on({
+      add() {
+        renderer = map.getRenderer(layer);
+        renderer.on('update', syncOutlineFilter);
+        syncOutlineFilter();
+        notice = 'Loading street status…';
+        refresh();
+        timer = setInterval(refresh, SNOWPLOW_REFRESH_INTERVAL_MS);
+      },
+      remove() {
+        renderer?.off('update', syncOutlineFilter);
+        renderer = null;
+        clearInterval(timer);
+        timer = null;
+        request?.abort();
+        request = null;
+        hasData = false;
+        notice = '';
+        layer.clearLayers();
+      }
+    });
+    return {
+      id: 'snowplow-status',
+      layer,
+      activated: false,
+      loadsOnAdd: true,
+      icon: 'fa-solid fa-snowplow',
+      color: snowplowStatusStyle('plowed').color,
+      stacItemUrl: 'https://storage.googleapis.com/pmc-cert-stac-catalog/pmcpoa-snowplow-map/item.json',
+      legendItems: Array.from(SNOWPLOW_STATUS_STYLES.values(), style => ({ ...style, lineSwatch: true })),
+      legendNotice: () => notice
+    };
+  }
+
   const thirdPartyLayers = {
     'Known Fire Incidents': {
       id: 'fires',
@@ -3451,7 +3676,8 @@ const ALL_FA_ICONS = [
       icon: 'fa-solid fa-person-walking-arrow-right',
       color: '#c0392b',
       infoUrl: 'https://protect.genasys.com/en'
-    }
+    },
+    'Snowplow Status': createSnowplowOverlay()
   };
   const thirdPartyOverlayLayers = Object.fromEntries(
     Object.entries(thirdPartyLayers).map(([name, config]) => [name, config.layer])
@@ -4012,7 +4238,7 @@ const ALL_FA_ICONS = [
       overlayContainer.before(thirdPartySeparator, thirdPartyLabel);
     }
     Object.entries(thirdPartyLayers).forEach(([layerName, config]) => {
-      if (!config.infoUrl) return;
+      if (!config.infoUrl && !config.stacItemUrl) return;
       const label = Array.from(overlayContainer.querySelectorAll('label')).find(candidate => {
         const text = candidate.querySelector('span');
         return text && text.textContent.trim() === layerName;
@@ -4020,21 +4246,36 @@ const ALL_FA_ICONS = [
       if (!label) {
         throw new Error(`Could not find the layer control entry for "${layerName}".`);
       }
-      if (label.querySelector('.third-party-layer-info')) return;
-      label.classList.add('fire-layer-control-label');
-      const infoLink = document.createElement('a');
-      infoLink.className = 'third-party-layer-info';
-      infoLink.href = config.infoUrl;
-      infoLink.target = '_blank';
-      infoLink.rel = 'noopener noreferrer';
-      infoLink.title = `More information about ${layerName} (opens in a new tab)`;
-      infoLink.setAttribute('aria-label', `More information about ${layerName} (opens in a new tab)`);
+      if (label.querySelector('.third-party-layer-info') ||
+          label.parentElement.classList.contains('third-party-metadata-row')) return;
+      const control = document.createElement(config.stacItemUrl ? 'button' : 'a');
+      control.className = 'third-party-layer-info';
+      control.title = config.stacItemUrl ? `More information about ${layerName}` :
+        `More information about ${layerName} (opens in a new tab)`;
+      control.setAttribute('aria-label', control.title);
       const infoIcon = document.createElement('i');
       infoIcon.className = 'fa-solid fa-circle-info';
       infoIcon.setAttribute('aria-hidden', 'true');
-      infoLink.appendChild(infoIcon);
-      infoLink.addEventListener('click', event => event.stopPropagation());
-      label.appendChild(infoLink);
+      control.appendChild(infoIcon);
+      if (config.stacItemUrl) {
+        control.type = 'button';
+        control.setAttribute('aria-haspopup', 'dialog');
+        control.addEventListener('click', event => {
+          event.stopPropagation();
+          showLayerMetadata(layerName, config.stacItemUrl);
+        });
+        const row = document.createElement('div');
+        row.className = 'third-party-metadata-row';
+        label.before(row);
+        row.append(label, control);
+      } else {
+        label.classList.add('fire-layer-control-label');
+        control.href = config.infoUrl;
+        control.target = '_blank';
+        control.rel = 'noopener noreferrer';
+        control.addEventListener('click', event => event.stopPropagation());
+        label.appendChild(control);
+      }
     });
   }
   decorateThirdPartyLayerControl();
@@ -4052,6 +4293,9 @@ const ALL_FA_ICONS = [
   const commitInfoDialog = commitInfoModal ? commitInfoModal.querySelector('.modal-box') : null;
   const commitInfoCloseBtn = document.getElementById('commit-info-close');
   const commitInfoDoneBtn = document.getElementById('commit-info-done');
+  const layerMetadataModal = document.getElementById('layer-metadata-modal');
+  const layerMetadataClose = document.getElementById('layer-metadata-close');
+  let layerMetadataRequest = null;
   const unmatchedLocationsModal = document.getElementById('unmatched-locations-modal');
   const unmatchedLocationsDialog = document.getElementById('unmatched-locations-dialog');
   const unmatchedLocationsList = document.getElementById('unmatched-locations-list');
@@ -4076,6 +4320,104 @@ const ALL_FA_ICONS = [
   const closeCommitInfoModal = function () {
     closeManagedModal(commitInfoModal);
   };
+
+  /**
+   * Extract plain-text metadata for the layer info dialog from a STAC Item.
+   * @param {*} item Decoded JSON from the configured STAC endpoint.
+   * @returns {{title: string, description: string, fields: Array}} Display text and labeled values.
+   * @throws {Error} If the response is not a STAC Item with displayable identification.
+   * Optional dates and bounds are included only when valid.
+   * @sideEffects None.
+   */
+  function formatLayerStacItem(item) {
+    const text = value => typeof value === 'string' ? value.trim() : '';
+    const properties = item?.properties;
+    const id = text(item?.id);
+    const version = text(item?.stac_version);
+    if (item?.type !== 'Feature' || !id || !version || !properties ||
+        typeof properties !== 'object' || Array.isArray(properties)) {
+      throw new Error('Expected STAC Item metadata.');
+    }
+    const fields = [];
+    for (const [label, value] of [['Updated', properties.updated], ['Item date', properties.datetime]]) {
+      const timestamp = Date.parse(text(value));
+      if (!Number.isFinite(timestamp)) continue;
+      if (label === 'Item date' && timestamp === Date.parse(text(properties.updated))) continue;
+      const date = new Date(timestamp);
+      fields.push([label, `${date.toLocaleString(undefined, {
+        dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC'
+      })} UTC`, date.toISOString()]);
+    }
+    // The horizontal bounds use west, south, east, north order in STAC.
+    if (Array.isArray(item.bbox) && item.bbox.length === 4 && item.bbox.every(Number.isFinite)) {
+      fields.push(['Bounds (W, S, E, N)', item.bbox.map(value => value.toFixed(5)).join(', ')]);
+    }
+    fields.push(['Item ID', id], ['STAC version', version]);
+    return { title: text(properties.title) || id, description: text(properties.description), fields };
+  }
+
+  /**
+   * Open the layer information dialog and load its public STAC Item on demand.
+   * @pre The layer name and STAC URL come from the app's catalog; the modal is initialized.
+   * @post Shows formatted metadata or a recoverable load error; a closed dialog is not updated.
+   * @sideEffects Opens and focuses the modal, fetches the Item, and renders remote strings as text.
+   */
+  async function showLayerMetadata(layerName, stacItemUrl) {
+    if (isModalVisible(layerMetadataModal)) return;
+    const title = document.getElementById('layer-metadata-title');
+    const status = document.getElementById('layer-metadata-status');
+    const description = document.getElementById('layer-metadata-description');
+    const fields = document.getElementById('layer-metadata-fields');
+    title.textContent = layerName;
+    status.textContent = 'Loading layer metadata…';
+    description.textContent = '';
+    fields.replaceChildren();
+    openManagedModal(layerMetadataModal, {
+      dialogPanel: layerMetadataModal.querySelector('.modal-box'),
+      initialFocus: layerMetadataClose
+    });
+    const controller = new AbortController();
+    layerMetadataRequest = controller;
+    try {
+      const response = await fetch(stacItemUrl, { signal: controller.signal });
+      if (!response.ok) throw new Error(`Request failed (${response.status}).`);
+      const metadata = formatLayerStacItem(await response.json());
+      if (layerMetadataRequest !== controller) return;
+      title.textContent = metadata.title;
+      description.textContent = metadata.description;
+      for (const [label, value, datetime] of metadata.fields) {
+        const term = document.createElement('dt');
+        term.textContent = label;
+        const detail = document.createElement('dd');
+        if (datetime) {
+          const time = document.createElement('time');
+          time.dateTime = datetime;
+          time.textContent = value;
+          detail.append(time);
+        } else {
+          detail.textContent = value;
+        }
+        fields.append(term, detail);
+      }
+      status.textContent = '';
+    } catch (err) {
+      if (layerMetadataRequest !== controller) return;
+      console.error(`Could not load metadata for ${layerName}:`, err);
+      status.textContent = 'Could not load layer metadata. Close and reopen to retry.';
+    } finally {
+      if (layerMetadataRequest === controller) layerMetadataRequest = null;
+    }
+  }
+
+  /**
+   * Close the layer information dialog, cancel its fetch, and restore control focus.
+   * @sideEffects Updates modal state and may abort an in-progress metadata request.
+   */
+  function closeLayerMetadata() {
+    layerMetadataRequest?.abort();
+    layerMetadataRequest = null;
+    closeManagedModal(layerMetadataModal);
+  }
 
   /**
    * Creates an accessible icon button that reveals one unmatched-location diagnostic.
@@ -4652,6 +4994,10 @@ const ALL_FA_ICONS = [
   });
   if (commitInfoCloseBtn) commitInfoCloseBtn.addEventListener('click', closeCommitInfoModal);
   if (commitInfoDoneBtn) commitInfoDoneBtn.addEventListener('click', closeCommitInfoModal);
+  layerMetadataClose.addEventListener('click', closeLayerMetadata);
+  layerMetadataModal.addEventListener('click', event => {
+    if (event.target === layerMetadataModal) closeLayerMetadata();
+  });
   if (commitInfoModal) {
     commitInfoModal.addEventListener('click', function (e) {
       if (e.target === commitInfoModal) {
@@ -4699,6 +5045,7 @@ const ALL_FA_ICONS = [
     if (handledByShared) return;
     const handledByCommitInfo = handleManagedModalKeyboard(e, commitInfoModal, closeCommitInfoModal);
     if (handledByCommitInfo) return;
+    if (handleManagedModalKeyboard(e, layerMetadataModal, closeLayerMetadata)) return;
     const handledByUnmatchedLocations = handleManagedModalKeyboard(
       e,
       unmatchedLocationsModal,
@@ -6695,6 +7042,7 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects only for invalid required data or unrecoverable I/O; recoverable failures are diagnosed.
    */
   async function loadThirdPartyLayer(layerName) {
+    if (thirdPartyLayers[layerName]?.loadsOnAdd) return;
     try {
       setStatus(`Loading ${layerName}…`);
       if (layerName === 'Known Fire Incidents') {
@@ -7826,6 +8174,20 @@ const ALL_FA_ICONS = [
   const hiddenCategoryMappings = new Set();
 
   /**
+   * Render a decorative line sample using the same stroke as the snowplow roads.
+   * @param {object} style A trusted entry from `SNOWPLOW_STATUS_STYLES`.
+   * @returns {string} SVG markup; the adjacent legend label names the status.
+   * @sideEffects None.
+   */
+  function snowplowLegendSwatch(style) {
+    return `<svg class="legend-line-swatch" width="28" height="12" aria-hidden="true" focusable="false">
+      <line x1="4" y1="6" x2="24" y2="6" stroke="${sanitizeLegendColor(style.color)}"
+        stroke-width="${style.weight ?? SNOWPLOW_ROAD_WEIGHT}" stroke-linecap="round"
+        stroke-dasharray="${escHtml(style.dashArray || 'none')}" class="${escHtml(style.className || '')}" />
+    </svg>`;
+  }
+
+  /**
    * Renders the map legend from the current incident and third-party layer state.
    * @post Every active third-party layer is listed; configured legend items expose their color ramp.
    * @sideEffects Replaces the legend control contents and preserves ramp collapse state.
@@ -7924,12 +8286,12 @@ const ALL_FA_ICONS = [
       const hasLegendItems = legendItems.length > 0;
       const rampId = `legend-ramp-${config.id}`;
       const rampIsHidden = hiddenThirdPartyRamps.has(config.id);
-      const rampItemsHtml = legendItems.map(item => `
-        <li class="legend-subitem">
-          <span class="legend-color-swatch" style="background-color: ${sanitizeLegendColor(item.color)};"></span>
-          <span>${escHtml(item.label)}</span>
-        </li>
-      `).join('');
+      const rampItemsHtml = legendItems.map(item => {
+        const swatch = item.lineSwatch ? snowplowLegendSwatch(item) :
+          `<span class="legend-color-swatch" style="background-color: ${sanitizeLegendColor(item.color)};"></span>`;
+        return `<li class="legend-subitem">${swatch}<span>${escHtml(item.label)}</span></li>`;
+      }).join('');
+      const notice = config.legendNotice?.();
       const rampToggleHtml = hasLegendItems
         ? `
             <button type="button" class="legend-ramp-toggle" data-ramp-id="${escHtml(config.id)}" title="${rampIsHidden ? 'Show colors' : 'Hide colors'}" aria-label="${rampIsHidden ? 'Show colors' : 'Hide colors'}" aria-controls="${rampId}" aria-expanded="${!rampIsHidden}">
@@ -7949,6 +8311,7 @@ const ALL_FA_ICONS = [
             ${rampToggleHtml}
           </div>
           ${rampLegendHtml}
+          ${notice ? `<div class="legend-subitem" role="status">${escHtml(notice)}</div>` : ''}
         </div>
       `;
     });
