@@ -129,10 +129,10 @@ publicly accessible Google Sheet.
   Landslide, fire perimeter, and flood layers include color legends that can
   be collapsed to save space, and ArcGIS-backed layers keep the highest
   available native resolution visible at deeper zoom levels.
-  **Snowplow Status** uses light green for clear streets, dark blue for plowed
-  streets, and burnt orange with a thicker line for unplowed streets, making
-  these statuses easier to distinguish for color-blind users. Cindered streets
-  use dotted blue, streets that are not serviceable use black outlines, and
+  **Snowplow Status** uses teal green for clear streets, dark blue for plowed
+  streets, and burnt orange with a thicker line for unplowed streets, which
+  helps distinguish these statuses for color-blind users. Cindered streets
+  use dotted dark blue, streets that are not serviceable use black outlines, and
   unknown statuses use long gray dashes labeled "Unknown status".
   Select a street to see its name, **Status**, plowed/cindered dates, and
   update time. The layer's info button shows the published STAC metadata
@@ -298,8 +298,9 @@ sheet, and all row field values.
       updates to layers and geometries.
 15. Open the top-right layers menu and select **Known Fire Incidents**,
     **Current-Year Fire Perimeters**, **Landslide Risk Map**, **100 Year
-    Flood Zone**, **Genasys Protect Zones**, or **Snowplow Status** to load those third-party
-    overlays. The info buttons show layer metadata or open the source page.
+    Flood Zone**, **Genasys Protect Zones**, or **Snowplow Status** to load
+    those third-party overlays. The info buttons show layer metadata or open
+    the source page.
     Use the layer-menu checkboxes to toggle Genasys Protect Zones; use
     the legend checkboxes for other enabled overlays, or use **Hide colors** /
     **Show colors** to collapse or expand a layer's color ramp.
