@@ -135,9 +135,12 @@ publicly accessible Google Sheet.
   use dotted dark blue, streets that are not serviceable use black outlines, and
   unknown statuses use long gray dashes labeled "Unknown status".
   Select a street to see its name, **Status**, plowed/cindered dates, and
-  update time. The layer's info button shows the published STAC metadata
-  for the street geometries without leaving the map. The layer loads when
-  enabled and refreshes every minute, even if incident-sheet refresh is off.
+  update time. The GeoJSON service supplies lines and statuses from the
+  [published snowplow sheet](https://docs.google.com/spreadsheets/u/1/d/e/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As/pubhtml).
+  The legend notes how many streets have no mapped line. The layer's info
+  button shows the published STAC metadata without leaving the map.
+  The layer loads when enabled and refreshes every minute, even if
+  incident-sheet refresh is off.
   If a refresh fails, the legend marks the last successfully loaded data as
   stale.
 * **Map layers from a URL** — in the setup dialog, enter a layer title and a
