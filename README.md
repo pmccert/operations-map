@@ -14,6 +14,8 @@ publicly accessible Google Sheet.
   Each sheet can have its own name, Google Sheets URL, column mapping, icon, and badge color.
 * **Startup disaster modes** — begin with a **Blank Map** or choose a predefined
   disaster preset such as **Earthquake**, **Evacuation**, or **Winter Storm**.
+  Applying **Winter Storm** enables **Snowplow Status** as the only third-party
+  layer. A normal reload keeps your saved layer choices.
   `assets/disaster-modes.json` is the single source of truth for these presets
   and can prefill sheet names, URLs, icons, category values and colours, and
   other startup settings.
@@ -393,7 +395,9 @@ The app loads `assets/disaster-modes.json` at startup. The file shape is:
              { "value": "Deployed", "icon": { "fa": "fa-solid fa-people-group", "label": "Deployed" }, "color": "#609331" },
              { "value": "Responding", "icon": { "fa": "fa-solid fa-people-group", "label": "Responding" }, "color": "#316002" },
              { "value": "Recalled", "icon": { "fa": "fa-solid fa-people-group", "label": "Recalled" }, "color": "#C9DF00" },
-             { "value": "Idle", "icon": { "fa": "fa-solid fa-people-group", "label": "Idle" }, "color": "#D1D5BC" }
+             { "value": "Idle", "icon": { "fa": "fa-solid fa-people-group", "label": "Idle" }, "color": "#D1D5BC" },
+             { "value": "Available", "icon": { "fa": "fa-solid fa-people-group", "label": "Available" }, "color": "#00C853" },
+             { "value": "Unavailable", "icon": { "fa": "fa-solid fa-people-group", "label": "Unavailable" }, "color": "#808080" }
            ]
          }
        ]
