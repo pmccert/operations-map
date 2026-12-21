@@ -388,7 +388,9 @@ The app loads `assets/disaster-modes.json` at startup. The file shape is:
              { "value": "Deployed", "icon": { "fa": "fa-solid fa-people-group", "label": "Deployed" }, "color": "#609331" },
              { "value": "Responding", "icon": { "fa": "fa-solid fa-people-group", "label": "Responding" }, "color": "#316002" },
              { "value": "Recalled", "icon": { "fa": "fa-solid fa-people-group", "label": "Recalled" }, "color": "#C9DF00" },
-             { "value": "Idle", "icon": { "fa": "fa-solid fa-people-group", "label": "Idle" }, "color": "#D1D5BC" }
+             { "value": "Idle", "icon": { "fa": "fa-solid fa-people-group", "label": "Idle" }, "color": "#D1D5BC" },
+             { "value": "Available", "icon": { "fa": "fa-solid fa-people-group", "label": "Available" }, "color": "#00C853" },
+             { "value": "Unavailable", "icon": { "fa": "fa-solid fa-people-group", "label": "Unavailable" }, "color": "#808080" }
            ]
          }
        ]

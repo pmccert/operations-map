@@ -150,6 +150,22 @@
                   "label": "Idle"
                 },
                 "color": "#D1D5BC"
+              },
+              {
+                "value": "Available",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Available"
+                },
+                "color": "#00C853"
+              },
+              {
+                "value": "Unavailable",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Unavailable"
+                },
+                "color": "#808080"
               }
             ],
             "icon": {
@@ -297,6 +313,22 @@
                   "label": "Idle"
                 },
                 "color": "#D1D5BC"
+              },
+              {
+                "value": "Available",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Available"
+                },
+                "color": "#00C853"
+              },
+              {
+                "value": "Unavailable",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Unavailable"
+                },
+                "color": "#808080"
               }
             ],
             "icon": {
@@ -444,6 +476,22 @@
                   "label": "Idle"
                 },
                 "color": "#D1D5BC"
+              },
+              {
+                "value": "Available",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Available"
+                },
+                "color": "#00C853"
+              },
+              {
+                "value": "Unavailable",
+                "icon": {
+                  "fa": "fa-solid fa-people-group",
+                  "label": "Unavailable"
+                },
+                "color": "#808080"
               }
             ],
             "icon": {
