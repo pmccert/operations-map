@@ -3676,6 +3676,146 @@ const ALL_FA_ICONS = [
     };
   }
 
+  /**
+   * Create the opt-in drain inventory overlay.
+   * @pre Leaflet is loaded and the map controls are initialized before activation.
+   * @returns {object} An inactive catalog entry with its current load warning.
+   * @sideEffects On add, fetches the STAC Item and its point asset. On remove,
+   * aborts the request and clears the markers and warning.
+   */
+  function createDrainsOverlay() {
+    const stacItemUrl = 'https://storage.googleapis.com/pmc-cert-stac-catalog/pmcpoa-drain-inventory/item.json';
+    const icon = 'fa-solid fa-water';
+    const color = '#0072b2';
+    const layer = L.geoJSON(null, {
+      pointToLayer: (_feature, latlng) => L.marker(latlng, {
+        icon: buildDivIcon(true, icon, color),
+        title: 'Drain'
+      }),
+      onEachFeature: (feature, marker) => {
+        const status = Object.entries(feature.properties ?? {})
+          .find(([key]) => key.trim().toLowerCase() === 'status')?.[1];
+        const name = Object.entries(feature.properties ?? {})
+          .find(([key]) => key.trim().toLowerCase() === 'name')?.[1];
+        const title = typeof name === 'string' && name.trim() ? name.trim() : 'Drain';
+        const details = typeof status === 'string' && status.trim()
+          ? `<br><strong>Status:</strong> ${escHtml(status.trim())}` : '';
+        marker.options.title = title;
+        marker.bindPopup(`<div class="incident-popup"><strong>${escHtml(title)}</strong>${details}</div>`);
+      }
+    });
+    let request = null;
+    let warning = '';
+
+    /**
+     * Load the current activation's point inventory.
+     * @pre Called by Leaflet when the overlay is added.
+     * @post Renders catalog-bounded points and warns about records without a
+     * usable location, or exposes the load failure. A response from a previous
+     * activation never updates the layer.
+     * @sideEffects Fetches public JSON, updates markers and the layer info control.
+     */
+    async function load() {
+      const controller = new AbortController();
+      request = controller;
+      const options = { signal: controller.signal };
+      try {
+        const itemResponse = await fetch(stacItemUrl, options);
+        if (request !== controller) return;
+        if (!itemResponse.ok) throw new Error(`STAC Item request failed (${itemResponse.status}).`);
+        const item = await itemResponse.json();
+        if (request !== controller) return;
+        const href = item?.assets?.data?.href;
+        if (item?.type !== 'Feature' || typeof item.stac_version !== 'string' ||
+            typeof href !== 'string' || !href.trim()) {
+          throw new Error('Expected a STAC Item with a drain data asset.');
+        }
+        const assetUrl = new URL(href, itemResponse.url || stacItemUrl);
+        if (assetUrl.protocol !== 'https:' || assetUrl.username || assetUrl.password) {
+          throw new Error('Expected a public HTTPS drain data asset.');
+        }
+        const response = await fetch(assetUrl.href, options);
+        if (request !== controller) return;
+        if (!response.ok) throw new Error(`Drain GeoJSON request failed (${response.status}).`);
+        const data = await response.json();
+        if (request !== controller) return;
+        if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+          throw new Error('Expected a drain GeoJSON FeatureCollection.');
+        }
+        const bbox = item.bbox;
+        if (bbox !== undefined && (!Array.isArray(bbox) || bbox.length !== 4 ||
+            !bbox.every(Number.isFinite) || bbox[0] > bbox[2] || bbox[1] > bbox[3])) {
+          throw new Error('Invalid drain STAC Item bounds.');
+        }
+        let missingLocations = 0;
+        let outsideBounds = 0;
+        const mappedFeatures = [];
+        data.features.forEach((feature, index) => {
+          if (feature?.type !== 'Feature') {
+            throw new Error(`Invalid drain feature ${index + 1}.`);
+          }
+          if (feature.geometry === null) {
+            missingLocations += 1;
+            return;
+          }
+          const position = feature?.geometry?.coordinates;
+          // GeoJSON positions are longitude and latitude in degrees.
+          if (feature?.type !== 'Feature' || feature.geometry?.type !== 'Point' ||
+              !Array.isArray(position) || position.length < 2 ||
+              !position.every(Number.isFinite) || Math.abs(position[0]) > 180 ||
+              Math.abs(position[1]) > 90) {
+            throw new Error(`Invalid point geometry in drain feature ${index + 1}.`);
+          }
+          if (bbox && (position[0] < bbox[0] || position[1] < bbox[1] ||
+              position[0] > bbox[2] || position[1] > bbox[3])) {
+            outsideBounds += 1;
+            return;
+          }
+          mappedFeatures.push(feature);
+        });
+        layer.addData({ ...data, features: mappedFeatures });
+        const issues = [
+          missingLocations ? `${missingLocations} without point locations` : '',
+          outsideBounds ? `${outsideBounds} outside the catalog bounds` : ''
+        ].filter(Boolean);
+        warning = issues.length
+          ? `Mapped ${mappedFeatures.length} of ${data.features.length} drains; ${issues.join(' and ')}.`
+          : '';
+        decorateThirdPartyLayerControl();
+      } catch (err) {
+        if (request !== controller) return;
+        warning = `Could not load drain locations. ${err.message}`;
+        console.error('Error loading Drains:', err);
+        decorateThirdPartyLayerControl();
+      } finally {
+        if (request === controller) request = null;
+      }
+    }
+
+    layer.on({
+      add: load,
+      remove() {
+        request?.abort();
+        request = null;
+        layer.clearLayers();
+        if (warning) {
+          warning = '';
+          decorateThirdPartyLayerControl();
+        }
+      }
+    });
+    return {
+      id: 'drains',
+      layer,
+      activated: false,
+      loadsOnAdd: true,
+      icon,
+      color,
+      stacItemUrl,
+      get loadWarning() { return { summary: warning }; }
+    };
+  }
+
   const thirdPartyLayers = {
     'Known Fire Incidents': {
       id: 'fires',
@@ -3743,7 +3883,8 @@ const ALL_FA_ICONS = [
       color: '#c0392b',
       infoUrl: 'https://protect.genasys.com/en'
     },
-    'Snowplow Status': createSnowplowOverlay()
+    'Snowplow Status': createSnowplowOverlay(),
+    'Drains': createDrainsOverlay()
   };
   const thirdPartyOverlayLayers = Object.fromEntries(
     Object.entries(thirdPartyLayers).map(([name, config]) => [name, config.layer])
