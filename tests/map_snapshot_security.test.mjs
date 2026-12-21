@@ -49,6 +49,7 @@ class Element {
   querySelector() { return new Element(); }
   querySelectorAll() { return []; }
   setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this.attributes[name]; }
   addEventListener(name, handler) { this.handlers[name] = handler; }
   setCustomValidity(value) { this.validationMessage = value; }
 }
@@ -58,7 +59,7 @@ const functions = [
   'normalizeStyleIcon', 'normalizeCategoryOptions', 'normalizeCategorySource', 'formatIconLabel', 'normalizeClosedStatusValues',
   'createSheet', 'validateImportedSheet', 'normalizeImportedCustomFeatures', 'normalizePresetSheet',
   'normalizeDisasterModesData', 'normalizeFaClass', 'escHtml', 'sanitizeLegendColor',
-  'buildDivIcon', 'popupHtml', 'buildIconPicker', 'renderSheetCard', 'updateLegend',
+  'buildDivIcon', 'popupHtml', 'buildIconPicker', 'parseGoogleSheetDetails', 'getSheetBrowserUrl', 'renderSheetCard', 'updateLegend',
   'updateMapAlerts', 'normalizeVectorLayerConfig', 'normalizeVectorLayerConfigs',
   'applyMapSnapshot', 'importMapSnapshot', 'pullSharedMapFromDrive', 'startSharedMapPolling',
   'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
@@ -262,6 +263,27 @@ test('HTML sinks escape unnormalized attributes independently of the import vali
   assert.ok(card.includes('&quot; onmouseover=&quot;'));
   assert.ok(!marker.includes('background-color: red'));
   assert.equal(c.escHtml(`'"<>&`), '&#39;&quot;&lt;&gt;&amp;');
+});
+
+test('a read-only sheet card keeps the shortcut available without enabling URL edits', () => {
+  const { context: c } = harness();
+  const configured = c.validateImportedSheet(sheet({
+    rawUrl: 'https://docs.google.com/spreadsheets/d/example/edit#gid=42'
+  }), 0);
+  const card = new Element();
+  const input = new Element();
+  const link = new Element();
+  input.value = configured.rawUrl;
+  card.querySelector = selector => {
+    if (selector === '.sheet-url-input') return input;
+    if (selector === '.sheet-open-link') return link;
+    return new Element();
+  };
+  c.document.createElement = () => card;
+  c.sheets = [configured];
+  c.renderSheetCard(configured);
+  assert.equal(input.disabled, true);
+  assert.equal(link.href, 'https://docs.google.com/spreadsheets/d/example/edit?gid=42');
 });
 
 test('vector configs, custom feature lists and severity labels remain safe data', () => {

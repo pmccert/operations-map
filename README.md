@@ -12,6 +12,8 @@ publicly accessible Google Sheet.
   `index.html` and displays a reload prompt when one is available.
 * **Multiple Google Sheets support** — add and plot multiple sheets simultaneously.
   Each sheet can have its own name, Google Sheets URL, column mapping, icon, and badge color.
+  In **Manage Sheets**, click the external-link icon beside a Google Sheet URL to
+  open that sheet in a new tab without leaving the map.
 * **Startup disaster modes** — begin with a **Blank Map** or choose a predefined
   disaster preset such as **Earthquake**, **Evacuation**, or **Winter Storm**.
   Applying **Winter Storm** enables **Snowplow Status** as the only third-party

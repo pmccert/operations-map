@@ -555,6 +555,30 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       gap: 8px;
       flex: 1;
     }
+    .sheet-url-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .sheet-url-row .text-input {
+      min-width: 0;
+      margin-bottom: 0;
+    }
+    .sheet-open-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 2.5rem;
+      min-height: 2.5rem;
+      border: 1px solid #2c7bb6;
+      border-radius: 4px;
+      color: #25689c;
+      text-decoration: none;
+    }
+    .sheet-open-link:hover,
+    .sheet-open-link:focus-visible {
+      background: #e4f0fa;
+    }
     .sheet-badge-preview {
       width: 24px;
       height: 24px;
@@ -8704,6 +8728,50 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Builds a browser-viewable Google Sheets URL from a configured sheet source.
+   *
+   * @param {string} rawUrl Current URL field value, which may be incomplete.
+   * @returns {?string} A Google Sheets browser URL, or null when no shortcut applies.
+   * @post Does not fetch the sheet or change configuration.
+   */
+  function getSheetBrowserUrl(rawUrl) {
+    let url;
+    try {
+      url = new URL(rawUrl);
+    } catch {
+      return null;
+    }
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
+
+    if (url.hostname === 'docs.google.com') {
+      url.pathname = url.pathname.replace(/^\/spreadsheets\/u\/\d+\//, '/spreadsheets/');
+      const published = url.pathname.match(/^\/spreadsheets\/d\/e\/([\w-]+)(?:\/(?:pubhtml|pub))?\/?$/);
+      if (published) {
+        const view = new URL(`https://docs.google.com/spreadsheets/d/e/${published[1]}/pubhtml`);
+        view.search = url.search;
+        view.searchParams.delete('output');
+        view.hash = url.hash;
+        return view.href;
+      }
+      if (!/^\/spreadsheets\/d\/[\w-]+(?:\/|$)/.test(url.pathname)
+          && !(url.pathname === '/spreadsheet/ccc' && url.searchParams.has('key'))) return null;
+    } else if (url.hostname === 'drive.google.com') {
+      if (!/^\/file\/d\/[\w-]+(?:\/|$)/.test(url.pathname)
+          && !(url.pathname === '/open' && url.searchParams.has('key'))) return null;
+    } else {
+      return null;
+    }
+
+    const details = parseGoogleSheetDetails(url.href);
+    if (!details) return null;
+    const view = new URL(`https://docs.google.com/spreadsheets/d/${encodeURIComponent(details.spreadsheetId)}/edit`);
+    view.searchParams.set('gid', details.gid);
+    const resourceKey = url.searchParams.get('resourcekey');
+    if (resourceKey) view.searchParams.set('resourcekey', resourceKey);
+    return view.href;
+  }
+
+  /**
    * fetch google sheet metadata.
    *
    * @pre External identifiers, URLs, files, and authentication state are supplied in the documented shape.
@@ -13264,13 +13332,19 @@ const ALL_FA_ICONS = [
       <div class="sheet-freshness-status hidden" data-sheet-id="${escHtml(sheet.id)}" role="status" aria-live="polite"></div>
 
       <label class="field-label">Google Sheet URL</label>
-      <input
-        class="text-input sheet-url-input"
-        type="url"
-        placeholder="https://docs.google.com/spreadsheets/d/…"
-        value="${escHtml(sheet.rawUrl)}"
-        autocomplete="off"
-      />
+      <div class="sheet-url-row">
+        <input
+          class="text-input sheet-url-input"
+          type="url"
+          placeholder="https://docs.google.com/spreadsheets/d/…"
+          value="${escHtml(sheet.rawUrl)}"
+          autocomplete="off"
+        />
+        <a class="sheet-open-link hidden" target="_blank" rel="noopener noreferrer"
+           title="Open Google Sheet in a new tab" aria-label="Open Google Sheet in a new tab">
+          <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+        </a>
+      </div>
 
       <div class="column-mapping-header">
         <label class="field-label" style="margin-bottom: 0;">Sheet Columns</label>
@@ -13330,6 +13404,7 @@ const ALL_FA_ICONS = [
     const closedColorPreview = card.querySelector('.closed-color-preview');
     const nameInput      = card.querySelector('.sheet-name-input');
     const urlInput       = card.querySelector('.sheet-url-input');
+    const openLink       = card.querySelector('.sheet-open-link');
     const refreshBtn     = card.querySelector('.btn-refresh-sheet');
     const removeBtn      = card.querySelector('.btn-remove-sheet');
     const addrSelect     = card.querySelector('.col-address-select');
@@ -13364,9 +13439,21 @@ const ALL_FA_ICONS = [
     });
 
     let debounceTimer = null;
+    function updateOpenLink() {
+      const href = getSheetBrowserUrl(urlInput.value);
+      if (href) {
+        openLink.href = href;
+      } else {
+        openLink.removeAttribute('href');
+      }
+      openLink.classList.toggle('hidden', !href);
+    }
+    updateOpenLink();
+
     function triggerDetection(immediate) {
       sheet.rawUrl = urlInput.value.trim();
       sheet.csvUrl = toCsvUrl(sheet.rawUrl);
+      updateOpenLink();
       clearTimeout(debounceTimer);
       if (immediate) {
         tryDetectHeadersForSheet(sheet, card);
