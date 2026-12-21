@@ -2063,9 +2063,10 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       padding-bottom: 3px;
     }
     .map-legend .legend-item {
+      --legend-item-gap: 8px;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: var(--legend-item-gap);
       margin-top: 5px;
     }
     .map-legend .legend-icon {
@@ -2090,6 +2091,16 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    .map-legend .sheet-open-link {
+      flex: 0 0 auto;
+      /* The centered icon's hit area already provides the label gap. */
+      margin-inline-start: calc(-1 * var(--legend-item-gap));
+      min-width: 24px;
+      min-height: 24px;
+      border: 0;
+      color: inherit;
+      font-size: 70%;
     }
     .map-legend .legend-category-item {
       margin-left: 14px;
@@ -8470,6 +8481,7 @@ const ALL_FA_ICONS = [
 
   /**
    * Renders the map legend from the current incident and third-party layer state.
+   * @post Main sheet rows link to their browser-viewable Google Sheet when available.
    * @post Active third-party layers flagged for display are listed with their configured color ramps.
    * @sideEffects Replaces the legend control contents and preserves ramp collapse state.
    * @throws {Error} Reports invalid layer data through the rendered legend and diagnostics.
@@ -8491,11 +8503,20 @@ const ALL_FA_ICONS = [
       : '<span class="legend-icon legend-icon-closed"><i class="fa-solid fa-ban"></i></span>';
     sheets.forEach(sheet => {
       const legendSheetColor = sanitizeLegendColor(sheet.color);
+      const sheetUrl = getSheetBrowserUrl(sheet.rawUrl);
+      const sheetLinkLabel = `Open ${escHtml(sheet.name)} in Google Sheets (new tab)`;
+      const sheetLinkHtml = sheetUrl
+        ? `<a class="sheet-open-link" href="${escHtml(sheetUrl)}" target="_blank" rel="noopener noreferrer"
+              title="${sheetLinkLabel}" aria-label="${sheetLinkLabel}">
+            <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+          </a>`
+        : '';
       itemsHtml += `
         <div class="legend-item" title="${escHtml(sheet.name)}">
           <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" ${sheet.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
           <span class="legend-icon" style="background-color: ${legendSheetColor};"><i class="${escHtml(sheet.icon.fa)}"></i></span>
           <span class="legend-sheet-name">${escHtml(sheet.name)}</span>
+          ${sheetLinkHtml}
         </div>
       `;
       if (sheet.categoryEnabled === true && Array.isArray(sheet.categoryOptions)) {
