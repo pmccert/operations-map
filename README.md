@@ -272,12 +272,13 @@ sheet, and all row field values.
    otherwise, enter your **addresses.json URL**.
 6. Click **Load Map**.
 7. Incidents from all configured sheets are plotted immediately and refresh every 30
-   seconds. Unmatched addresses appear in the status bar as a clickable **unmatched
-   locations** count with an information icon; click it to view addresses grouped
-   under links to their source sheets (the link icon indicates a new tab). Unmatched
-   incidents remain in the totals but are not plotted. Each address has file and
-   location icons that reveal its `addresses.json` lookup and Google Geocoding
-   request/response details.
+   seconds. Open the circled **i** beside the CERT logo to see map-wide incident counts,
+   the last successful live update, and the current zoom. The control turns red
+   and shows a warning triangle when there are map warnings to read inside.
+   Click **unmatched locations** in the panel to see addresses grouped under links
+   to their source sheets (the link icon indicates a new tab). Unmatched incidents
+   remain in the totals but are not plotted. Each address has file and location
+   icons that show its `addresses.json` lookup and Google Geocoding details.
 8. A blank map can be loaded with no sheets configured; you can still add custom features,
    enable overlay layers, or return to **Manage Sheets** later.
 9. Click any marker to see its details (sheet name, label, status, resolved address).
