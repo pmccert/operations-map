@@ -110,8 +110,13 @@ The application operates without a dedicated backend server, resolving incident 
     locations and current-year fire perimeters from the National Interagency
     Fire Center, as well as the California Geological Survey landslide risk map.
   * Each third-party map layer shall provide access to its source or layer
-    details. Snowplow Status shall display its published STAC Item metadata
-    in the map rather than opening the GeoJSON feed.
+    details. Snowplow Status and Drains shall display their published STAC Item
+    metadata in the map rather than opening their GeoJSON feeds.
+  * Drains shall be off by default and load point locations from the PMCPOA
+    drain inventory STAC Item's data asset when enabled. The map shall show
+    water icons at drain locations and display the reported status on
+    selection when available. If loading fails, the layer control shall show
+    a warning.
   * Fire perimeter features shall show the incident name and reported perimeter
     acreage when those attributes are available. Perimeters may not be available
     for every incident.
