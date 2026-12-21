@@ -10,7 +10,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="app-version" content="505e54a" />
+  <meta name="app-version" content="76b22cb" />
   <title>PMC CERT Map</title>
 
   <!-- Google Identity Services (GIS) -->
@@ -67,9 +67,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     body.field-team-mode.fieldteam-map-active .fieldteam-main { flex: 0 0 auto; padding-bottom: 12px; }
     body.field-team-mode #toolbar,
     body.field-team-mode #status-bar,
-    body.field-team-mode #pmc-cert-logo,
+    body.field-team-mode #map-information-control,
     body.field-team-mode #app-update-alert,
-    body.field-team-mode #zoom-alert,
     body.field-team-mode #shared-map-mode-banner,
     body.field-team-mode #sheet-data-warning,
     body.field-team-mode .map-legend,
@@ -554,6 +553,30 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       align-items: center;
       gap: 8px;
       flex: 1;
+    }
+    .sheet-url-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .sheet-url-row .text-input {
+      min-width: 0;
+      margin-bottom: 0;
+    }
+    .sheet-open-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 2.5rem;
+      min-height: 2.5rem;
+      border: 1px solid #2c7bb6;
+      border-radius: 4px;
+      color: #25689c;
+      text-decoration: none;
+    }
+    .sheet-open-link:hover,
+    .sheet-open-link:focus-visible {
+      background: #e4f0fa;
     }
     .sheet-badge-preview {
       width: 24px;
@@ -1438,7 +1461,11 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .status-unmatched-link {
+    #status-bar:empty { display: none; }
+    body:has(#map-information-toggle[aria-expanded="true"]) #status-bar {
+      bottom: calc(var(--cert-logo-size) + 18px);
+    }
+    #map-information-unmatched {
       padding: 0;
       border: 0;
       background: none;
@@ -1446,27 +1473,12 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       font: inherit;
       text-decoration: underline dotted;
       cursor: pointer;
-      pointer-events: auto;
     }
-    #status-bar.status-with-unmatched {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 4px;
-      white-space: normal;
-      overflow: visible;
-      text-overflow: clip;
-    }
-    .status-message {
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-    .status-unmatched-link:hover,
-    .status-unmatched-link:focus-visible {
+    #map-information-unmatched:hover,
+    #map-information-unmatched:focus-visible {
       color: #b9dcff;
     }
-    .status-unmatched-link:focus-visible {
+    #map-information-unmatched:focus-visible {
       outline: 2px solid currentColor;
       outline-offset: 2px;
     }
@@ -1618,50 +1630,72 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       display: none;
     }
 
-    /* ── PMC CERT logo (lower left) ───────────────────────────── */
-    #pmc-cert-logo {
+    /* ── PMC CERT logo and map information (lower left) ────────── */
+    body { --cert-logo-size: 96px; }
+    #map-information-control {
       position: fixed;
       bottom: 10px;
-      left: 10px;
+      inset-inline: 10px;
       z-index: 1100;
-      width: 96px;
-      height: 96px;
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      pointer-events: none;
+    }
+    #pmc-cert-logo {
+      width: var(--cert-logo-size);
+      height: var(--cert-logo-size);
       object-fit: contain;
       border-radius: 50%;
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-      pointer-events: none;
     }
-
-    /* ── Zoom alert (lower right) ────────────────────────────── */
-    #zoom-alert {
-      position: fixed;
-      bottom: 24px;
-      right: 10px;
-      z-index: 1100;
-      color: #fff;
-      backdrop-filter: blur(2px);
-      padding: 6px 12px;
-      border-radius: 4px;
-      font-size: 0.78rem;
-      font-weight: 500;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    #map-information {
+      flex: 1;
+      min-width: 0;
       display: flex;
-      align-items: center;
-      gap: 6px;
-      max-width: min(340px, 90vw);
-      user-select: none;
+      align-items: flex-end;
+      gap: 8px;
+    }
+    #map-information-toggle {
+      flex: none;
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(255,255,255,0.65);
+      border-radius: 50%;
+      background: rgba(32,34,33,0.94);
+      color: #fff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      font-size: 1rem;
+      cursor: pointer;
       pointer-events: auto;
     }
-
-    #zoom-alert.zoom-alert-error {
-      background: rgba(192, 57, 43, 0.95);
-      border: 1px solid #962d22;
+    #map-information-toggle.has-warning { background: #aa3227; }
+    #map-information-toggle:focus-visible,
+    #map-information-panel:focus-visible {
+      outline: 2px solid #fff;
+      outline-offset: -4px;
     }
-
-    #zoom-alert.zoom-alert-success {
-      background: rgba(39, 174, 96, 0.95);
-      border: 1px solid #1d874b;
+    #map-information-panel {
+      width: min(360px, 100%);
+      min-width: 0;
+      height: var(--cert-logo-size);
+      overflow: auto;
+      overscroll-behavior: contain;
+      overflow-wrap: anywhere;
+      padding: 6px 10px;
+      border: 1px solid rgba(255,255,255,0.45);
+      border-radius: 6px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      background: rgba(42,44,43,0.92);
+      color: #fff;
+      font-size: 0.78rem;
+      line-height: 1.25;
+      pointer-events: auto;
     }
+    #map-information-panel p { margin: 0; }
+    #map-information-warning { color: #ffe0ad; }
 
     /* ── Shared map access mode ──────────────────────────────── */
     #shared-map-mode-banner {
@@ -2020,6 +2054,51 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
 
     /* ── Map legend ─────────────────────────────────────────── */
+    .map-disclosure > summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 32px;
+      color: #222;
+      font-weight: bold;
+      cursor: pointer;
+      list-style: none;
+    }
+    .map-disclosure > summary::-webkit-details-marker {
+      display: none;
+    }
+    .map-disclosure > summary:hover {
+      color: #006e96;
+    }
+    .map-disclosure > summary:focus-visible {
+      outline: 2px solid #006e96;
+      outline-offset: 2px;
+    }
+    .map-disclosure > summary::after {
+      content: '';
+      width: 6px;
+      height: 6px;
+      margin-inline-end: 3px;
+      border: solid currentColor;
+      border-width: 0 2px 2px 0;
+      transform: translateY(-2px) rotate(45deg);
+    }
+    .map-disclosure[open] > summary::after {
+      transform: translateY(2px) rotate(225deg);
+    }
+    .map-control-scroll {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+    }
+    .map-control-scroll:focus-visible {
+      outline: 2px solid #006e96;
+      outline-offset: -2px;
+    }
+    .map-control-scroll-content {
+      display: flow-root;
+    }
     .map-legend {
       background: rgba(255, 255, 255, 0.94);
       border: 1px solid #aaa;
@@ -2030,18 +2109,18 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       color: #333;
       max-width: 220px;
     }
-    .map-legend .legend-title {
-      font-weight: bold;
-      margin-bottom: 6px;
+    .map-legend > summary {
       font-size: 0.85rem;
-      color: #222;
+    }
+    .map-legend[open] > summary {
+      margin-bottom: 6px;
       border-bottom: 1px solid #ddd;
-      padding-bottom: 3px;
     }
     .map-legend .legend-item {
+      --legend-item-gap: 8px;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: var(--legend-item-gap);
       margin-top: 5px;
     }
     .map-legend .legend-icon {
@@ -2066,6 +2145,16 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    .map-legend .sheet-open-link {
+      flex: 0 0 auto;
+      /* The centered icon's hit area already provides the label gap. */
+      margin-inline-start: calc(-1 * var(--legend-item-gap));
+      min-width: 24px;
+      min-height: 24px;
+      border: 0;
+      color: inherit;
+      font-size: 70%;
     }
     .map-legend .legend-category-item {
       margin-left: 14px;
@@ -2217,13 +2306,20 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       padding: 2px;
       white-space: nowrap;
     }
-    .map-legend .legend-palette-icon {
-      font-size: 0.82rem;
+    .map-legend .legend-ramp-toggle {
+      flex: 0 0 auto;
+      margin-inline-start: auto;
     }
-    .map-legend .legend-palette-icon-outline {
-      color: transparent;
-      -webkit-text-fill-color: transparent;
-      -webkit-text-stroke: 1px #555;
+    /* Same chevron as the panel headings: down when collapsed, up when open. */
+    .map-legend .legend-ramp-chevron {
+      width: 6px;
+      height: 6px;
+      border: solid currentColor;
+      border-width: 0 2px 2px 0;
+      transform: translateY(2px) rotate(225deg);
+    }
+    .map-legend .legend-ramp-toggle[aria-expanded="false"] .legend-ramp-chevron {
+      transform: translateY(-2px) rotate(45deg);
     }
     .map-legend .legend-ramp-toggle:hover,
     .map-legend .legend-vector-refresh:hover:not(:disabled) {
@@ -2630,7 +2726,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 </div>
 
 <!-- Status bar -->
-<div id="status-bar">Waiting for sheet configuration…</div>
+<div id="status-bar"></div>
 
 <!-- Unmatched locations details dialog -->
 <div id="unmatched-locations-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="unmatched-locations-title" aria-describedby="unmatched-locations-description">
@@ -2651,8 +2747,24 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   <button type="button" id="app-update-reload"><i class="fa-solid fa-rotate"></i> Reload</button>
 </div>
 
-<!-- PMC CERT logo (lower left) -->
-<img id="pmc-cert-logo" src="assets/pmc-cert-logo.png" alt="PMC CERT logo" />
+<!-- PMC CERT logo and map information (lower left) -->
+<div id="map-information-control">
+  <img id="pmc-cert-logo" src="assets/pmc-cert-logo.png" alt="PMC CERT logo" />
+  <div id="map-information">
+    <button id="map-information-toggle" type="button" aria-label="Map information" aria-controls="map-information-panel" aria-expanded="false">
+      <i class="fa-solid fa-info" aria-hidden="true"></i>
+    </button>
+    <div id="map-information-panel" class="hidden" role="region" aria-label="Map information" tabindex="0">
+      <p><strong>Map information</strong></p>
+      <p>Zoom: <span id="map-information-zoom"></span> · Last live update: <span id="map-information-time">Not yet available</span></p>
+      <p id="map-information-count">No incident data loaded.</p>
+      <button id="map-information-unmatched" class="hidden" type="button"></button>
+      <p id="map-information-warning"></p>
+      <p id="map-information-shared"></p>
+    </div>
+  </div>
+  <span id="map-information-announcement" class="sr-only" role="status"></span>
+</div>
 
 <!-- Commit info dialog -->
 <div id="commit-info-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="commit-info-title">
@@ -2663,8 +2775,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     </div>
     <div class="commit-info-details">
       <div>Commit: <a href="https://github.com/phargogh/pmccert-map-data-from-google-sheet/commit/11b0c42" target="_blank" rel="noopener noreferrer">11b0c42</a></div>
-      <div>Commit timestamp: <time id="commit-date">2026-12-20 21:15:55 -0800</time></div>
-      <div>Built: <time id="build-date">2026-12-21T05:18:32Z</time> (<span id="build-age">calculating age...</span>)</div>
+      <div>Commit timestamp: <time id="commit-date">2026-12-21 13:08:46 -0800</time></div>
+      <div>Built: <time id="build-date">2026-12-21T21:11:50Z</time> (<span id="build-age">calculating age...</span>)</div>
       <div>Website: <a href="https://pmccert.com" target="_blank" rel="noopener noreferrer">pmccert.com</a></div>
     </div>
     <button type="button" id="commit-info-done" class="btn-secondary">Close</button>
@@ -2703,12 +2815,6 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       <button type="button" id="shared-map-public-yes" class="btn-primary">Make Public</button>
     </div>
   </div>
-</div>
-
-<!-- Zoom availability alert (lower right) -->
-<div id="zoom-alert" class="hidden zoom-alert-error" role="alert" aria-live="polite">
-  <i id="zoom-alert-icon" class="fa-solid fa-triangle-exclamation"></i>
-  <span id="zoom-alert-text">The requested zoom level is not available for this base map.</span>
 </div>
 
 <div id="fieldteam-details-backdrop" class="fieldteam-details-backdrop hidden" aria-hidden="true">
@@ -3033,6 +3139,16 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
           colorMappingBaseColor: normalizeStyleColor(option.colorMappingBaseColor, color, `${optionPath}.colorMappingBaseColor`, warnings)
         };
       }).filter(option => option.value);
+  }
+
+  /**
+   * Normalize where a sheet's category values and colors come from.
+   * @pre value may be any JSON value.
+   * @post Returns 'sheet' only for an explicit 'sheet' value; anything else is 'custom', which
+   *       keeps saved maps and presets that predate this setting on their configured styles.
+   */
+  function normalizeCategorySource(value) {
+    return value === 'sheet' ? 'sheet' : 'custom';
   }
 
   /**
@@ -3679,29 +3795,44 @@ const ALL_FA_ICONS = [
   /**
    * Create the opt-in drain inventory overlay.
    * @pre Leaflet is loaded and the map controls are initialized before activation.
-   * @returns {object} An inactive catalog entry with its current load warning.
-   * @sideEffects On add, fetches the STAC Item and its point asset. On remove,
-   * aborts the request and clears the markers and warning.
+   * @returns {object} An inactive catalog entry with its sheet URL, status
+   * legend and current load warning.
+   * @sideEffects On add, loads public Sheets-backed points and dropdown colors.
+   * On remove, aborts the requests and clears the markers, legend and warning.
    */
   function createDrainsOverlay() {
-    const stacItemUrl = 'https://storage.googleapis.com/pmc-cert-stac-catalog/pmcpoa-drain-inventory/item.json';
+    const sheetUrl = 'https://docs.google.com/spreadsheets/d/1EyrOeTc6H7pgozbgNn2KvqJpEZ9sBV7Bh53k24cE31w/edit?gid=0';
+    const { spreadsheetId, gid } = parseGoogleSheetDetails(sheetUrl);
+    const url = new URL(`https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-point-geojson/${spreadsheetId}`);
+    // The Sheets cache only allows this range for Drains, excluding report and team fields.
+    url.searchParams.set('range', "'Sheet1'!A1:D");
+    url.searchParams.set('location_column', 'Location');
+    const statusColumn = 2; // Zero-based index of Status in the approved range.
+    const [west, south, east, north] = [-119.2, 34.83, -119.1, 34.88]; // Pine Mountain Club extent from the former STAC Item.
     const icon = 'fa-solid fa-water';
-    const color = '#0072b2';
+    const color = '#7f8c8d';
+    let legendItems = [];
+    let statusColors = new Map();
+
+    /**
+     * Read a drain feature's text property, tolerating case and whitespace in headers.
+     * @returns {string} Trimmed text or an empty string when the property has no text.
+     */
+    function drainProperty(feature, column) {
+      const value = Object.entries(feature.properties ?? {})
+        .find(([key]) => key.trim().toLowerCase() === column)?.[1];
+      return typeof value === 'string' ? value.trim() : '';
+    }
+
     const layer = L.geoJSON(null, {
-      pointToLayer: (_feature, latlng) => L.marker(latlng, {
-        icon: buildDivIcon(true, icon, color),
-        title: 'Drain'
+      pointToLayer: (feature, latlng) => L.marker(latlng, {
+        icon: buildDivIcon(true, icon, statusColors.get(drainProperty(feature, 'status').toLowerCase()) ?? color),
+        title: drainProperty(feature, 'name') || 'Drain'
       }),
       onEachFeature: (feature, marker) => {
-        const status = Object.entries(feature.properties ?? {})
-          .find(([key]) => key.trim().toLowerCase() === 'status')?.[1];
-        const name = Object.entries(feature.properties ?? {})
-          .find(([key]) => key.trim().toLowerCase() === 'name')?.[1];
-        const title = typeof name === 'string' && name.trim() ? name.trim() : 'Drain';
-        const details = typeof status === 'string' && status.trim()
-          ? `<br><strong>Status:</strong> ${escHtml(status.trim())}` : '';
-        marker.options.title = title;
-        marker.bindPopup(`<div class="incident-popup"><strong>${escHtml(title)}</strong>${details}</div>`);
+        const status = drainProperty(feature, 'status');
+        const details = status ? `<br><strong>Status:</strong> ${escHtml(status)}` : '';
+        marker.bindPopup(`<div class="incident-popup"><strong>${escHtml(marker.options.title)}</strong>${details}</div>`);
       }
     });
     let request = null;
@@ -3710,31 +3841,17 @@ const ALL_FA_ICONS = [
     /**
      * Load the current activation's point inventory.
      * @pre Called by Leaflet when the overlay is added.
-     * @post Renders catalog-bounded points and warns about records without a
-     * usable location, or exposes the load failure. A response from a previous
-     * activation never updates the layer.
-     * @sideEffects Fetches public JSON, updates markers and the layer info control.
+     * @post Renders in-bounds points and their statuses or exposes the load
+     * failure. Missing locations and unavailable palettes are reported. Points
+     * render before the optional palette request finishes. A response from a
+     * previous activation never updates the layer.
+     * @sideEffects Fetches public data, updates markers, legend and layer info.
      */
     async function load() {
       const controller = new AbortController();
       request = controller;
-      const options = { signal: controller.signal };
       try {
-        const itemResponse = await fetch(stacItemUrl, options);
-        if (request !== controller) return;
-        if (!itemResponse.ok) throw new Error(`STAC Item request failed (${itemResponse.status}).`);
-        const item = await itemResponse.json();
-        if (request !== controller) return;
-        const href = item?.assets?.data?.href;
-        if (item?.type !== 'Feature' || typeof item.stac_version !== 'string' ||
-            typeof href !== 'string' || !href.trim()) {
-          throw new Error('Expected a STAC Item with a drain data asset.');
-        }
-        const assetUrl = new URL(href, itemResponse.url || stacItemUrl);
-        if (assetUrl.protocol !== 'https:' || assetUrl.username || assetUrl.password) {
-          throw new Error('Expected a public HTTPS drain data asset.');
-        }
-        const response = await fetch(assetUrl.href, options);
+        const response = await fetch(url.href, { signal: controller.signal });
         if (request !== controller) return;
         if (!response.ok) throw new Error(`Drain GeoJSON request failed (${response.status}).`);
         const data = await response.json();
@@ -3742,45 +3859,73 @@ const ALL_FA_ICONS = [
         if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
           throw new Error('Expected a drain GeoJSON FeatureCollection.');
         }
-        const bbox = item.bbox;
-        if (bbox !== undefined && (!Array.isArray(bbox) || bbox.length !== 4 ||
-            !bbox.every(Number.isFinite) || bbox[0] > bbox[2] || bbox[1] > bbox[3])) {
-          throw new Error('Invalid drain STAC Item bounds.');
-        }
         let missingLocations = 0;
         let outsideBounds = 0;
+        const observedStatuses = [];
         const mappedFeatures = [];
         data.features.forEach((feature, index) => {
           if (feature?.type !== 'Feature') {
             throw new Error(`Invalid drain feature ${index + 1}.`);
           }
+          observedStatuses.push(drainProperty(feature, 'status'));
           if (feature.geometry === null) {
             missingLocations += 1;
             return;
           }
           const position = feature?.geometry?.coordinates;
           // GeoJSON positions are longitude and latitude in degrees.
-          if (feature?.type !== 'Feature' || feature.geometry?.type !== 'Point' ||
+          if (feature.geometry?.type !== 'Point' ||
               !Array.isArray(position) || position.length < 2 ||
               !position.every(Number.isFinite) || Math.abs(position[0]) > 180 ||
               Math.abs(position[1]) > 90) {
             throw new Error(`Invalid point geometry in drain feature ${index + 1}.`);
           }
-          if (bbox && (position[0] < bbox[0] || position[1] < bbox[1] ||
-              position[0] > bbox[2] || position[1] > bbox[3])) {
+          if (position[0] < west || position[1] < south || position[0] > east || position[1] > north) {
             outsideBounds += 1;
             return;
           }
           mappedFeatures.push(feature);
         });
+        statusColors = new Map();
+        legendItems = [];
+        for (const label of observedStatuses) {
+          const key = label.toLowerCase();
+          if (!key || statusColors.has(key)) continue;
+          statusColors.set(key, color);
+          legendItems.push({ label, color });
+        }
         layer.addData({ ...data, features: mappedFeatures });
         const issues = [
           missingLocations ? `${missingLocations} without point locations` : '',
-          outsideBounds ? `${outsideBounds} outside the catalog bounds` : ''
+          outsideBounds ? `${outsideBounds} outside the Pine Mountain Club bounds` : ''
         ].filter(Boolean);
         warning = issues.length
           ? `Mapped ${mappedFeatures.length} of ${data.features.length} drains; ${issues.join(' and ')}.`
           : '';
+        warning = [warning, 'Loading Google Sheets status colors; showing neutral markers.']
+          .filter(Boolean).join(' ');
+        decorateThirdPartyLayerControl();
+        updateLegend();
+
+        const palette = await fetchPublicSheetChipColors(spreadsheetId, gid, statusColumn, controller.signal);
+        if (request !== controller) return;
+        statusColors = new Map();
+        legendItems = [];
+        for (const label of [...palette.values, ...observedStatuses]) {
+          const key = label.toLowerCase();
+          if (!key || statusColors.has(key)) continue;
+          const statusColor = normalizeHexColor(palette.colors[key]) ?? color;
+          statusColors.set(key, statusColor);
+          legendItems.push({ label, color: statusColor });
+        }
+        layer.clearLayers();
+        layer.addData({ ...data, features: mappedFeatures });
+        warning = issues.length
+          ? `Mapped ${mappedFeatures.length} of ${data.features.length} drains; ${issues.join(' and ')}.`
+          : '';
+        if (!palette.values.length) {
+          warning = [warning, 'Could not load Google Sheets status colors; showing neutral markers.'].filter(Boolean).join(' ');
+        }
         decorateThirdPartyLayerControl();
       } catch (err) {
         if (request !== controller) return;
@@ -3788,7 +3933,10 @@ const ALL_FA_ICONS = [
         console.error('Error loading Drains:', err);
         decorateThirdPartyLayerControl();
       } finally {
-        if (request === controller) request = null;
+        if (request === controller) {
+          request = null;
+          updateLegend();
+        }
       }
     }
 
@@ -3798,6 +3946,8 @@ const ALL_FA_ICONS = [
         request?.abort();
         request = null;
         layer.clearLayers();
+        statusColors.clear();
+        legendItems = [];
         if (warning) {
           warning = '';
           decorateThirdPartyLayerControl();
@@ -3811,7 +3961,8 @@ const ALL_FA_ICONS = [
       loadsOnAdd: true,
       icon,
       color,
-      stacItemUrl,
+      sheetUrl,
+      get legendItems() { return legendItems; },
       get loadWarning() { return { summary: warning }; }
     };
   }
@@ -4417,7 +4568,30 @@ const ALL_FA_ICONS = [
   });
 
   baseLayerContainer.append(baseLayerLabel, baseLayerSelect);
-  mapLayersControl.getContainer().prepend(baseLayerContainer);
+  const thirdPartyDetails = createMapDisclosure('Third-party layers');
+  const thirdPartyScroll = L.DomUtil.create('div', 'map-control-scroll', thirdPartyDetails);
+  thirdPartyScroll.setAttribute('role', 'group');
+  thirdPartyScroll.setAttribute('aria-label', 'Third-party layers list');
+  L.DomEvent.disableScrollPropagation(thirdPartyScroll);
+  const thirdPartyScrollContent = L.DomUtil.create('div', 'map-control-scroll-content', thirdPartyScroll);
+  const thirdPartySeparator = document.createElement('div');
+  thirdPartySeparator.className = 'leaflet-control-layers-separator';
+
+  /**
+   * Create an open map disclosure with a keyboard-operable heading.
+   * @param {string} title The visible heading text.
+   * @returns {HTMLDetailsElement} An open details element; callers append its content.
+   */
+  function createMapDisclosure(title) {
+    const details = document.createElement('details');
+    details.className = 'map-disclosure';
+    details.open = true;
+    const summary = document.createElement('summary');
+    summary.textContent = title;
+    details.append(summary);
+    return details;
+  }
+
   /**
    * Decorate the Leaflet overlay list with source and metadata controls.
    * @pre The Leaflet layers control and third-party layer configuration exist.
@@ -4433,19 +4607,14 @@ const ALL_FA_ICONS = [
     if (!overlayContainer) {
       throw new Error('Could not find the third-party layers control.');
     }
-    if (!overlayContainer.previousElementSibling ||
-        !overlayContainer.previousElementSibling.classList.contains('third-party-layer-heading')) {
-      const thirdPartySeparator = document.createElement('div');
-      thirdPartySeparator.className = 'leaflet-control-layers-separator';
-      const thirdPartyLabel = document.createElement('div');
-      thirdPartyLabel.className = 'third-party-layer-heading';
-      thirdPartyLabel.textContent = 'Third-party layers';
-      thirdPartyLabel.style.fontWeight = 'bold';
-      thirdPartyLabel.style.marginBottom = '4px';
-      overlayContainer.before(thirdPartySeparator, thirdPartyLabel);
+    if (overlayContainer.parentElement !== thirdPartyScrollContent) {
+      controlContainer.prepend(baseLayerContainer);
+      overlayContainer.before(thirdPartySeparator, thirdPartyDetails);
+      thirdPartyScrollContent.replaceChildren(overlayContainer);
     }
     Object.entries(thirdPartyLayers).forEach(([layerName, config]) => {
-      if (!config.infoUrl && !config.stacItemUrl) return;
+      const opensDialog = Boolean(config.stacItemUrl || config.sheetUrl);
+      if (!config.infoUrl && !opensDialog) return;
       const label = Array.from(overlayContainer.querySelectorAll('label')).find(candidate => {
         const text = candidate.querySelector('span');
         return text && text.textContent.trim() === layerName;
@@ -4456,17 +4625,17 @@ const ALL_FA_ICONS = [
       const row = label.closest('.third-party-metadata-row');
       let control = (row || label).querySelector('.third-party-layer-info');
       if (!control) {
-        control = document.createElement(config.stacItemUrl ? 'button' : 'a');
+        control = document.createElement(opensDialog ? 'button' : 'a');
         control.className = 'third-party-layer-info';
         const infoIcon = document.createElement('i');
         infoIcon.setAttribute('aria-hidden', 'true');
         control.appendChild(infoIcon);
-        if (config.stacItemUrl) {
+        if (opensDialog) {
           control.type = 'button';
           control.setAttribute('aria-haspopup', 'dialog');
           control.addEventListener('click', event => {
             event.stopPropagation();
-            showLayerMetadata(layerName, config.stacItemUrl, config.loadWarning);
+            showLayerMetadata(layerName, config.stacItemUrl, config.loadWarning, config.sheetUrl);
           });
           const metadataRow = document.createElement('div');
           metadataRow.className = 'third-party-metadata-row';
@@ -4484,9 +4653,9 @@ const ALL_FA_ICONS = [
       const hasWarning = Boolean(config.loadWarning?.summary);
       control.classList.toggle('third-party-layer-info-warning', hasWarning);
       if (hasWarning) {
-        control.title = `Show ${layerName} load warnings and metadata`;
+        control.title = config.sheetUrl ? `Show ${layerName} load warnings` : `Show ${layerName} load warnings and metadata`;
       } else {
-        control.title = config.stacItemUrl ? `More information about ${layerName}` :
+        control.title = opensDialog ? `More information about ${layerName}` :
           `More information about ${layerName} (opens in a new tab)`;
       }
       control.setAttribute('aria-label', control.title);
@@ -4516,7 +4685,6 @@ const ALL_FA_ICONS = [
   const unmatchedLocationsList = document.getElementById('unmatched-locations-list');
   const unmatchedLocationsCloseBtn = document.getElementById('unmatched-locations-close');
   const unmatchedLocationsDoneBtn = document.getElementById('unmatched-locations-done');
-  let latestUnmatchedLocations = [];
   const buildDate = document.getElementById('build-date');
   const buildAge = document.getElementById('build-age');
   const sharedMapPublicModal = document.getElementById('shared-map-public-modal');
@@ -4572,17 +4740,18 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * Open the layer information dialog and load its public STAC Item on demand.
+   * Open the layer information dialog for a catalog entry's STAC Item or source sheet.
    * @param {string} layerName Catalog display name.
-   * @param {string} stacItemUrl Configured public STAC Item URL.
-   * @param {{summary: string, unmappedStreets: string[]}} [loadWarning]
+   * @param {string|undefined} stacItemUrl Configured public STAC Item URL, if any.
+   * @param {{summary: string, unmappedStreets?: string[]}} [loadWarning]
    * Plain-text warning summary and names of streets missing geometry at opening.
-   * @pre The layer name and STAC URL come from the app's catalog; the modal is initialized.
+   * @param {string} [sheetUrl] Public Google Sheet URL for layers without a STAC Item.
+   * @pre The name and source come from the app's catalog; the modal is initialized.
    * @post Shows layer warnings and a collapsed street list when there are unmapped
    * streets, independently of the metadata request; a closed dialog is not updated.
-   * @sideEffects Opens and focuses the modal, fetches the Item, and renders remote strings as text.
+   * @sideEffects Opens and focuses the modal, optionally fetches the Item, and renders remote strings as text.
    */
-  async function showLayerMetadata(layerName, stacItemUrl, { summary = '', unmappedStreets = [] } = {}) {
+  async function showLayerMetadata(layerName, stacItemUrl, { summary = '', unmappedStreets = [] } = {}, sheetUrl) {
     if (isModalVisible(layerMetadataModal)) return;
     const title = document.getElementById('layer-metadata-title');
     const status = document.getElementById('layer-metadata-status');
@@ -4602,13 +4771,15 @@ const ALL_FA_ICONS = [
       item.textContent = street;
       streetList.append(item);
     }
-    status.textContent = 'Loading layer metadata…';
+    status.textContent = stacItemUrl ? 'Loading layer metadata…' : '';
     description.textContent = '';
     fields.replaceChildren();
+    if (sheetUrl) description.innerHTML = renderSheetShortcut(layerName, sheetUrl);
     openManagedModal(layerMetadataModal, {
       dialogPanel: layerMetadataModal.querySelector('.modal-box'),
       initialFocus: layerMetadataClose
     });
+    if (!stacItemUrl) return;
     const controller = new AbortController();
     layerMetadataRequest = controller;
     try {
@@ -4698,9 +4869,9 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * Opens a dialog listing the locations that could not be matched in the latest refresh.
+   * Opens a dialog listing the latest unmatched locations across current sheets.
    *
-   * @pre The dialog elements exist and latestUnmatchedLocations contains validated entries from the latest completed refresh.
+   * @pre The dialog elements exist and sheet refresh state contains internally generated plot statistics.
    * @post Groups every unmatched address under its sheet heading and provides collapsible JSON and Google Geocoding diagnostics.
    * @sideEffects Updates dialog DOM and opens the managed modal.
    * @throws {Error} Throws if required dialog elements are missing.
@@ -4712,7 +4883,7 @@ const ALL_FA_ICONS = [
     unmatchedLocationsList.replaceChildren();
     const sheetGroups = new Map();
     let diagnosticIndex = 0; // Starts generated JSON and geocoding panel IDs at the first entry.
-    latestUnmatchedLocations.forEach(location => {
+    summarizeMapSheetData().unmatchedLocations.forEach(location => {
       let addresses = sheetGroups.get(location.sheetId);
       if (!addresses) {
         const section = document.createElement('section');
@@ -5313,9 +5484,25 @@ const ALL_FA_ICONS = [
     }
   });
 
-  const zoomAlert = document.getElementById('zoom-alert');
-  const zoomAlertIcon = document.getElementById('zoom-alert-icon');
-  const zoomAlertText = document.getElementById('zoom-alert-text');
+  const mapInformation = document.getElementById('map-information');
+  const mapInformationToggle = document.getElementById('map-information-toggle');
+  const mapInformationPanel = document.getElementById('map-information-panel');
+  const mapInformationUnmatched = document.getElementById('map-information-unmatched');
+  const mapInformationControl = document.getElementById('map-information-control');
+  L.DomEvent.disableClickPropagation(mapInformationControl);
+  L.DomEvent.disableScrollPropagation(mapInformationControl);
+  mapInformationToggle.addEventListener('click', function () {
+    const expanded = mapInformationPanel.classList.toggle('hidden') === false;
+    mapInformationToggle.setAttribute('aria-expanded', String(expanded));
+  });
+  mapInformation.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || mapInformationPanel.classList.contains('hidden')) return;
+    event.stopPropagation();
+    mapInformationPanel.classList.add('hidden');
+    mapInformationToggle.setAttribute('aria-expanded', 'false');
+    mapInformationToggle.focus();
+  });
+  mapInformationUnmatched.addEventListener('click', openUnmatchedLocationsModal);
   let incidentMarkers = {};   // key (sheetId__rowIdx) → Leaflet marker
   let sharedMapAlertTimer = null;
   let sharedMapState = null;
@@ -5439,15 +5626,14 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * update map alerts.
+   * Shows the current zoom, shared-map notices and actionable warnings in map information.
    *
-   * @pre Referenced DOM elements, map layers, and application state are initialized; arguments satisfy the documented shape.
-   * @post Returns the requested value or leaves the UI/map/state consistent with the new operation.
-   * @sideEffects May mutate DOM, Leaflet layers, timers, persisted state, or shared-map synchronization state.
-   * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
+   * @pre The map, its active basemap and the diagnostics elements exist.
+   * @post The trigger indicates active warnings without opening the panel. Shared-map
+   * notices do not change the trigger, and the sheet-style warning remains in setup.
+   * @sideEffects Updates diagnostics and announces changed warnings independently of the panel.
    */
   function updateMapAlerts() {
-    if (!zoomAlert) return;
     const currentZoom = map.getZoom();
     const maxZoom = currentBaseLayer && currentBaseLayer.options &&
       currentBaseLayer.options.maxZoom !== undefined
@@ -5457,7 +5643,7 @@ const ALL_FA_ICONS = [
       currentBaseLayer.options.minZoom !== undefined
       ? currentBaseLayer.options.minZoom
       : 0;
-    const alertMessages = [`Map zoom level: ${currentZoom}.`];
+    const alertMessages = [];
     if (currentZoom > maxZoom || currentZoom < minZoom) {
       alertMessages.push('The requested zoom level is not available for this base map.');
     }
@@ -5470,10 +5656,6 @@ const ALL_FA_ICONS = [
         `${outOfRangeCount} plotted ${pointLabel} more than 1° from Pine Mountain Club.`
       );
     }
-    const sharedMapAlertMessage = buildSharedMapAlertMessage();
-    if (sharedMapAlertMessage) {
-      alertMessages.push(sharedMapAlertMessage);
-    }
     const styleWarning = mapStyleWarningMessage();
     if (styleWarning) alertMessages.push(styleWarning);
     const sheetStyleWarning = document.getElementById('sheet-style-warning');
@@ -5482,22 +5664,18 @@ const ALL_FA_ICONS = [
       sheetStyleWarning.classList.toggle('hidden', !styleWarning);
     }
 
-    if (alertMessages.length > 0) {
-      const showErrorState = currentZoom > maxZoom ||
-        currentZoom < minZoom ||
-        outOfRangeCount > 0 ||
-        mapStyleWarnings.size > 0;
-      if (zoomAlertText) zoomAlertText.textContent = alertMessages.join(' ');
-      if (zoomAlertIcon) {
-        zoomAlertIcon.className = showErrorState
-          ? 'fa-solid fa-triangle-exclamation'
-          : 'fa-solid fa-circle-check';
-      }
-      zoomAlert.classList.toggle('zoom-alert-success', !showErrorState);
-      zoomAlert.classList.toggle('zoom-alert-error', showErrorState);
-      zoomAlert.classList.remove('hidden');
-    } else {
-      zoomAlert.classList.add('hidden');
+    document.getElementById('map-information-zoom').textContent = currentZoom;
+    document.getElementById('map-information-shared').textContent = buildSharedMapAlertMessage();
+    const warning = alertMessages.join(' ');
+    const warningText = document.getElementById('map-information-warning');
+    if (warningText.textContent !== warning) {
+      warningText.textContent = warning;
+      document.getElementById('map-information-announcement').textContent = warning;
+      mapInformationToggle.classList.toggle('has-warning', Boolean(warning));
+      mapInformationToggle.setAttribute('aria-label', warning ? 'Map information: warnings' : 'Map information');
+      mapInformationToggle.firstElementChild.className = warning
+        ? 'fa-solid fa-triangle-exclamation'
+        : 'fa-solid fa-info';
     }
   }
 
@@ -5962,6 +6140,8 @@ const ALL_FA_ICONS = [
       icon: ICON_OPTIONS[idx],
       color: COLOR_PALETTE[colorIdx],
       categoryOptions: [],
+      customCategoryOptions: null,
+      categorySource: 'custom',
       categoryEnabled: false,
       visible: true,
       severityEnabled: false,
@@ -6003,6 +6183,10 @@ const ALL_FA_ICONS = [
         ? savedSheet.categoryEnabled
         : Number.isInteger(restored.columnMapping.category);
       restored.categoryOptions = normalizeCategoryOptions(savedSheet.categoryOptions, `sheets[${index}].categoryOptions`);
+      restored.categorySource = normalizeCategorySource(savedSheet.categorySource);
+      restored.customCategoryOptions = Array.isArray(savedSheet.customCategoryOptions)
+        ? normalizeCategoryOptions(savedSheet.customCategoryOptions, `sheets[${index}].customCategoryOptions`)
+        : null;
       if (Array.isArray(savedSheet.severityLevels)) {
         restored.severityLevels = savedSheet.severityLevels
           .filter(level => level && typeof level.value === 'string')
@@ -6052,6 +6236,8 @@ const ALL_FA_ICONS = [
         icon: sheet.icon,
         color: sheet.color,
         categoryOptions: sheet.categoryOptions,
+        customCategoryOptions: sheet.customCategoryOptions,
+        categorySource: normalizeCategorySource(sheet.categorySource),
         categoryEnabled: sheet.categoryEnabled === true,
         severityEnabled: sheet.severityEnabled === true,
         severityLevels: sheet.severityLevels
@@ -6190,95 +6376,65 @@ const ALL_FA_ICONS = [
   const appUpdateAlert = document.getElementById('app-update-alert');
   const appUpdateReload = document.getElementById('app-update-reload');
   /**
-   * Shows a plain status message and removes any unmatched-location action.
+   * Shows operation feedback independently of map diagnostics.
    *
    * @param {string} message Status text to show.
    * @pre statusBar exists and message is a string.
    * @post The map status bar and, in field-team mode, its visible status line show the supplied message.
-   * @sideEffects Replaces status-bar content and removes unmatched-action styling.
+   * @sideEffects Replaces status-bar content; an empty message hides the bar.
    */
   function setStatus(message) {
-    statusBar.classList.remove('status-with-unmatched');
     statusBar.textContent = message;
     if (fieldTeamMode && fieldTeamStatus) fieldTeamStatus.textContent = message;
   }
 
   /**
-   * Displays a status message with a link to its unmatched sheet locations.
+   * Summarizes data from current sources without treating cached plots as live updates.
    *
-   * @param {string} message Status text that precedes the unmatched count.
-   * @param {Array<object>} locations Unmatched addresses with sheet, JSON lookup, and Google Geocoding diagnostics.
-   * @pre message is a string and each location has validated address, sheet, and diagnostic fields.
-   * @post Shows the message and, when locations is non-empty, an accessible control for opening the complete location list.
-   * @sideEffects Replaces the status-bar contents and updates the locations available to the details dialog.
-   * @throws {Error} Throws if the status bar is unavailable or a location entry is invalid.
+   * @pre Sheet refresh records contain the latest successful plot and live-fetch time, if any.
+   * @returns {object} Totals (including unmatched incidents), known unmatched locations,
+   * whether any sheets have data, and the newest successful live-fetch timestamp or null.
+   * @sideEffects None.
    */
-  function setStatusWithUnmatchedLocations(message, locations) {
-    if (typeof message !== 'string' || !Array.isArray(locations)) {
-      throw new TypeError('A status message and unmatched locations are required.');
+  function summarizeMapSheetData() {
+    const summary = { hasData: false, count: 0, open: 0, closed: 0, lastSuccessAt: null, unmatchedLocations: [] };
+    for (const sheet of sheets) {
+      const state = sheetRefreshStates.get(sheet.id);
+      if (!state?.plot || state.source !== sheetRefreshSource(sheet)) continue;
+      summary.hasData = true;
+      summary.count += state.plot.count;
+      summary.open += state.plot.open;
+      summary.closed += state.plot.closed;
+      if (state.lastSuccessAt !== null &&
+          (summary.lastSuccessAt === null || state.lastSuccessAt > summary.lastSuccessAt)) {
+        summary.lastSuccessAt = state.lastSuccessAt;
+      }
+      state.plot.unmatchedLocations.forEach(location => summary.unmatchedLocations.push(location));
     }
-    if (!statusBar) throw new Error('The status bar is unavailable.');
-    if (locations.some(location =>
-      !location || typeof location.address !== 'string' ||
-      typeof location.sheetId !== 'string' || typeof location.sheetName !== 'string' ||
-      (location.sheetUrl !== null &&
-        (typeof location.sheetUrl !== 'string' ||
-          !/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w-]+\/edit\?gid=\d+$/.test(location.sheetUrl))) ||
-      !location.jsonLookup || typeof location.jsonLookup.checked !== 'boolean' ||
-      typeof location.jsonLookup.found !== 'boolean' ||
-      (location.jsonLookup.matchType !== null && typeof location.jsonLookup.matchType !== 'string') ||
-      (location.jsonLookup.canonical !== null && typeof location.jsonLookup.canonical !== 'string') ||
-      !location.googleGeocoding ||
-      (location.googleGeocoding.requestAddress !== null &&
-        typeof location.googleGeocoding.requestAddress !== 'string') ||
-      typeof location.googleGeocoding.requestSent !== 'boolean' ||
-      typeof location.googleGeocoding.responseStatus !== 'string' ||
-      (location.googleGeocoding.resultCount !== null &&
-        (!Number.isInteger(location.googleGeocoding.resultCount) ||
-          location.googleGeocoding.resultCount < 0)) ||
-      (location.googleGeocoding.responseAddress !== null &&
-        typeof location.googleGeocoding.responseAddress !== 'string') ||
-      (location.googleGeocoding.responseCoordinates !== null &&
-        (!location.googleGeocoding.responseCoordinates ||
-          !Number.isFinite(location.googleGeocoding.responseCoordinates.lat) ||
-          !Number.isFinite(location.googleGeocoding.responseCoordinates.lon))) ||
-      (location.googleGeocoding.error !== null && typeof location.googleGeocoding.error !== 'string') ||
-      typeof location.googleGeocoding.fromCache !== 'boolean' ||
-      typeof location.googleGeocoding.priorRequestRecorded !== 'boolean'
-    )) {
-      throw new TypeError('Each unmatched location must include validated sheet, JSON, and geocoding details.');
-    }
-
-    latestUnmatchedLocations = locations;
-    statusBar.replaceChildren();
-    const statusMessage = document.createElement('span');
-    statusMessage.className = 'status-message';
-    statusMessage.textContent = message;
-    statusBar.appendChild(statusMessage);
-    if (locations.length === 0) return;
-
-    statusBar.classList.add('status-with-unmatched');
-    const unmatchedSeparator = document.createElement('span');
-    unmatchedSeparator.textContent = ',';
-    statusBar.appendChild(unmatchedSeparator);
-    const detailsButton = document.createElement('button');
-    detailsButton.type = 'button';
-    detailsButton.className = 'status-unmatched-link';
-    const locationLabel = locations.length === 1 ? 'unmatched location' : 'unmatched locations';
-    detailsButton.setAttribute('aria-label', `Show ${locations.length} ${locationLabel}`);
-    detailsButton.title = 'View unmatched locations';
-    detailsButton.appendChild(document.createTextNode(`${locations.length} ${locationLabel} `));
-    const infoIcon = document.createElement('i');
-    infoIcon.className = 'fa-solid fa-circle-info';
-    infoIcon.setAttribute('aria-hidden', 'true');
-    detailsButton.appendChild(infoIcon);
-    statusBar.appendChild(detailsButton);
+    return summary;
   }
-  statusBar.addEventListener('click', function (e) {
-    if (e.target instanceof Element && e.target.closest('.status-unmatched-link')) {
-      openUnmatchedLocationsModal();
-    }
-  });
+
+  /**
+   * Updates the sheet diagnostics independently from operation feedback.
+   *
+   * @pre Sheet refresh state and the map information elements are initialized.
+   * @post Displays current totals, a live-update time only when known, and an
+   * unmatched-locations button only when there are details to open.
+   * @sideEffects Updates map information text and button visibility.
+   */
+  function updateMapSheetInformation() {
+    if (fieldTeamMode) return;
+    const { hasData, count, open, closed, lastSuccessAt, unmatchedLocations } = summarizeMapSheetData();
+    document.getElementById('map-information-time').textContent = lastSuccessAt === null
+      ? 'Not yet available'
+      : new Date(lastSuccessAt).toLocaleString();
+    document.getElementById('map-information-count').textContent = hasData
+      ? `${count} incident${count === 1 ? '' : 's'}: ${open} open, ${closed} closed`
+      : 'No incident data loaded.';
+    const unmatchedCount = unmatchedLocations.length;
+    mapInformationUnmatched.classList.toggle('hidden', unmatchedCount === 0);
+    mapInformationUnmatched.textContent = `${unmatchedCount} unmatched location${unmatchedCount === 1 ? '' : 's'}`;
+  }
 
   /**
    * check for a newer deployed application version.
@@ -7402,6 +7558,8 @@ const ALL_FA_ICONS = [
         icon: sheet.icon,
         color: sheet.color,
         categoryOptions: sheet.categoryOptions,
+        customCategoryOptions: sheet.customCategoryOptions,
+        categorySource: normalizeCategorySource(sheet.categorySource),
         categoryEnabled: sheet.categoryEnabled === true,
         severityEnabled: sheet.severityEnabled === true,
         severityLevels: sheet.severityLevels,
@@ -7834,6 +7992,10 @@ const ALL_FA_ICONS = [
       icon: normalizeStyleIcon(value.icon, ICON_OPTIONS[0], `sheets[${index}].icon`, warnings),
       color: normalizeStyleColor(value.color, COLOR_PALETTE[index % COLOR_PALETTE.length], `sheets[${index}].color`, warnings),
       categoryOptions: normalizeCategoryOptions(value.categoryOptions, `sheets[${index}].categoryOptions`, warnings),
+      customCategoryOptions: Array.isArray(value.customCategoryOptions)
+        ? normalizeCategoryOptions(value.customCategoryOptions, `sheets[${index}].customCategoryOptions`, warnings)
+        : null,
+      categorySource: normalizeCategorySource(value.categorySource),
       categoryEnabled: typeof value.categoryEnabled === 'boolean'
         ? value.categoryEnabled
         : Number.isInteger(columnMapping.category),
@@ -7964,6 +8126,7 @@ const ALL_FA_ICONS = [
       mapStyleWarnings = warnings;
       updateMapAlerts();
       sheets = importedSheets;
+      updateMapSheetInformation();
       const importedDisasterModeId = typeof parsed.disasterModeId === 'string' ? parsed.disasterModeId.trim() : '';
       if (importedDisasterModeId && disasterModes.modes.some(mode => mode.id === importedDisasterModeId)) {
         selectedDisasterModeId = importedDisasterModeId;
@@ -8390,14 +8553,92 @@ const ALL_FA_ICONS = [
   // ── Legend control ───────────────────────────────────────────────────────────
 
   const legendControl = L.control({ position: 'topright' });
+  /**
+   * Wrap the rendered legend items in an initially open disclosure.
+   * @returns {HTMLDetailsElement} The Leaflet control with a stable heading and render target.
+   */
   legendControl.onAdd = function () {
-    const div = L.DomUtil.create('div', 'map-legend leaflet-control');
-    div.id = 'map-legend-box';
-    L.DomEvent.disableClickPropagation(div);
-    L.DomEvent.disableScrollPropagation(div);
-    return div;
+    const details = createMapDisclosure('Legend');
+    details.classList.add('map-legend');
+    const scroll = L.DomUtil.create('div', 'map-control-scroll', details);
+    scroll.setAttribute('role', 'group');
+    scroll.setAttribute('aria-label', 'Legend entries');
+    L.DomUtil.create('div', 'map-control-scroll-content', scroll).id = 'map-legend-box';
+    L.DomEvent.disableClickPropagation(details);
+    L.DomEvent.disableScrollPropagation(details);
+    return details;
   };
   legendControl.addTo(map);
+  const legendDetails = legendControl.getContainer();
+  const legendContent = document.getElementById('map-legend-box');
+  const legendScroll = legendContent.parentElement;
+  const mapAttribution = map.attributionControl.getContainer();
+  let mapControlResizeFrame = null;
+
+  /**
+   * Allocate the space below the headings and above the map credits.
+   * @pre The Leaflet map and its two list bodies have been initialized.
+   * @post Open lists get their natural height when it fits. When both overflow,
+   *       the legend gets the larger share. Only scrollable bodies get a tab stop.
+   * @sideEffects Updates the list bodies' maximum heights and keyboard focusability.
+   */
+  function resizeMapControlLists() {
+    if (!legendDetails.getClientRects().length) return;
+    const layersControl = mapLayersControl.getContainer();
+    const layersVisible = Boolean(layersControl?.getClientRects().length);
+    const legendOpen = legendDetails.open;
+    const layersOpen = layersVisible && thirdPartyDetails.open;
+    const controlsBottom = Math.max(
+      legendDetails.getBoundingClientRect().bottom,
+      layersVisible ? layersControl.getBoundingClientRect().bottom : -Infinity
+    );
+    const legendHeight = legendOpen ? legendScroll.getBoundingClientRect().height : 0;
+    const layersHeight = layersOpen ? thirdPartyScroll.getBoundingClientRect().height : 0;
+    const fixedBottom = controlsBottom - legendHeight - layersHeight;
+    const creditsGap = 8; // Pixels between the last control and the map credits.
+    const budget = Math.max(0, Math.floor(mapAttribution.getBoundingClientRect().top - creditsGap - fixedBottom));
+    const legendNatural = legendOpen ? Math.ceil(legendContent.getBoundingClientRect().height) : 0;
+    const layersNatural = layersOpen ? Math.ceil(thirdPartyScrollContent.getBoundingClientRect().height) : 0;
+    const legendShare = 2 / 3; // The legend's share when both lists need to scroll.
+    // Leave room for entries to expand without scrolling before the next resize.
+    const legendLimit = Math.max(Math.ceil(budget * legendShare), budget - layersNatural);
+    const layersLimit = budget - Math.min(legendNatural, legendLimit);
+    for (const [scroll, natural, limit] of [
+      [legendScroll, legendNatural, legendLimit],
+      [thirdPartyScroll, layersNatural, layersLimit]
+    ]) {
+      scroll.style.maxHeight = `${limit}px`;
+      if (limit > 0 && limit < natural) {
+        scroll.tabIndex = 0;
+      } else {
+        scroll.removeAttribute('tabindex');
+      }
+    }
+  }
+
+  /**
+   * Batch layout changes before measuring and resizing the scroll bodies.
+   * @post At most one resize of the list bodies is scheduled per frame.
+   * @sideEffects Requests a frame unless one is already pending.
+   */
+  function scheduleMapControlListResize() {
+    if (mapControlResizeFrame !== null) return;
+    mapControlResizeFrame = requestAnimationFrame(() => {
+      mapControlResizeFrame = null;
+      resizeMapControlLists();
+    });
+  }
+
+  const mapControlResizeObserver = new ResizeObserver(scheduleMapControlListResize);
+  // Observe the unclipped contents so refreshes can resize an already full list.
+  for (const element of [
+    map.getContainer(), mapAttribution, baseLayerContainer,
+    thirdPartyDetails, thirdPartyScrollContent, legendDetails, legendContent
+  ]) {
+    mapControlResizeObserver.observe(element);
+  }
+  legendDetails.addEventListener('toggle', scheduleMapControlListResize);
+  thirdPartyDetails.addEventListener('toggle', scheduleMapControlListResize);
 
   const hiddenThirdPartyRamps = new Set(
     Object.values(thirdPartyLayers)
@@ -8405,6 +8646,26 @@ const ALL_FA_ICONS = [
       .map(config => config.id)
   );
   const hiddenCategoryMappings = new Set();
+  const hiddenSheetCategories = new Set();
+
+  /**
+   * Render the chevron button that collapses or expands a block of legend styling.
+   * @param {string} targetId DOM id of the block the button controls.
+   * @param {boolean} isHidden Whether that block is currently collapsed.
+   * @param {string} subject What is collapsed, e.g. "colors" or "Incidents styles".
+   * @param {string} [dataAttrs] Extra trusted, pre-escaped data attributes naming the state key.
+   * @returns {string} Button markup whose label and `aria-expanded` match `isHidden`.
+   * @sideEffects None.
+   */
+  function legendStyleToggle(targetId, isHidden, subject, dataAttrs = '') {
+    const label = `${isHidden ? 'Show' : 'Hide'} ${subject}`;
+    return `
+      <button type="button" class="legend-ramp-toggle" data-ramp-id="${escHtml(targetId)}" data-toggle-subject="${escHtml(subject)}" ${dataAttrs}
+        title="${escHtml(label)}" aria-label="${escHtml(label)}" aria-controls="${escHtml(targetId)}" aria-expanded="${!isHidden}">
+        <span class="legend-ramp-chevron" aria-hidden="true"></span>
+      </button>
+    `;
+  }
 
   /**
    * Render a decorative line sample using the same stroke as the snowplow roads.
@@ -8421,9 +8682,24 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Render the external sheet shortcut for a layer with a Google Sheets source.
+   * @returns {string} Escaped link markup, or an empty string for unsupported URLs.
+   */
+  function renderSheetShortcut(layerName, rawUrl) {
+    const sheetUrl = getSheetBrowserUrl(rawUrl);
+    if (!sheetUrl) return '';
+    const label = `Open ${escHtml(layerName)} in Google Sheets (new tab)`;
+    return `<a class="sheet-open-link" href="${escHtml(sheetUrl)}" target="_blank" rel="noopener noreferrer"
+              title="${label}" aria-label="${label}">
+            <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+          </a>`;
+  }
+
+  /**
    * Renders the map legend from the current incident and third-party layer state.
+   * @post Main sheet rows link to their browser-viewable Google Sheet when available.
    * @post Active third-party layers flagged for display are listed with their configured color ramps.
-   * @sideEffects Replaces the legend control contents and preserves ramp collapse state.
+   * @sideEffects Replaces the legend items without resetting the panel or its ramps.
    * @throws {Error} Reports invalid layer data through the rendered legend and diagnostics.
    */
   function updateLegend() {
@@ -8443,49 +8719,63 @@ const ALL_FA_ICONS = [
       : '<span class="legend-icon legend-icon-closed"><i class="fa-solid fa-ban"></i></span>';
     sheets.forEach(sheet => {
       const legendSheetColor = sanitizeLegendColor(sheet.color);
+      const categories = sheet.categoryEnabled === true && Array.isArray(sheet.categoryOptions)
+        ? sheet.categoryOptions
+        : [];
+      const categoriesId = `legend-sheet-categories-${sheet.id}`;
+      const categoriesHidden = hiddenSheetCategories.has(sheet.id);
+      const categoriesToggleHtml = categories.length > 0
+        ? legendStyleToggle(categoriesId, categoriesHidden, `${sheet.name} styles`,
+          `data-sheet-categories-key="${escHtml(sheet.id)}"`)
+        : '';
       itemsHtml += `
         <div class="legend-item" title="${escHtml(sheet.name)}">
           <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" ${sheet.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
           <span class="legend-icon" style="background-color: ${legendSheetColor};"><i class="${escHtml(sheet.icon.fa)}"></i></span>
           <span class="legend-sheet-name">${escHtml(sheet.name)}</span>
+          ${renderSheetShortcut(sheet.name, sheet.rawUrl)}
+          ${categoriesToggleHtml}
         </div>
       `;
-      if (sheet.categoryEnabled === true && Array.isArray(sheet.categoryOptions)) {
-        sheet.categoryOptions.forEach((category, categoryIndex) => {
-          const categoryColor = sanitizeLegendColor(category.color);
-          const hasMappings = Array.isArray(category.colorMappings) && category.colorMappings.length > 0;
-          const mappingKey = `${sheet.id}__${category.value.toLowerCase()}`;
-          const mappingRampId = `legend-category-ramp-${sheet.id}-${categoryIndex}`;
-          const rampIsHidden = hiddenCategoryMappings.has(mappingKey);
-          const mappingToggleHtml = hasMappings
-            ? `
-              <button type="button" class="legend-ramp-toggle" data-ramp-id="${escHtml(mappingRampId)}" data-category-ramp-key="${escHtml(mappingKey)}" title="${rampIsHidden ? 'Show colors' : 'Hide colors'}" aria-label="${rampIsHidden ? 'Show colors' : 'Hide colors'}" aria-controls="${escHtml(mappingRampId)}" aria-expanded="${!rampIsHidden}">
-                <i class="fa-solid fa-palette legend-palette-icon${rampIsHidden ? ' legend-palette-icon-outline' : ''}" aria-hidden="true"></i>
-              </button>
-            `
-            : '';
-          itemsHtml += `
-            <div class="legend-item legend-category-item" title="${escHtml(sheet.name)}: ${escHtml(category.value)}">
-              <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" data-category-value="${escHtml(category.value)}" ${category.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
-              <span class="legend-icon" style="background-color: ${categoryColor};"><i class="${escHtml(category.icon.fa)}"></i></span>
-              <span class="legend-sheet-name">${escHtml(category.value)}</span>
-              ${mappingToggleHtml}
-            </div>
+      let categoriesHtml = '';
+      categories.forEach((category, categoryIndex) => {
+        const categoryColor = sanitizeLegendColor(category.color);
+        const hasMappings = Array.isArray(category.colorMappings) && category.colorMappings.length > 0;
+        const mappingKey = `${sheet.id}__${category.value.toLowerCase()}`;
+        const mappingRampId = `legend-category-ramp-${sheet.id}-${categoryIndex}`;
+        const rampIsHidden = hiddenCategoryMappings.has(mappingKey);
+        const mappingToggleHtml = hasMappings
+          ? legendStyleToggle(mappingRampId, rampIsHidden, 'colors',
+            `data-category-ramp-key="${escHtml(mappingKey)}"`)
+          : '';
+        categoriesHtml += `
+          <div class="legend-item legend-category-item" title="${escHtml(sheet.name)}: ${escHtml(category.value)}">
+            <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" data-category-value="${escHtml(category.value)}" ${category.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
+            <span class="legend-icon" style="background-color: ${categoryColor};"><i class="${escHtml(category.icon.fa)}"></i></span>
+            <span class="legend-sheet-name">${escHtml(category.value)}</span>
+            ${mappingToggleHtml}
+          </div>
+        `;
+        if (hasMappings) {
+          const mappingItemsHtml = category.colorMappings.map(mapping => `
+            <li class="legend-subitem">
+              <span class="legend-color-swatch" style="background-color: ${sanitizeLegendColor(mapping.color)};"></span>
+              <span>${escHtml(mapping.value)}</span>
+            </li>
+          `).join('');
+          categoriesHtml += `
+            <ul id="${escHtml(mappingRampId)}" class="legend-subitems legend-category-mappings${rampIsHidden ? ' legend-ramp-hidden' : ''}" aria-label="${escHtml(category.value)} mapped colors">
+              ${mappingItemsHtml}
+            </ul>
           `;
-          if (hasMappings) {
-            const mappingItemsHtml = category.colorMappings.map(mapping => `
-              <li class="legend-subitem">
-                <span class="legend-color-swatch" style="background-color: ${sanitizeLegendColor(mapping.color)};"></span>
-                <span>${escHtml(mapping.value)}</span>
-              </li>
-            `).join('');
-            itemsHtml += `
-              <ul id="${escHtml(mappingRampId)}" class="legend-subitems legend-category-mappings${rampIsHidden ? ' legend-ramp-hidden' : ''}" aria-label="${escHtml(category.value)} mapped colors">
-                ${mappingItemsHtml}
-              </ul>
-            `;
-          }
-        });
+        }
+      });
+      if (categories.length > 0) {
+        itemsHtml += `
+          <div id="${escHtml(categoriesId)}" class="legend-sheet-categories${categoriesHidden ? ' legend-ramp-hidden' : ''}">
+            ${categoriesHtml}
+          </div>
+        `;
       }
     });
     vectorLayers.forEach(entry => {
@@ -8526,11 +8816,8 @@ const ALL_FA_ICONS = [
       }).join('');
       const notice = config.legendNotice?.();
       const rampToggleHtml = hasLegendItems
-        ? `
-            <button type="button" class="legend-ramp-toggle" data-ramp-id="${escHtml(config.id)}" title="${rampIsHidden ? 'Show colors' : 'Hide colors'}" aria-label="${rampIsHidden ? 'Show colors' : 'Hide colors'}" aria-controls="${rampId}" aria-expanded="${!rampIsHidden}">
-              <i class="fa-solid fa-palette legend-palette-icon${rampIsHidden ? ' legend-palette-icon-outline' : ''}" aria-hidden="true"></i>
-            </button>
-          `
+        ? legendStyleToggle(rampId, rampIsHidden, 'colors',
+          `data-third-party-ramp-key="${escHtml(config.id)}"`)
         : '';
       const rampLegendHtml = hasLegendItems
         ? `<ul id="${rampId}" class="legend-subitems${rampIsHidden ? ' legend-ramp-hidden' : ''}">${rampItemsHtml}</ul>`
@@ -8541,6 +8828,7 @@ const ALL_FA_ICONS = [
             <input type="checkbox" class="legend-layer-toggle" data-third-party-layer="${escHtml(layerName)}" checked ${mapIsReadOnly ? 'disabled' : ''} />
             <span class="legend-icon" style="background-color: ${sanitizeLegendColor(config.color)};"><i class="${escHtml(config.icon)}"></i></span>
             <span class="legend-sheet-name">${escHtml(layerName)}</span>
+            ${renderSheetShortcut(layerName, config.sheetUrl)}
             ${rampToggleHtml}
           </div>
           ${rampLegendHtml}
@@ -8549,7 +8837,6 @@ const ALL_FA_ICONS = [
       `;
     });
     div.innerHTML = `
-      <div class="legend-title">Legend</div>
       ${itemsHtml}
       ${thirdPartyItemsHtml}
       <div class="legend-status-section" style="margin-top: 6px; padding-top: 6px; border-top: 1px solid #ddd;">
@@ -8680,6 +8967,50 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Builds a browser-viewable Google Sheets URL from a configured sheet source.
+   *
+   * @param {string} rawUrl Current URL field value, which may be incomplete.
+   * @returns {?string} A Google Sheets browser URL, or null when no shortcut applies.
+   * @post Does not fetch the sheet or change configuration.
+   */
+  function getSheetBrowserUrl(rawUrl) {
+    let url;
+    try {
+      url = new URL(rawUrl);
+    } catch {
+      return null;
+    }
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
+
+    if (url.hostname === 'docs.google.com') {
+      url.pathname = url.pathname.replace(/^\/spreadsheets\/u\/\d+\//, '/spreadsheets/');
+      const published = url.pathname.match(/^\/spreadsheets\/d\/e\/([\w-]+)(?:\/(?:pubhtml|pub))?\/?$/);
+      if (published) {
+        const view = new URL(`https://docs.google.com/spreadsheets/d/e/${published[1]}/pubhtml`);
+        view.search = url.search;
+        view.searchParams.delete('output');
+        view.hash = url.hash;
+        return view.href;
+      }
+      if (!/^\/spreadsheets\/d\/[\w-]+(?:\/|$)/.test(url.pathname)
+          && !(url.pathname === '/spreadsheet/ccc' && url.searchParams.has('key'))) return null;
+    } else if (url.hostname === 'drive.google.com') {
+      if (!/^\/file\/d\/[\w-]+(?:\/|$)/.test(url.pathname)
+          && !(url.pathname === '/open' && url.searchParams.has('key'))) return null;
+    } else {
+      return null;
+    }
+
+    const details = parseGoogleSheetDetails(url.href);
+    if (!details) return null;
+    const view = new URL(`https://docs.google.com/spreadsheets/d/${encodeURIComponent(details.spreadsheetId)}/edit`);
+    view.searchParams.set('gid', details.gid);
+    const resourceKey = url.searchParams.get('resourcekey');
+    if (resourceKey) view.searchParams.set('resourcekey', resourceKey);
+    return view.href;
+  }
+
+  /**
    * fetch google sheet metadata.
    *
    * @pre External identifiers, URLs, files, and authentication state are supplied in the documented shape.
@@ -8761,10 +9092,204 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Converts a Google Sheets RGB color to a six-digit hex color.
+   *
+   * @pre `color` is a Google Sheets color object or any optional value.
+   * @post Returns a normalized `#rrggbb` string for finite RGB channels, or null.
+   * @throws Never throws for malformed optional input.
+   * @param {*} color Google Sheets RGB color object.
+   * @returns {string|null} Normalized hex color or null when RGB channels are absent.
+   */
+  function sheetsRgbToHex(color) {
+    if (!color || typeof color !== 'object') return null;
+    const channels = ['red', 'green', 'blue'].map(channel => Number(color[channel]));
+    if (channels.some(channel => !Number.isFinite(channel))) return null;
+    return '#' + channels.map(channel => {
+      const byte = Math.max(0, Math.min(255, Math.round(channel * 255)));
+      return byte.toString(16).padStart(2, '0');
+    }).join('');
+  }
+
+  /**
+   * Reads a usable category color from a Google Sheets grid cell.
+   *
+   * @pre `cell` is a Sheets API `CellData` object or any optional value.
+   * @post Returns the cell's effective background as `#rrggbb`, or null when it has none.
+   * @invariant White is treated as "no color" because it is the Sheets default fill, so an
+   *            unformatted cell would otherwise render every category as a white marker.
+   * @throws Never throws for malformed optional input.
+   */
+  function sheetsCellCategoryColor(cell) {
+    const color = sheetsRgbToHex(cell && cell.effectiveFormat && cell.effectiveFormat.backgroundColor);
+    return color && color !== '#ffffff' ? color : null;
+  }
+
+  /**
+   * Parse Google's public Sheets editor bootstrap without executing page scripts.
+   *
+   * @pre `html` is an arbitrary response body.
+   * @post Returns parsed bootstrap JSON or null when the response does not contain valid JSON.
+   * @sideEffects None.
+   * @throws Never throws for malformed or unrecognized page data.
+   */
+  function parseGoogleSheetsBootstrap(html) {
+    if (typeof html !== 'string') return null;
+    const marker = 'var bootstrapData = ';
+    const markerIndex = html.indexOf(marker);
+    if (markerIndex < 0) return null;
+    const start = markerIndex + marker.length;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let index = start; index < html.length; index++) {
+      const character = html[index];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (character === '\\') {
+          escaped = true;
+        } else if (character === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (character === '"') {
+        inString = true;
+      } else if (character === '{') {
+        depth++;
+      } else if (character === '}' && --depth === 0) {
+        try {
+          return JSON.parse(html.slice(start, index + 1));
+        } catch {
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Extract dropdown choices and their palette from one Sheets editor column model.
+   *
+   * @pre `columnModel` is untrusted data from the public Sheets editor.
+   * @post Returns choice labels and only colors whose labels also appear in that same column's
+   *       dropdown validation options. Unsupported or ambiguous shapes yield empty collections.
+   * @sideEffects None.
+   * @throws Never throws for malformed editor data.
+   */
+  function parseGoogleSheetsColumnChipPalette(columnModel) {
+    const palettes = [];
+    const seen = new Set();
+    function visit(value) {
+      if (!value || typeof value !== 'object' || seen.has(value)) return;
+      seen.add(value);
+      if (value['1'] === 24 && Array.isArray(value['2']) && Array.isArray(value['6'])) {
+        const values = value['2'].map(option => {
+          let optionModel = option;
+          while (Array.isArray(optionModel)) optionModel = optionModel[0];
+          const encodedValue = optionModel && optionModel['5'];
+          const entry = encodedValue && encodedValue[1];
+          return Array.isArray(entry) && typeof entry[1] === 'string'
+            ? entry[1].trim()
+            : '';
+        }).filter(Boolean);
+        const allowedValues = new Set(values.map(value => value.toLowerCase()));
+        const colors = {};
+        value['6'].forEach(entry => {
+          const encodedLabel = entry && entry[0] && entry[0][0] && entry[0][0]['2'];
+          const label = Array.isArray(encodedLabel) && typeof encodedLabel[1] === 'string'
+            ? encodedLabel[1].trim()
+            : '';
+          const encodedColor = entry && entry[1];
+          const packedColor = Array.isArray(encodedColor) ? encodedColor[1] : null;
+          if (!label || !allowedValues.has(label.toLowerCase()) ||
+              !Number.isInteger(packedColor) || packedColor < 0 || packedColor > 0xffffff) {
+            return;
+          }
+          colors[label.toLowerCase()] = `#${packedColor.toString(16).padStart(6, '0')}`;
+        });
+        if (values.length > 0) palettes.push({ values, colors });
+      }
+      Object.values(value).forEach(visit);
+    }
+    visit(columnModel);
+    return palettes.length === 1 ? palettes[0] : { values: [], colors: {} };
+  }
+
+  /**
+   * Read dropdown choices and chip colors from a public sheet's editor bootstrap data.
+   *
+   * @pre `bootstrap` is parsed JSON and `gid`/`columnIndex` identify the requested tab/column.
+   * @post Returns a dropdown palette only when the page's active tab matches `gid` and the
+   *       palette is structurally associated with `columnIndex`; otherwise returns empty lists.
+   * @invariant The response's grid ID, column index, and dropdown-option labels must all match.
+   * @sideEffects None.
+   * @throws Never throws for unsupported or malformed private editor data.
+   */
+  function parseGoogleSheetsChipPalette(bootstrap, gid, columnIndex) {
+    if (!bootstrap || typeof bootstrap !== 'object' ||
+        Number(bootstrap.gridId) !== Number(gid) || !Number.isInteger(columnIndex) ||
+        columnIndex < 0) return { values: [], colors: {} };
+    const snapshots = bootstrap.changes && bootstrap.changes.topsnapshot;
+    if (!Array.isArray(snapshots)) return { values: [], colors: {} };
+    for (const snapshot of snapshots) {
+      if (!Array.isArray(snapshot) || typeof snapshot[1] !== 'string') continue;
+      let gridModel;
+      try {
+        gridModel = JSON.parse(snapshot[1]);
+      } catch {
+        continue;
+      }
+      // This is the current public editor's grid-column model path. Treat it as optional:
+      // Google does not document this bootstrap format, so a schema change falls back safely.
+      const columns = gridModel && gridModel[3] && gridModel[3][0] &&
+        gridModel[3][0][8] && gridModel[3][0][8][2];
+      if (!Array.isArray(columns)) continue;
+      const columnModel = columns.find(column =>
+        Array.isArray(column) && column[0] === columnIndex
+      );
+      if (!columnModel) continue;
+      return parseGoogleSheetsColumnChipPalette(columnModel[2]);
+    }
+    return { values: [], colors: {} };
+  }
+
+  /**
+   * Fetch a public Google Sheets editor page and read its category dropdown chip colors.
+   *
+   * @pre `spreadsheetId`, `gid`, and `columnIndex` identify the source sheet and category column.
+   * @post Returns verified dropdown values/colors, or empty values if the sheet is private or
+   *       Google's undocumented editor payload is unavailable or unrecognized.
+   * @param {AbortSignal} [signal] Optional cancellation for the caller's activation.
+   * @sideEffects Performs a credential-free request to the public Sheets editor.
+   * @throws Never throws for network or payload failures; the caller has other color fallbacks.
+   */
+  async function fetchPublicSheetChipColors(spreadsheetId, gid, columnIndex, signal) {
+    const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/edit?gid=${encodeURIComponent(gid)}`;
+    try {
+      const response = await fetch(url, {
+        credentials: 'omit',
+        signal,
+        headers: { 'Accept': 'text/html' }
+      });
+      if (!response.ok) return { values: [], colors: {} };
+      const bootstrap = parseGoogleSheetsBootstrap(await response.text());
+      return parseGoogleSheetsChipPalette(bootstrap, gid, columnIndex);
+    } catch (err) {
+      if (!signal?.aborted) console.warn('Could not read public Google Sheets dropdown colors:', err);
+      return { values: [], colors: {} };
+    }
+  }
+
+  /**
    * fetch google sheet column options.
    *
    * @pre External identifiers, URLs, files, and authentication state are supplied in the documented shape.
-   * @post Returns validated external data or completes the requested synchronization/UI operation.
+   * @post Returns an array of distinct dropdown options and current cell values from the column
+   *       (excluding its header row). The array's `categoryColors` property maps each lowercase
+   *       value to the non-white effective background of a cell holding it (conditional formatting
+   *       included); dropdown-range source cells take precedence over cells in the column.
+   *       Dropdown chip colors are fetched separately from the public editor when available.
    * @sideEffects May perform network or file I/O and update application state, the map, or status UI.
    * @throws {Error} Throws/rejects on invalid responses, authentication failures, or unavailable dependencies; no failure is silently discarded.
    */
@@ -8777,7 +9302,7 @@ const ALL_FA_ICONS = [
     const sheetTitle = getGoogleSheetTitle(metadata, gid);
     const column = colLetter(columnIndex);
     const range = `'${sheetTitle.replace(/'/g, "''")}'!${column}:${column}`;
-    const fields = 'sheets(data(rowData(values(dataValidation(condition(type,values(userEnteredValue)))))))';
+    const fields = 'sheets(data(rowData(values(formattedValue,effectiveFormat(backgroundColor(red,green,blue)),dataValidation(condition(type,values(userEnteredValue)))))))';
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?includeGridData=true&ranges=${encodeURIComponent(range)}&fields=${encodeURIComponent(fields)}`;
     const response = await fetch(url, {
       headers: {
@@ -8797,27 +9322,39 @@ const ALL_FA_ICONS = [
       : [];
     const options = new Set();
     const rangeReferences = new Set();
-    rows.forEach(row => {
-      const validation = row.values && row.values[0] && row.values[0].dataValidation;
+    const categoryColors = {};
+    rows.forEach((row, rowIndex) => {
+      const cell = row && row.values && row.values[0] ? row.values[0] : null;
+      const validation = cell && cell.dataValidation;
       const condition = validation && validation.condition;
-      if (!condition || !Array.isArray(condition.values)) return;
-      condition.values.forEach(option => {
-        const value = option && option.userEnteredValue;
-        if (typeof value !== 'string' || !value.trim()) return;
-        if (condition.type === 'ONE_OF_RANGE') {
-          rangeReferences.add(value.trim());
-        } else {
-          options.add(value.trim());
+      if (condition && Array.isArray(condition.values)) {
+        condition.values.forEach(option => {
+          const value = option && option.userEnteredValue;
+          if (typeof value !== 'string' || !value.trim()) return;
+          if (condition.type === 'ONE_OF_RANGE') {
+            rangeReferences.add(value.trim());
+          } else {
+            options.add(value.trim());
+          }
+        });
+      }
+      // Row 0 is the column header, not a category value.
+      if (cell && rowIndex > 0) {
+        const value = typeof cell.formattedValue === 'string' ? cell.formattedValue.trim() : '';
+        if (value) {
+          options.add(value);
+          const color = sheetsCellCategoryColor(cell);
+          if (color) categoryColors[value.toLowerCase()] = color;
         }
-      });
+      }
     });
 
     for (const reference of rangeReferences) {
       const sourceRange = reference.includes('!')
         ? reference
         : `'${sheetTitle.replace(/'/g, "''")}'!${reference}`;
-      const valuesUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(sourceRange)}?valueRenderOption=FORMATTED_VALUE`;
-      const valuesResponse = await fetch(valuesUrl, {
+      const rangeUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?includeGridData=true&ranges=${encodeURIComponent(sourceRange)}&fields=${encodeURIComponent('sheets(data(rowData(values(formattedValue,effectiveFormat(backgroundColor(red,green,blue))))))')}`;
+      const valuesResponse = await fetch(rangeUrl, {
         headers: {
           'Authorization': `Bearer ${accessToken}`,
           'Accept': 'application/json'
@@ -8829,19 +9366,29 @@ const ALL_FA_ICONS = [
       }
       const rangeData = await valuesResponse.json();
       if (!rangeData || typeof rangeData !== 'object' ||
-          (rangeData.values !== undefined && !Array.isArray(rangeData.values))) {
+          (rangeData.sheets !== undefined && !Array.isArray(rangeData.sheets))) {
         console.warn('Google Sheets dropdown range response was invalid.');
         continue;
       }
-      (rangeData.values || []).forEach(row => {
-        (Array.isArray(row) ? row : [row]).forEach(value => {
-          if (value !== undefined && value !== null && String(value).trim()) {
-            options.add(String(value).trim());
-          }
+      const rangeRows = rangeData.sheets && rangeData.sheets[0] && rangeData.sheets[0].data &&
+        rangeData.sheets[0].data[0] && rangeData.sheets[0].data[0].rowData
+        ? rangeData.sheets[0].data[0].rowData
+        : [];
+      rangeRows.forEach(row => {
+        ((row && row.values) || []).forEach(cell => {
+          const value = cell && typeof cell.formattedValue === 'string'
+            ? cell.formattedValue.trim()
+            : '';
+          if (!value) return;
+          options.add(value);
+          const color = sheetsCellCategoryColor(cell);
+          if (color) categoryColors[value.toLowerCase()] = color;
         });
       });
     }
-    return Array.from(options);
+    const result = Array.from(options);
+    result.categoryColors = categoryColors;
+    return result;
   }
 
   /**
@@ -9970,9 +10517,9 @@ const ALL_FA_ICONS = [
    * @param {object} sheet Sheet whose category configuration should be extended.
    * @param {Array<Array<*>>} rows Header row followed by sheet data rows.
    * @returns {boolean} Whether at least one category style entry was added.
-   * @pre Category styling is enabled and the sheet has a valid category column.
+   * @pre Category styling is enabled and the sheet has a valid category column and icon.
    * @post Existing category styles are preserved and observed values receive
-   *       deterministic default icon/color styles when not already configured.
+   *       the current sheet icon and a palette color when not already configured.
    * @sideEffects Updates `sheet.categoryOptions`.
    */
   function ensureCategoryOptionsFromRows(sheet, rows) {
@@ -9994,7 +10541,7 @@ const ALL_FA_ICONS = [
       const optionIndex = categoryOptions.length;
       categoryOptions.push({
         value,
-        icon: ICON_OPTIONS[optionIndex % ICON_OPTIONS.length],
+        icon: sheet.icon,
         color: COLOR_PALETTE[optionIndex % COLOR_PALETTE.length],
         visible: true,
         colorMappingColumn: null,
@@ -10071,19 +10618,15 @@ const ALL_FA_ICONS = [
   document.addEventListener('click', function (e) {
     const toggle = e.target && e.target.closest ? e.target.closest('.legend-ramp-toggle') : null;
     if (!toggle) return;
-    const rampId = toggle.dataset.rampId;
-    const ramp = document.getElementById(`legend-ramp-${rampId}`);
-    const targetRamp = ramp || document.getElementById(rampId);
-    if (!targetRamp) return;
-    const isHidden = targetRamp.classList.toggle('legend-ramp-hidden');
-    const categoryRampKey = toggle.dataset.categoryRampKey;
-    if (categoryRampKey) {
-      hiddenCategoryMappings[isHidden ? 'add' : 'delete'](categoryRampKey);
-    } else {
-      hiddenThirdPartyRamps[isHidden ? 'add' : 'delete'](rampId);
-    }
-    const actionLabel = isHidden ? 'Show colors' : 'Hide colors';
-    toggle.innerHTML = `<i class="fa-solid fa-palette legend-palette-icon${isHidden ? ' legend-palette-icon-outline' : ''}" aria-hidden="true"></i>`;
+    const targetBlock = document.getElementById(toggle.dataset.rampId);
+    if (!targetBlock) return;
+    const isHidden = targetBlock.classList.toggle('legend-ramp-hidden');
+    const { categoryRampKey, sheetCategoriesKey, thirdPartyRampKey } = toggle.dataset;
+    const [hiddenSet, key] = categoryRampKey !== undefined ? [hiddenCategoryMappings, categoryRampKey]
+      : sheetCategoriesKey !== undefined ? [hiddenSheetCategories, sheetCategoriesKey]
+        : [hiddenThirdPartyRamps, thirdPartyRampKey];
+    hiddenSet[isHidden ? 'add' : 'delete'](key);
+    const actionLabel = `${isHidden ? 'Show' : 'Hide'} ${toggle.dataset.toggleSubject}`;
     toggle.title = actionLabel;
     toggle.setAttribute('aria-label', actionLabel);
     toggle.setAttribute('aria-expanded', String(!isHidden));
@@ -10460,6 +11003,7 @@ const ALL_FA_ICONS = [
     });
     updateSheetFreshnessUI();
     updateMapAlerts();
+    updateMapSheetInformation();
   }
 
   /**
@@ -10549,7 +11093,7 @@ const ALL_FA_ICONS = [
     let state = sheetRefreshStates.get(sheet.id);
     const snapshotRows = !state && Array.isArray(sheet.lastRows) ? sheet.lastRows : null;
     if (!state) {
-      state = { source, lastSuccessAt: null, error: '', pending: null };
+      state = { source, plot: null, lastSuccessAt: null, error: '', pending: null };
       sheetRefreshStates.set(sheet.id, state);
     }
     if (state.source !== source) throw new Error('Sheet source changed before refresh.');
@@ -10563,12 +11107,19 @@ const ALL_FA_ICONS = [
         if (snapshotRows && !Array.isArray(rowsOverride)) {
           const cachedStats = await plotSheetRows(sheet, snapshotRows, undefined, isCurrent);
           if (!cachedStats || !isCurrent()) return null;
+          state.plot = cachedStats;
+          updateMapSheetInformation();
         }
         const rows = Array.isArray(rowsOverride) ? rowsOverride : await fetchSheetRows(sheet);
         const activeSheet = sheets.find(candidate =>
           candidate.id === sheet.id && sheetRefreshSource(candidate) === source
         );
         if (!activeSheet || sheetRefreshStates.get(sheet.id) !== state) return null;
+        if (isLiveFetch && rows.length > 0) {
+          resolveSheetColumnMapping(activeSheet, rows[0]);
+          await syncSheetSourcedCategories(activeSheet, rows);
+          if (!isCurrent()) return null;
+        }
         if (fieldTeamMode) {
           resolveSheetColumnMapping(activeSheet, rows[0]);
           fieldTeamAssignmentColumn = findFieldTeamAssignmentColumn(activeSheet.headers);
@@ -10579,11 +11130,13 @@ const ALL_FA_ICONS = [
         if (!stats || !isCurrent()) return null;
         removeObsoleteSheetMarkers(sheet.id, keys);
         sheets.find(candidate => candidate.id === sheet.id).lastRows = rows;
+        state.plot = stats;
         if (isLiveFetch) {
           state.lastSuccessAt = Date.now();
           state.error = '';
         }
         updateMapAlerts();
+        updateMapSheetInformation();
         return stats;
       } catch (err) {
         if (sheetRefreshStates.get(sheet.id) === state) {
@@ -10627,7 +11180,6 @@ const ALL_FA_ICONS = [
       const stats = await refreshSheetData(sheet, rowsOverride);
       if (!stats) return;
 
-      const now = new Date().toLocaleTimeString();
       if (fieldTeamMode) {
         if (!fieldTeamDetailsBackdrop.classList.contains('hidden')) {
           closeFieldTeamIncidentDetails();
@@ -10652,16 +11204,11 @@ const ALL_FA_ICONS = [
           fieldTeamNotice.classList.toggle('hidden', warnings.length === 0);
         }
         const incidentLabel = stats.count === 1 ? 'incident' : 'incidents';
-        setStatus(`Updated ${now} · ${stats.count} ${incidentLabel}`);
+        setStatus(`Updated ${new Date().toLocaleTimeString()} · ${stats.count} ${incidentLabel}`);
       } else {
-        setStatusWithUnmatchedLocations(
-          (Array.isArray(rowsOverride)
-            ? `Replotted cached data for "${sheet.name}" — `
-            : `Refreshed "${sheet.name}" at ${now} — `) +
-          `${stats.count} incident(s): ` +
-          `${stats.open} open, ${stats.closed} closed`,
-          stats.unmatchedLocations
-        );
+        setStatus(Array.isArray(rowsOverride)
+          ? `Replotted cached data for "${sheet.name}".`
+          : `Refreshed "${sheet.name}".`);
       }
       syncSharedMapAfterLocalChange('sheet-refresh');
     } catch (err) {
@@ -11258,22 +11805,12 @@ const ALL_FA_ICONS = [
     if (validSheets.length === 0) return { success: true };
 
     try {
-      setStatus('Fetching data…');
-      let totalOpen = 0;
-      let totalClosed = 0;
-      let totalIncidents = 0;
-      const totalUnmatchedLocations = [];
       const sheetErrors = [];
 
       for (const sheet of validSheets) {
         try {
           if (!sheets.includes(sheet)) continue;
-          const stats = await refreshSheetData(sheet);
-          if (!stats) continue;
-          totalOpen += stats.open;
-          totalClosed += stats.closed;
-          totalUnmatchedLocations.push(...stats.unmatchedLocations);
-          totalIncidents += stats.count;
+          await refreshSheetData(sheet);
         } catch (sheetErr) {
           console.error(`Error fetching sheet "${sheet.name}":`, sheetErr);
           sheetErrors.push(`Could not load "${sheet.name}": ${sheetErr.message}`);
@@ -11283,24 +11820,7 @@ const ALL_FA_ICONS = [
       updateMapAlerts();
 
       if (sheetErrors.length > 0) {
-        const message = sheetErrors.join(' ');
-        setStatus(message);
-        return { success: false, message };
-      }
-
-      const now = new Date().toLocaleTimeString();
-      if (validSheets.length > 1) {
-        setStatusWithUnmatchedLocations(
-          `Last update: ${now} — ${totalIncidents} incident(s) across ${validSheets.length} sheets: ` +
-          `${totalOpen} open, ${totalClosed} closed`,
-          totalUnmatchedLocations
-        );
-      } else {
-        setStatusWithUnmatchedLocations(
-          `Last update: ${now} — ${totalIncidents} incident(s): ` +
-          `${totalOpen} open, ${totalClosed} closed`,
-          totalUnmatchedLocations
-        );
+        return { success: false, message: sheetErrors.join(' ') };
       }
       syncSharedMapAfterLocalChange('sheet-refresh');
       return { success: true };
@@ -11379,8 +11899,9 @@ const ALL_FA_ICONS = [
   /**
    * Normalize a preset sheet, including optional column-header selectors.
    *
-   * @pre `value` may define string `columnHeaders` names for address, status, label, category, and severity fields.
+   * @pre `value` is a raw or previously normalized preset sheet, or is absent.
    * @post Returns a runtime sheet with trimmed header selectors; malformed optional values use defaults.
+   *       Sheet-sourced presets keep predefined categories as custom options, not active styles.
    * @sideEffects Allocates a sheet id and records invalid style fields in the warnings Set.
    * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
    */
@@ -11410,6 +11931,15 @@ const ALL_FA_ICONS = [
     restored.icon = normalizeStyleIcon(value ? value.icon : undefined, restored.icon, `sheets[${index}].icon`, warnings);
     restored.color = normalizeStyleColor(value ? value.color : undefined, restored.color, `sheets[${index}].color`, warnings);
     restored.categoryOptions = normalizeCategoryOptions(value && value.categoryOptions, `sheets[${index}].categoryOptions`, warnings);
+    restored.categorySource = normalizeCategorySource(value && value.categorySource);
+    if (restored.categorySource === 'sheet') {
+      // Applying a loaded preset normalizes it again, after its custom styles
+      // have already been stashed.
+      restored.customCategoryOptions = Array.isArray(value.customCategoryOptions)
+        ? normalizeCategoryOptions(value.customCategoryOptions, `sheets[${index}].customCategoryOptions`, warnings)
+        : restored.categoryOptions;
+      restored.categoryOptions = [];
+    }
     restored.severityEnabled = value && value.severityEnabled === true;
     if (Array.isArray(value && value.severityLevels)) {
       restored.severityLevels = value.severityLevels
@@ -11865,11 +12395,13 @@ const ALL_FA_ICONS = [
    * @pre `sheet.categoryOptions` is an array of option objects or omitted. Each option object
    *      may include `{ value, icon, color, visible, colorMappingColumn, colorMappings,
    *      colorMappingScheme, colorMappingBaseColor }`; only `value` is required to preserve
-   *      an existing option. `values` is an array-like list of observed category values.
+   *      an existing option. `sheet.icon` is a valid style icon, and `values` is an array-like
+   *      list of observed category values.
    * @post `sheet.categoryOptions` is replaced with one option per non-empty category value.
    *       Existing options are kept in their original order and reused as-is when their
    *       `value` matches case-insensitively (first match wins). Observed values that are not
-   *       already present are appended in first-seen order with default icon/color settings.
+   *       already present are appended in first-seen order with the current sheet icon and
+   *       a palette color.
    * @invariant Matching is case-insensitive; duplicates from existing options and observed
    *            values collapse to a single option keyed by lowercase trimmed value.
    * @sideEffects Replaces `sheet.categoryOptions` with the merged options array.
@@ -11913,7 +12445,7 @@ const ALL_FA_ICONS = [
       const existing = previousByValue.get(value.toLowerCase());
       return existing || {
         value,
-        icon: ICON_OPTIONS[index % ICON_OPTIONS.length],
+        icon: sheet.icon,
         color: COLOR_PALETTE[index % COLOR_PALETTE.length],
         visible: true,
         colorMappingColumn: null,
@@ -11922,6 +12454,140 @@ const ALL_FA_ICONS = [
         colorMappingBaseColor: COLOR_PALETTE[index % COLOR_PALETTE.length]
       };
     });
+  }
+
+  /**
+   * Replace a sheet's categories with the values and colors read from its Google Sheet.
+   *
+   * @pre `sheet.categorySource` is 'sheet'. `values` is an array-like list of observed category
+   *      values; `categoryColors` maps lowercase values to hex colors and may be empty.
+   * @post `sheet.categoryOptions` holds exactly one option per distinct non-empty value, in
+   *       first-seen order. Each uses its sheet color, or a palette default when the sheet has
+   *       none, and the sheet's own icon. Predefined categories and colors are not consulted.
+   * @invariant Category legend visibility carries over for values that remain in the dropdown;
+   *            predefined icons, colors, and per-category value-color mappings do not.
+   * @sideEffects Replaces `sheet.categoryOptions`.
+   * @throws Never throws for malformed optional values; empty values are skipped.
+   * @param {Object} sheet Sheet configuration object.
+   * @param {Array<*>} values Category values from dropdown metadata or sheet rows.
+   * @param {Object<string,string>} [categoryColors] Lowercase category value to hex color.
+   * @returns {void}
+   */
+  function replaceCategoryOptionsFromSheet(sheet, values, categoryColors = {}) {
+    const colors = categoryColors && typeof categoryColors === 'object' ? categoryColors : {};
+    const previousByValue = new Map();
+    (Array.isArray(sheet.categoryOptions) ? sheet.categoryOptions : []).forEach(option => {
+      const key = option && typeof option.value === 'string' ? option.value.trim().toLowerCase() : '';
+      if (key && !previousByValue.has(key)) previousByValue.set(key, option);
+    });
+    const seenValues = new Set();
+    const nextOptions = [];
+    Array.from(values || []).forEach(rawValue => {
+      const value = String(rawValue === null || rawValue === undefined ? '' : rawValue).trim();
+      const key = value.toLowerCase();
+      if (!value || seenValues.has(key)) return;
+      seenValues.add(key);
+      const index = nextOptions.length;
+      const previous = previousByValue.get(key);
+      const color = normalizeHexColor(colors[key]) || COLOR_PALETTE[index % COLOR_PALETTE.length];
+      nextOptions.push({
+        value,
+        icon: sheet.icon,
+        color,
+        visible: previous ? previous.visible !== false : true,
+        colorMappingColumn: null,
+        colorMappings: [],
+        colorMappingScheme: 'monochromatic',
+        colorMappingBaseColor: color
+      });
+    });
+    sheet.categoryOptions = nextOptions;
+  }
+
+  /**
+   * Switch where a sheet's categories and colors come from.
+   *
+   * @pre `source` is 'custom' or 'sheet'.
+   * @post In 'sheet' mode the custom categories are stashed in `sheet.customCategoryOptions` and
+   *       `sheet.categoryOptions` is emptied until the sheet is read. In 'custom' mode the stashed
+   *       custom categories are restored. Switching to the current source is a no-op.
+   * @sideEffects Mutates `sheet.categorySource`, `sheet.categoryOptions`, and
+   *              `sheet.customCategoryOptions`.
+   * @throws {Error} When `source` is not a recognized category source.
+   */
+  function setSheetCategorySource(sheet, source) {
+    if (source !== 'custom' && source !== 'sheet') {
+      throw new Error(`Unknown category source: ${source}`);
+    }
+    if (normalizeCategorySource(sheet.categorySource) === source) return;
+    if (source === 'sheet') {
+      sheet.customCategoryOptions = Array.isArray(sheet.categoryOptions) ? sheet.categoryOptions : [];
+      sheet.categoryOptions = [];
+    } else {
+      sheet.categoryOptions = Array.isArray(sheet.customCategoryOptions) ? sheet.customCategoryOptions : [];
+      sheet.customCategoryOptions = null;
+    }
+    sheet.categorySource = source;
+  }
+
+  /**
+   * Read a category column's dropdown options and preferred colors from Sheets.
+   *
+   * @pre `categoryColumn` is a non-negative column index on `sheet`.
+   * @post Resolves `{ values, colors }`. Public dropdown palettes are attempted without sign-in;
+   *       signed-in users also get API values and cell fills. Callers fall back to row values.
+   * @sideEffects Performs credential-free public editor requests and optional Sheets API requests.
+   * @throws Never rejects; lookup failures fall back to other available sources.
+   */
+  async function fetchSheetCategoryDropdown(sheet, categoryColumn) {
+    const details = parseGoogleSheetDetails(sheet.rawUrl);
+    if (!details) return { values: [], colors: {} };
+    const chipData = await fetchPublicSheetChipColors(
+      details.spreadsheetId,
+      details.gid,
+      categoryColumn
+    );
+    let values = chipData.values;
+    const colors = { ...chipData.colors };
+    if (isGoogleAuthenticated()) {
+      try {
+        const apiValues = await fetchGoogleSheetColumnOptions(
+          details.spreadsheetId,
+          details.gid,
+          categoryColumn,
+          googleAccessToken
+        );
+        values = Array.from(new Set([...values, ...apiValues]));
+        Object.assign(colors, apiValues.categoryColors || {});
+        // Dropdown chip fills are the selected source when Google exposes them.
+        Object.assign(colors, chipData.colors);
+      } catch (err) {
+        console.warn(`Could not read dropdown options for "${sheet.name}":`, err);
+      }
+    }
+    return { values, colors };
+  }
+
+  /**
+   * Refresh sheet-sourced categories as part of a live sheet load.
+   *
+   * @pre `rows` is the freshly fetched header row followed by data rows, and the sheet's column
+   *      mapping has been resolved against that header.
+   * @post When categories are enabled and sourced from the sheet, `sheet.categoryOptions` is
+   *       replaced from dropdown choices and chip colors, then API cell fills or `rows`.
+   *       Sheets with custom categories are left unchanged.
+   * @sideEffects May perform Sheets API requests and replaces `sheet.categoryOptions`.
+   * @throws Never rejects; lookup failures fall back to row values.
+   */
+  async function syncSheetSourcedCategories(sheet, rows) {
+    if (sheet.categoryEnabled !== true || normalizeCategorySource(sheet.categorySource) !== 'sheet') return;
+    const categoryColumn = sheet.columnMapping && sheet.columnMapping.category;
+    if (!Number.isInteger(categoryColumn) || categoryColumn < 0) return;
+    let { values, colors } = await fetchSheetCategoryDropdown(sheet, categoryColumn);
+    if (values.length === 0) values = getUniqueColumnValues(rows, categoryColumn);
+    if (normalizeCategorySource(sheet.categorySource) !== 'sheet' ||
+        sheet.columnMapping.category !== categoryColumn) return;
+    replaceCategoryOptionsFromSheet(sheet, values, colors);
   }
 
   /**
@@ -11936,13 +12602,14 @@ const ALL_FA_ICONS = [
     if (!container) return;
     container.innerHTML = '';
     const disabled = options.disabled === true;
+    const fromSheet = normalizeCategorySource(sheet.categorySource) === 'sheet';
     if (!sheet.columnMapping || sheet.columnMapping.category === null ||
         sheet.columnMapping.category === undefined || sheet.categoryOptions.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'category-style-empty';
       empty.textContent = sheet.columnMapping && sheet.columnMapping.category !== null &&
         sheet.columnMapping.category !== undefined
-        ? 'No dropdown options were found for this column.'
+        ? (fromSheet ? 'No category values were found in this column.' : 'No dropdown options were found for this column.')
         : 'Select a Category column to configure per-option styles.';
       container.appendChild(empty);
       return;
@@ -11961,13 +12628,17 @@ const ALL_FA_ICONS = [
       const appearanceButton = document.createElement('button');
       appearanceButton.type = 'button';
       appearanceButton.className = 'category-style-appearance';
-      appearanceButton.title = 'Customize category icon and color';
-      appearanceButton.setAttribute('aria-label', `Customize ${option.value} category icon and color`);
-      appearanceButton.disabled = disabled;
+      appearanceButton.title = fromSheet
+        ? 'Color comes from the Google Sheet; the icon follows the sheet icon'
+        : 'Customize category icon and color';
+      appearanceButton.setAttribute('aria-label', fromSheet
+        ? `${option.value} category color from the Google Sheet`
+        : `Customize ${option.value} category icon and color`);
+      appearanceButton.disabled = disabled || fromSheet;
       appearanceButton.style.backgroundColor = option.color;
       appearanceButton.innerHTML = `<i class="${escHtml(option.icon.fa)}"></i>`;
       appearanceButton.addEventListener('click', function () {
-        if (!disabled) {
+        if (!disabled && !fromSheet) {
           openStyleModal({
             kind: 'category',
             sheet,
@@ -11984,9 +12655,9 @@ const ALL_FA_ICONS = [
       mappingButton.innerHTML = '<i class="fa-solid fa-palette"></i> Colors';
       mappingButton.title = 'Configure column value colors for this category';
       mappingButton.setAttribute('aria-label', `Configure column value colors for ${option.value}`);
-      mappingButton.disabled = disabled;
+      mappingButton.disabled = disabled || fromSheet;
       mappingButton.addEventListener('click', function () {
-        if (!disabled) openCategoryColorMappingModal(sheet, option, mappingButton);
+        if (!disabled && !fromSheet) openCategoryColorMappingModal(sheet, option, mappingButton);
       });
 
       item.appendChild(appearanceButton);
@@ -12174,6 +12845,11 @@ const ALL_FA_ICONS = [
     function handleIconSelect(newIcon) {
       if (isClosedColor) return;
       source.icon = newIcon;
+      // Sheet-sourced categories have no icons of their own; they follow the sheet icon.
+      if (target.kind === 'sheet' && normalizeCategorySource(source.categorySource) === 'sheet' &&
+          Array.isArray(source.categoryOptions)) {
+        source.categoryOptions.forEach(option => { option.icon = newIcon; });
+      }
       updateStyleModalPreview(target);
       if (target.sheet) refreshSheetMarkerStyles(target.sheet);
       updateLegend();
@@ -12769,20 +13445,8 @@ const ALL_FA_ICONS = [
     }
 
     if (statusEl) statusEl.textContent = 'Reading dropdown options…';
-    let values = [];
-    const details = parseGoogleSheetDetails(sheet.rawUrl);
-    if (details && isGoogleAuthenticated()) {
-      try {
-        values = await fetchGoogleSheetColumnOptions(
-          details.spreadsheetId,
-          details.gid,
-          categoryColumn,
-          googleAccessToken
-        );
-      } catch (err) {
-        console.warn(`Could not read dropdown options for "${sheet.name}":`, err);
-      }
-    }
+    const fromSheet = normalizeCategorySource(sheet.categorySource) === 'sheet';
+    let { values, colors: categoryColors } = await fetchSheetCategoryDropdown(sheet, categoryColumn);
 
     if (values.length === 0) {
       let rows = fallbackRows || sheet.lastRows || sheet.importedRows;
@@ -12797,13 +13461,24 @@ const ALL_FA_ICONS = [
     }
 
     if (sheet.columnMapping.category !== categoryColumn) return;
-    updateCategoryOptions(sheet, values);
+    // The source may have been switched while the lookup was in flight.
+    if ((normalizeCategorySource(sheet.categorySource) === 'sheet') !== fromSheet) return;
+    if (fromSheet) {
+      replaceCategoryOptionsFromSheet(sheet, values, categoryColors);
+    } else {
+      updateCategoryOptions(sheet, values);
+    }
     renderCategoryStyles(stylesEl, sheet, null, { disabled: mapIsReadOnly });
+    refreshSheetMarkerStyles(sheet);
     updateLegend();
     if (statusEl) {
-      statusEl.textContent = values.length > 0
-        ? `${values.length} option${values.length === 1 ? '' : 's'} found`
-        : 'No options found';
+      const coloredCount = fromSheet
+        ? sheet.categoryOptions.filter(option => categoryColors[option.value.toLowerCase()]).length
+        : 0;
+      statusEl.textContent = values.length === 0
+        ? 'No options found'
+        : `${values.length} option${values.length === 1 ? '' : 's'} found` +
+          (fromSheet ? `; ${coloredCount} with sheet colors` : '');
     }
   }
 
@@ -12871,13 +13546,19 @@ const ALL_FA_ICONS = [
       <div class="sheet-freshness-status hidden" data-sheet-id="${escHtml(sheet.id)}" role="status" aria-live="polite"></div>
 
       <label class="field-label">Google Sheet URL</label>
-      <input
-        class="text-input sheet-url-input"
-        type="url"
-        placeholder="https://docs.google.com/spreadsheets/d/…"
-        value="${escHtml(sheet.rawUrl)}"
-        autocomplete="off"
-      />
+      <div class="sheet-url-row">
+        <input
+          class="text-input sheet-url-input"
+          type="url"
+          placeholder="https://docs.google.com/spreadsheets/d/…"
+          value="${escHtml(sheet.rawUrl)}"
+          autocomplete="off"
+        />
+        <a class="sheet-open-link hidden" target="_blank" rel="noopener noreferrer"
+           title="Open Google Sheet in a new tab" aria-label="Open Google Sheet in a new tab">
+          <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+        </a>
+      </div>
 
       <div class="column-mapping-header">
         <label class="field-label" style="margin-bottom: 0;">Sheet Columns</label>
@@ -12916,16 +13597,17 @@ const ALL_FA_ICONS = [
           This sheet has categories
         </label>
         <div class="category-options-body hidden">
+          <label class="sub-field-label">Categories and colors</label>
+          <select class="select-input category-source-select">
+            <option value="custom">Custom categories and colors</option>
+            <option value="sheet">From the Google Sheet</option>
+          </select>
+          <div class="category-options-note category-source-note"></div>
           <div class="category-options-header">
             <label class="sub-field-label">Category column</label>
             <span class="category-detect-status"></span>
           </div>
           <select class="select-input col-category-select"></select>
-          <div class="category-options-note">
-            Select a dropdown column to assign a FontAwesome icon and background color to each option.
-            Use an option’s <strong>Colors</strong> button to map another column’s values to marker colors.
-            Sign in with Google to read its configured dropdown choices.
-          </div>
           <div class="category-style-container"></div>
         </div>
       </div>
@@ -12936,6 +13618,7 @@ const ALL_FA_ICONS = [
     const closedColorPreview = card.querySelector('.closed-color-preview');
     const nameInput      = card.querySelector('.sheet-name-input');
     const urlInput       = card.querySelector('.sheet-url-input');
+    const openLink       = card.querySelector('.sheet-open-link');
     const refreshBtn     = card.querySelector('.btn-refresh-sheet');
     const removeBtn      = card.querySelector('.btn-remove-sheet');
     const addrSelect     = card.querySelector('.col-address-select');
@@ -12945,9 +13628,11 @@ const ALL_FA_ICONS = [
     const categorySelect = card.querySelector('.col-category-select');
     const categoryEnabledInput = card.querySelector('.category-enabled-input');
     const categoryBody = card.querySelector('.category-options-body');
+    const categorySourceSelect = card.querySelector('.category-source-select');
+    const categorySourceNote = card.querySelector('.category-source-note');
 
     if (mapIsReadOnly) {
-      [nameInput, urlInput, refreshBtn, removeBtn, addrSelect, statusSelect, labelSelect, closedStatusValuesInput, categorySelect, categoryEnabledInput, closedColorPreview].forEach(el => {
+      [nameInput, urlInput, refreshBtn, removeBtn, addrSelect, statusSelect, labelSelect, closedStatusValuesInput, categorySelect, categoryEnabledInput, categorySourceSelect, closedColorPreview].forEach(el => {
         if (el) el.disabled = true;
       });
     }
@@ -12968,9 +13653,21 @@ const ALL_FA_ICONS = [
     });
 
     let debounceTimer = null;
+    function updateOpenLink() {
+      const href = getSheetBrowserUrl(urlInput.value);
+      if (href) {
+        openLink.href = href;
+      } else {
+        openLink.removeAttribute('href');
+      }
+      openLink.classList.toggle('hidden', !href);
+    }
+    updateOpenLink();
+
     function triggerDetection(immediate) {
       sheet.rawUrl = urlInput.value.trim();
       sheet.csvUrl = toCsvUrl(sheet.rawUrl);
+      updateOpenLink();
       clearTimeout(debounceTimer);
       if (immediate) {
         tryDetectHeadersForSheet(sheet, card);
@@ -12999,7 +13696,24 @@ const ALL_FA_ICONS = [
     populateSelect(categorySelect, sheet.headers, sheet.columnMapping.category, false, '(None — No Category)');
     categoryEnabledInput.checked = sheet.categoryEnabled === true;
     categoryBody.classList.toggle('hidden', !categoryEnabledInput.checked);
+    categorySourceSelect.value = normalizeCategorySource(sheet.categorySource);
+    renderCategorySourceNote();
     renderCategoryStyles(card.querySelector('.category-style-container'), sheet, null, { disabled: mapIsReadOnly });
+
+    /**
+     * Explains the selected category source beneath its selector.
+     * @post The note describes how categories and colors are chosen for the current source.
+     * @sideEffects Replaces the note's text.
+     */
+    function renderCategorySourceNote() {
+      categorySourceNote.textContent = normalizeCategorySource(sheet.categorySource) === 'sheet'
+        ? 'Categories are the values in the category column, colored by their dropdown chip ' +
+          'colors when available, then by cell fills (including conditional formatting), ' +
+          'then by default colors. Predefined categories and colors are ignored.'
+        : 'Assign a FontAwesome icon and background color to each category. Use an option’s ' +
+          'Colors button to map another column’s values to marker colors. Public dropdown ' +
+          'choices are read without signing in; private sheets require Google sign-in.';
+    }
 
     if (sheet.rawUrl && (!sheet.headers || sheet.headers.length === 0)) {
       tryDetectHeadersForSheet(sheet, card);
@@ -13042,6 +13756,17 @@ const ALL_FA_ICONS = [
       updateLegend();
       refreshSheetMarkerStyles(sheet);
       updateClosedMarkersVisibility();
+      persistAppState();
+    });
+    categorySourceSelect.addEventListener('change', function () {
+      setSheetCategorySource(sheet, categorySourceSelect.value === 'sheet' ? 'sheet' : 'custom');
+      renderCategorySourceNote();
+      renderCategoryStyles(card.querySelector('.category-style-container'), sheet, null, { disabled: mapIsReadOnly });
+      if (sheet.categoryEnabled === true) {
+        inspectCategoryOptions(sheet, card);
+      }
+      refreshSheetMarkerStyles(sheet);
+      updateLegend();
       persistAppState();
     });
     removeBtn.addEventListener('click', function () {
@@ -13543,7 +14268,7 @@ const ALL_FA_ICONS = [
     sheetModalSessionToken += 1;
     sheetModal.classList.add('hidden');
     updateLegend();
-    setStatus(configuredSheets.length > 0 ? 'Loading…' : 'Map ready — no Google Sheets configured.');
+    setStatus('');
     const result = await startPolling(options.resetSheetData === true);
     if (!result.success) {
       sheetModal.classList.remove('hidden');

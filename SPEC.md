@@ -82,7 +82,7 @@ The application operates without a dedicated backend server, resolving incident 
 
 * **FR-2.7: Unmatched Address Handling**
   * If an address cannot be resolved via exact matching, fuzzy matching, or Google Geocoding fallback, the marker shall not be plotted on the map.
-  * Unmatched addresses shall be logged to the browser console and counted in the status bar summary.
+  * Unmatched addresses shall be logged to the browser console and counted in the map information panel, with a control to open their details.
 
 ---
 
@@ -102,21 +102,25 @@ The application operates without a dedicated backend server, resolving incident 
     7. **Esri Clarity** (Esri cloud-free archival high-resolution satellite imagery tiles, max zoom 19)
 
 * **FR-3.3: Basemap Zoom Availability Alert**
-  * If a tile set is selected that does not support the requested zoom level (e.g., current zoom exceeds the active tile layer's `maxZoom` or is below `minZoom`), the application shall display a small error alert in the lower-right hand corner indicating that the requested zoom level is not available for this base map.
-  * The alert shall automatically dismiss when the map zoom level returns to a supported range or when switching to a basemap that supports the current zoom level.
+  * The map information panel beside the CERT logo shall show the current zoom, incident totals across configured sheets, and the most recent successful live sheet update when known.
+  * If the active tile set does not support the current zoom, the panel shall show a warning. A red warning triangle shall replace the information icon on the panel control while any map warning is active.
+  * The zoom warning shall clear when the zoom returns to a supported range or the basemap changes to one that supports the current zoom.
 
 * **FR-3.4: Third-Party Map Layers**
   * The map shall provide selectable overlay layers for known fire incident
     locations and current-year fire perimeters from the National Interagency
     Fire Center, as well as the California Geological Survey landslide risk map.
   * Each third-party map layer shall provide access to its source or layer
-    details. Snowplow Status and Drains shall display their published STAC Item
-    metadata in the map rather than opening their GeoJSON feeds.
+    details. Snowplow Status shall display its published STAC Item metadata in
+    the map rather than opening its GeoJSON feed.
   * Drains shall be off by default and load point locations from the PMCPOA
-    drain inventory STAC Item's data asset when enabled. The map shall show
-    water icons at drain locations and display the reported status on
-    selection when available. If loading fails, the layer control shall show
-    a warning.
+    drain inventory Google Sheet through the Sheets cache-backed point
+    converter when enabled. The layer shall show water icons and a status
+    legend colored by the sheet's Status dropdown, with gray for statuses
+    without a sheet color. Icons and colors shall not be editable in the map.
+    Selecting a drain shall show its reported status when available, and the
+    legend shall link to the source sheet. The layer control shall warn about
+    load failures and omitted locations.
   * Fire perimeter features shall show the incident name and reported perimeter
     acreage when those attributes are available. Perimeters may not be available
     for every incident.
@@ -248,6 +252,13 @@ The application operates without a dedicated backend server, resolving incident 
   * Each discovered category option shall support its own FontAwesome icon and background
     color. Category styling shall override the sheet default for open incident markers,
     while preserving the existing grey rendering for closed incidents.
+  * Each sheet shall offer a **Categories and colors** choice between custom categories and
+    categories from the Google Sheet.  From the sheet, categories shall be the values in the
+    category column or its dropdown, each colored by its dropdown chip color when available,
+    otherwise by the non-white effective background of a cell holding it, and finally by a
+    deterministic palette default.  Public dropdown chip colors shall be re-read on every live
+    refresh without requiring sign-in.  Predefined categories and colors shall be ignored.
+    Switching back to custom shall restore the custom categories.
 
 ---
 

@@ -36,7 +36,7 @@ function element() {
     },
     get offsetHeight() { return classes.has('hidden') ? 0 : 80; },
     querySelector() { return this.content ||= element(); },
-    setAttribute() {}
+    setAttribute(name, value) { this[name] = value; }
   };
 }
 
@@ -107,7 +107,8 @@ function harness({ fieldTeamMode = false } = {}) {
     findFieldTeamAssignmentColumn: () => 3,
     parseFieldTeamAssignments: () => [],
     isFieldTeamIncidentSelected: () => true,
-    setStatusWithUnmatchedLocations: message => context.setStatus(message),
+    mapInformationToggle: { ...element(), firstElementChild: {} },
+    mapInformationUnmatched: getNode('map-information-unmatched'),
     syncSharedMapAfterLocalChange() {},
     updateMapAlerts() {},
     updateLegend() {},
@@ -119,6 +120,7 @@ function harness({ fieldTeamMode = false } = {}) {
     },
     resolveSheetColumnMapping: (sheet, headers) => { sheet.headers = headers; },
     ensureCategoryOptionsFromRows() {},
+    syncSheetSourcedCategories: async () => {},
     parseGoogleSheetDetails: () => null,
     parseCoordinatePair: address => {
       const [lat, lon] = address.split(',').map(Number);
@@ -166,7 +168,8 @@ function harness({ fieldTeamMode = false } = {}) {
     'sheetRefreshSource', 'removeObsoleteSheetMarkers', 'reconcileSheetRefreshStates',
     'sheetFreshnessMessage', 'updateSheetFreshnessUI', 'refreshSheetData',
     'plotSheetRows', 'fetchAndPlotSheet', 'fetchAndPlot', 'startPolling',
-    'updatePollInterval', 'setStatus', 'cancelSheetModal', 'clearMarkers'
+    'updatePollInterval', 'setStatus', 'cancelSheetModal', 'clearMarkers',
+    'summarizeMapSheetData', 'updateMapSheetInformation'
   ];
   vm.runInContext(names.map(declaration).join('\n'), context);
   const addSheet = (id, name = id) => {
@@ -220,6 +223,7 @@ test('batch failure retains the failed sheet while healthy sheets reconcile, the
   assert.equal(h.app.sheetRefreshStates.get('a').lastSuccessAt, lastSuccess);
   assert.equal(h.app.incidentMarkers.b__0.popup, 'B changed');
   assert.equal(h.app.incidentMarkers.b__1, undefined);
+  assert.equal(h.node('map-information-count').textContent, '3 incidents: 3 open, 0 closed');
   assert.match(h.cards[0].textContent, /2 min ago/);
   assert.equal(h.node('sheet-data-warning').classList.contains('hidden'), false);
   assert.equal(h.node('fieldteam-data-warning').classList.contains('hidden'), true);
@@ -299,6 +303,53 @@ test('cached replot preserves stale state, time, and existing visibility rules',
   assert.equal(h.app.sheetRefreshStates.get('a').error, 'Offline');
   assert.equal(h.calls.length, 2);
   assert.match(h.app.statusBar.textContent, /Replotted cached data/);
+  assert.equal(h.app.summarizeMapSheetData().lastSuccessAt, lastSuccess);
+});
+
+test('map diagnostics aggregate current sheets and keep unmatched incidents in the totals', async () => {
+  const h = harness();
+  const first = h.addSheet('a');
+  const second = h.addSheet('b');
+  first.lastRows = [rows()[0], ['Unknown address', 'closed', 'Cached incident']];
+  h.responses.set('a', new Error('Offline'));
+  await h.app.fetchAndPlotSheet('a');
+  assert.equal(h.node('map-information-count').textContent, '1 incident: 0 open, 1 closed');
+  assert.equal(h.node('map-information-time').textContent, 'Not yet available');
+  assert.equal(h.node('map-information-unmatched').textContent, '1 unmatched location');
+
+  h.responses.set('b', rows('Live incident', 'Another live incident'));
+  await h.app.fetchAndPlotSheet('b');
+  const summary = h.app.summarizeMapSheetData();
+  assert.equal(summary.count, 3);
+  assert.equal(summary.unmatchedLocations[0].address, 'Unknown address');
+  assert.equal(summary.lastSuccessAt, h.app.sheetRefreshStates.get(second.id).lastSuccessAt);
+  h.app.sheets = [second];
+  h.app.reconcileSheetRefreshStates();
+  assert.equal(h.node('map-information-count').textContent, '2 incidents: 2 open, 0 closed');
+  assert.equal(h.node('map-information-unmatched').classList.contains('hidden'), true);
+});
+
+test('map information warns until all map warnings clear, without elevating shared notices', () => {
+  const h = harness();
+  let zoom = 22;
+  h.app.map.getZoom = () => zoom;
+  h.app.currentBaseLayer = { options: { maxZoom: 19 } };
+  h.app.incidentMarkers.outside = { _isOutOfRange: true };
+  h.app.buildSharedMapAlertMessage = () => 'Next refresh in 10 seconds.';
+  vm.runInContext(declaration('updateMapAlerts'), h.app);
+  h.app.updateMapAlerts();
+  assert.match(h.node('map-information-warning').textContent, /not available for this base map/);
+  assert.equal(h.app.mapInformationToggle.classList.contains('has-warning'), true);
+  assert.equal(h.app.mapInformationToggle['aria-label'], 'Map information: warnings');
+  zoom = 19;
+  h.app.updateMapAlerts();
+  assert.doesNotMatch(h.node('map-information-warning').textContent, /not available/);
+  assert.equal(h.app.mapInformationToggle.classList.contains('has-warning'), true);
+  delete h.app.incidentMarkers.outside;
+  h.app.updateMapAlerts();
+  assert.equal(h.node('map-information-warning').textContent, '');
+  assert.equal(h.app.mapInformationToggle.classList.contains('has-warning'), false);
+  assert.equal(h.node('map-information-shared').textContent, 'Next refresh in 10 seconds.');
 });
 
 test('cached rows are not applied after a tracked sheet source changes', async () => {
@@ -449,10 +500,10 @@ test('snapshot replacement resets the prior dataset but retains imported data if
 
 test('snapshot application invalidates refresh state and polling before yielding', async () => {
   const h = harness();
-  const oldSheet = h.addSheet('a');
-  h.app.sheetRefreshStates.set('a', {
-    source: h.app.sheetRefreshSource(oldSheet), lastSuccessAt: 1, error: 'Offline', pending: null
-  });
+  h.addSheet('a');
+  h.responses.set('a', rows('Old incident'));
+  await h.app.fetchAndPlotSheet('a');
+  assert.equal(h.node('map-information-count').textContent, '1 incident: 1 open, 0 closed');
   const timer = h.app.setInterval(() => {}, 30000);
   h.app.pollTimer = timer;
 
@@ -491,6 +542,8 @@ test('snapshot application invalidates refresh state and polling before yielding
   assert.equal(h.app.pollTimer, null);
   assert.equal(h.timers.has(timer), false);
   assert.equal(h.app.sheets[0].rawUrl, 'https://example.test/imported.csv');
+  assert.equal(h.node('map-information-count').textContent, 'No incident data loaded.');
+  assert.equal(h.node('map-information-time').textContent, 'Not yet available');
 
   finishAddressCheck();
   await loading;
@@ -588,7 +641,7 @@ test('freshness stays runtime-only while map snapshots retain the last-good rows
   });
   h.app.map.getCenter = () => ({ lat: 34.8, lng: -119.15 });
   h.app.map.getZoom = () => 13;
-  vm.runInContext(declaration('mapSnapshot') + declaration('persistAppState'), h.app);
+  vm.runInContext(declaration('normalizeCategorySource') + declaration('mapSnapshot') + declaration('persistAppState'), h.app);
   const snapshot = h.app.mapSnapshot();
   assert.equal(snapshot.version, 2);
   assert.equal(snapshot.sheets[0].rows, sheet.lastRows);

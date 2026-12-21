@@ -49,21 +49,24 @@ class Element {
   querySelector() { return new Element(); }
   querySelectorAll() { return []; }
   setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this.attributes[name]; }
   addEventListener(name, handler) { this.handlers[name] = handler; }
   setCustomValidity(value) { this.validationMessage = value; }
 }
 
 const functions = [
   'normalizeHexColor', 'reportStyleWarning', 'normalizeStyleColor', 'validateIconClass',
-  'normalizeStyleIcon', 'normalizeCategoryOptions', 'formatIconLabel', 'normalizeClosedStatusValues',
+  'normalizeStyleIcon', 'normalizeCategoryOptions', 'normalizeCategorySource', 'formatIconLabel', 'normalizeClosedStatusValues',
   'createSheet', 'validateImportedSheet', 'normalizeImportedCustomFeatures', 'normalizePresetSheet',
   'normalizeDisasterModesData', 'normalizeFaClass', 'escHtml', 'sanitizeLegendColor',
-  'buildDivIcon', 'popupHtml', 'buildIconPicker', 'renderSheetCard', 'updateLegend',
+  'buildDivIcon', 'popupHtml', 'buildIconPicker', 'parseGoogleSheetDetails', 'getSheetBrowserUrl', 'renderSheetCard',
+  'renderSheetShortcut', 'legendStyleToggle', 'updateLegend',
   'updateMapAlerts', 'normalizeVectorLayerConfig', 'normalizeVectorLayerConfigs',
   'applyMapSnapshot', 'importMapSnapshot', 'pullSharedMapFromDrive', 'startSharedMapPolling',
   'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
   'setIconInputValidity', 'confirmIconSelection', 'selectIconTile', 'renderSeverityGradient',
-  'mixHexColors', 'mapStyleWarningMessage', 'connectSharedMapFile', 'applyDisasterModeSelection'
+  'mixHexColors', 'mapStyleWarningMessage', 'connectSharedMapFile', 'applyDisasterModeSelection',
+  'setSheetCategorySource'
 ];
 
 /**
@@ -87,10 +90,10 @@ function harness() {
     mapStyleWarnings: new Set(), sheetRefreshStates: new Map(), pollTimer: null,
     sheetIdCounter: 1, sheets: [], vectorLayers: [],
     customFeatures: [], mapIsReadOnly: true, showClosedIncidents: true,
-    hiddenCategoryMappings: new Set(), hiddenThirdPartyRamps: new Set(),
+    hiddenCategoryMappings: new Set(), hiddenThirdPartyRamps: new Set(), hiddenSheetCategories: new Set(),
     thirdPartyLayers: {}, incidentMarkers: {}, sharedMapState: {},
     currentBaseLayer: { options: {} }, baseLayers: {},
-    zoomAlert: new Element(), zoomAlertIcon: new Element(), zoomAlertText: new Element(),
+    mapInformationToggle: Object.assign(new Element(), { firstElementChild: new Element() }),
     map: { getZoom: () => 13, hasLayer: () => false, setView: () => {},
       getCenter: () => ({ lat: 34.85, lng: -119.15 }) },
     customFeatureList: new Element(), faCustomInput: new Element(), faCustomError: new Element(),
@@ -98,7 +101,8 @@ function harness() {
     faIconGrid: new Element(), faPickerCallback: () => {}, closeManagedModal: () => {},
     updateSelectionPreview: () => {},
     toCsvUrl: value => value, populateSelect: () => {}, renderCategoryStyles: () => {},
-    buildSharedMapAlertMessage: () => '', VECTOR_LAYER_POPUP_MAX_PROPERTIES: 30,
+    buildSharedMapAlertMessage: () => '', updateMapSheetInformation: () => {},
+    VECTOR_LAYER_POPUP_MAX_PROPERTIES: 30,
     VECTOR_LAYER_SOURCE_LABELS: { geojson: 'GeoJSON' },
     detectDataSourceUrl: url => ({ kind: 'geojson', url }),
     disasterModes: { defaultModeId: 'test', modes: [{ id: 'test' }] }, selectedDisasterModeId: 'test',
@@ -264,6 +268,69 @@ test('HTML sinks escape unnormalized attributes independently of the import vali
   assert.equal(c.escHtml(`'"<>&`), '&#39;&quot;&lt;&gt;&amp;');
 });
 
+test('a read-only sheet card keeps the shortcut available without enabling URL edits', () => {
+  const { context: c } = harness();
+  const configured = c.validateImportedSheet(sheet({
+    rawUrl: 'https://docs.google.com/spreadsheets/d/example/edit#gid=42'
+  }), 0);
+  const card = new Element();
+  const input = new Element();
+  const link = new Element();
+  input.value = configured.rawUrl;
+  card.querySelector = selector => {
+    if (selector === '.sheet-url-input') return input;
+    if (selector === '.sheet-open-link') return link;
+    return new Element();
+  };
+  c.document.createElement = () => card;
+  c.sheets = [configured];
+  c.renderSheetCard(configured);
+  assert.equal(input.disabled, true);
+  assert.equal(link.href, 'https://docs.google.com/spreadsheets/d/example/edit?gid=42');
+});
+
+test('only Google Sheets-backed layer headings link out, including on read-only maps', () => {
+  const { context: c, elements } = harness();
+  const googleSheet = c.validateImportedSheet(sheet({
+    name: 'Roads & "Traffic"',
+    rawUrl: 'https://docs.google.com/spreadsheets/d/example/export?format=csv&resourcekey=abc#gid=42',
+    categoryEnabled: true,
+    categoryOptions: [{ value: 'Obstruction' }]
+  }), 0);
+  const csvSheet = c.validateImportedSheet(sheet({
+    id: 'sheet_2', name: 'Other CSV', rawUrl: 'https://example.test/data.csv'
+  }), 1);
+  c.sheets = [googleSheet, csvSheet];
+  c.vectorLayers = [{ id: 'vector_1', name: 'Vector layer', color: '#123456' }];
+  c.thirdPartyLayers = {
+    Weather: { activated: true, color: '#123456' },
+    Drains: {
+      id: 'drains', activated: true, color: '#7f8c8d',
+      sheetUrl: 'https://docs.google.com/spreadsheets/d/drainstest/edit?gid=0',
+      legendItems: [{ label: 'Free Flowing', color: '#11734b' }]
+    }
+  };
+  c.map.hasLayer = () => true;
+  c.updateLegend();
+
+  const legend = elements.get('map-legend-box').innerHTML;
+  assert.match(legend, /data-sheet-id="sheet_1" checked disabled/);
+  assert.match(legend, /data-category-value="Obstruction"/);
+  assert.match(legend, />Other CSV<\/span>/);
+  assert.match(legend, />Vector layer<\/span>/);
+  assert.match(legend, />Weather<\/span>/);
+  const links = [...legend.matchAll(/<a\b[^>]*>/g)].map(([link]) => link);
+  assert.equal(links.length, 2);
+  assert.match(legend, /<span class="legend-sheet-name">Roads &amp; &quot;Traffic&quot;<\/span>\s*<a\b/);
+  assert.match(links[0], /href="https:\/\/docs\.google\.com\/spreadsheets\/d\/example\/edit\?gid=42&amp;resourcekey=abc"/);
+  assert.match(links[0], /target="_blank" rel="noopener noreferrer"/);
+  assert.match(links[0], /aria-label="Open Roads &amp; &quot;Traffic&quot; in Google Sheets \(new tab\)"/);
+  assert.match(legend, /<span class="legend-sheet-name">Drains<\/span>\s*<a\b/);
+  assert.match(links[1], /href="https:\/\/docs\.google\.com\/spreadsheets\/d\/drainstest\/edit\?gid=0"/);
+  assert.match(links[1], /target="_blank" rel="noopener noreferrer"/);
+  assert.match(legend, /background-color: #11734b[^>]*><\/span><span>Free Flowing<\/span>/i);
+});
+
 test('vector configs, custom feature lists and severity labels remain safe data', () => {
   const { context: c } = harness();
   const vector = c.normalizeVectorLayerConfigs([{ url: 'https://example.test/layer.geojson',
@@ -295,7 +362,7 @@ test('file and shared loads sanitize before effects; warnings survive silent pol
   await c.pullSharedMapFromDrive({ silent: true });
   assert.equal(writes, 0);
   assert.equal(c.remoteApplyInProgress, false);
-  assert.match(c.zoomAlertText.textContent, /Invalid map styles/);
+  assert.match(c.document.getElementById('map-information-warning').textContent, /Invalid map styles/);
   let scheduled;
   c.setTimeout = callback => { scheduled = callback; return 1; };
   c.driveFetchMetadata = async () => ({ version: '3' });
@@ -303,17 +370,38 @@ test('file and shared loads sanitize before effects; warnings survive silent pol
   assert.equal(writes, 0, 'initial shared connection does not write normalized data back');
   await scheduled();
   assert.equal(writes, 0);
-  assert.match(c.zoomAlertText.textContent, /Invalid map styles/);
+  assert.match(c.document.getElementById('map-information-warning').textContent, /Invalid map styles/);
   assert.equal(c.sharedMapState.lastVersion, '3');
   const exported = c.mapSnapshot();
   assert.equal(exported.styleWarnings, undefined);
   for (const version of [1, 2]) {
     await c.applyMapSnapshot({ ...exported, version }, { remote: true, skipSharedWrite: true });
     assert.equal(c.mapStyleWarnings.size, 0);
-    assert.ok(!c.zoomAlertText.textContent.includes('Invalid map styles'));
+    assert.doesNotMatch(c.document.getElementById('map-information-warning').textContent, /Invalid map styles/);
     assert.equal(c.sheets[0].icon.fa, 'fa-solid fa-bell-concierge');
   }
   await assert.rejects(c.applyMapSnapshot({ ...bad, version: 99 }), /Unsupported map file version/);
+});
+
+test('bundled preset sheets default to sheet colors and can restore their custom styles', () => {
+  const { context: c } = harness();
+  c.disasterModes = c.normalizeDisasterModesData(disasterModes);
+  for (const mode of disasterModes.modes) {
+    c.applyDisasterModeSelection(mode.id);
+    assert.equal(c.sheets.length, mode.preset.sheets.length, mode.id);
+    for (const [index, sheet] of c.sheets.entries()) {
+      const preset = mode.preset.sheets[index];
+      const label = `${mode.id}: ${preset.name}`;
+      assert.equal(sheet.categorySource, 'sheet', label);
+      assert.equal(sheet.categoryOptions.length, 0, label);
+      c.setSheetCategorySource(sheet, 'custom');
+      assert.deepEqual(
+        Array.from(sheet.categoryOptions, ({ value, color }) => [value, color.toLowerCase()]),
+        preset.categoryOptions.map(({ value, color }) => [value, color.toLowerCase()]),
+        label
+      );
+    }
+  }
 });
 
 test('preset warnings are scoped to selection, retained through normalization, and replaced on clean selection', () => {
@@ -324,7 +412,7 @@ test('preset warnings are scoped to selection, retained through normalization, a
   ] });
   assert.equal(c.mapStyleWarnings.size, 0, 'unselected preset does not affect current map');
   c.applyDisasterModeSelection('bad');
-  assert.match(c.zoomAlertText.textContent, /Invalid map styles/);
+  assert.match(c.document.getElementById('map-information-warning').textContent, /Invalid map styles/);
   c.applyDisasterModeSelection('clean');
   assert.equal(c.mapStyleWarnings.size, 0);
   assert.equal(c.sheets[0].color, '#AABBCC');

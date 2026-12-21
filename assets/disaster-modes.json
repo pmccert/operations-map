@@ -34,6 +34,7 @@
               "category": "Urgency"
             },
             "categoryEnabled": true,
+            "categorySource": "sheet",
             "categoryOptions": [
               {
                 "value": "Severe",
@@ -76,6 +77,7 @@
               "category": "Status"
             },
             "categoryEnabled": true,
+            "categorySource": "sheet",
             "categoryOptions": [
               {
                 "value": "Free Flowing",
@@ -118,6 +120,7 @@
               "category": "Status"
             },
             "categoryEnabled": true,
+            "categorySource": "sheet",
             "categoryOptions": [
               {
                 "value": "Deployed",
@@ -197,6 +200,7 @@
               "category": "Urgency"
             },
             "categoryEnabled": true,
+            "categorySource": "sheet",
             "categoryOptions": [
               {
                 "value": "Severe",
@@ -239,6 +243,7 @@
               "category": "Status"
             },
             "categoryEnabled": true,
+            "categorySource": "sheet",
             "categoryOptions": [
               {
                 "value": "Free Flowing",
@@ -281,6 +286,7 @@
               "category": "Status"
             },
             "categoryEnabled": true,
+            "categorySource": "sheet",
             "categoryOptions": [
               {
                 "value": "Deployed",
@@ -361,6 +367,7 @@
               "category": "Urgency"
             },
             "categoryEnabled": true,
+            "categorySource": "sheet",
             "categoryOptions": [
               {
                 "value": "Severe",
@@ -403,6 +410,7 @@
               "category": "Status"
             },
             "categoryEnabled": true,
+            "categorySource": "sheet",
             "categoryOptions": [
               {
                 "value": "Free Flowing",
@@ -445,6 +453,7 @@
               "category": "Status"
             },
             "categoryEnabled": true,
+            "categorySource": "sheet",
             "categoryOptions": [
               {
                 "value": "Deployed",
