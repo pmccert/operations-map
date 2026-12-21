@@ -11690,8 +11690,9 @@ const ALL_FA_ICONS = [
   /**
    * Normalize a preset sheet, including optional column-header selectors.
    *
-   * @pre `value` may define string `columnHeaders` names for address, status, label, category, and severity fields.
+   * @pre `value` is a raw or previously normalized preset sheet, or is absent.
    * @post Returns a runtime sheet with trimmed header selectors; malformed optional values use defaults.
+   *       Sheet-sourced presets keep predefined categories as custom options, not active styles.
    * @sideEffects Allocates a sheet id and records invalid style fields in the warnings Set.
    * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
    */
@@ -11723,9 +11724,11 @@ const ALL_FA_ICONS = [
     restored.categoryOptions = normalizeCategoryOptions(value && value.categoryOptions, `sheets[${index}].categoryOptions`, warnings);
     restored.categorySource = normalizeCategorySource(value && value.categorySource);
     if (restored.categorySource === 'sheet') {
-      // A preset's predefined categories are ignored while the sheet supplies them, but we
-      // keep them so switching back to custom styles restores the preset's choices.
-      restored.customCategoryOptions = restored.categoryOptions;
+      // Applying a loaded preset normalizes it again, after its custom styles
+      // have already been stashed.
+      restored.customCategoryOptions = Array.isArray(value.customCategoryOptions)
+        ? normalizeCategoryOptions(value.customCategoryOptions, `sheets[${index}].customCategoryOptions`, warnings)
+        : restored.categoryOptions;
       restored.categoryOptions = [];
     }
     restored.severityEnabled = value && value.severityEnabled === true;
