@@ -92,7 +92,7 @@ function harness() {
     hiddenCategoryMappings: new Set(), hiddenThirdPartyRamps: new Set(),
     thirdPartyLayers: {}, incidentMarkers: {}, sharedMapState: {},
     currentBaseLayer: { options: {} }, baseLayers: {},
-    zoomAlert: new Element(), zoomAlertIcon: new Element(), zoomAlertText: new Element(),
+    mapInformationToggle: Object.assign(new Element(), { firstElementChild: new Element() }),
     map: { getZoom: () => 13, hasLayer: () => false, setView: () => {},
       getCenter: () => ({ lat: 34.85, lng: -119.15 }) },
     customFeatureList: new Element(), faCustomInput: new Element(), faCustomError: new Element(),
@@ -100,7 +100,8 @@ function harness() {
     faIconGrid: new Element(), faPickerCallback: () => {}, closeManagedModal: () => {},
     updateSelectionPreview: () => {},
     toCsvUrl: value => value, populateSelect: () => {}, renderCategoryStyles: () => {},
-    buildSharedMapAlertMessage: () => '', VECTOR_LAYER_POPUP_MAX_PROPERTIES: 30,
+    buildSharedMapAlertMessage: () => '', updateMapSheetInformation: () => {},
+    VECTOR_LAYER_POPUP_MAX_PROPERTIES: 30,
     VECTOR_LAYER_SOURCE_LABELS: { geojson: 'GeoJSON' },
     detectDataSourceUrl: url => ({ kind: 'geojson', url }),
     disasterModes: { defaultModeId: 'test', modes: [{ id: 'test' }] }, selectedDisasterModeId: 'test',
@@ -349,7 +350,7 @@ test('file and shared loads sanitize before effects; warnings survive silent pol
   await c.pullSharedMapFromDrive({ silent: true });
   assert.equal(writes, 0);
   assert.equal(c.remoteApplyInProgress, false);
-  assert.match(c.zoomAlertText.textContent, /Invalid map styles/);
+  assert.match(c.document.getElementById('map-information-warning').textContent, /Invalid map styles/);
   let scheduled;
   c.setTimeout = callback => { scheduled = callback; return 1; };
   c.driveFetchMetadata = async () => ({ version: '3' });
@@ -357,14 +358,14 @@ test('file and shared loads sanitize before effects; warnings survive silent pol
   assert.equal(writes, 0, 'initial shared connection does not write normalized data back');
   await scheduled();
   assert.equal(writes, 0);
-  assert.match(c.zoomAlertText.textContent, /Invalid map styles/);
+  assert.match(c.document.getElementById('map-information-warning').textContent, /Invalid map styles/);
   assert.equal(c.sharedMapState.lastVersion, '3');
   const exported = c.mapSnapshot();
   assert.equal(exported.styleWarnings, undefined);
   for (const version of [1, 2]) {
     await c.applyMapSnapshot({ ...exported, version }, { remote: true, skipSharedWrite: true });
     assert.equal(c.mapStyleWarnings.size, 0);
-    assert.ok(!c.zoomAlertText.textContent.includes('Invalid map styles'));
+    assert.doesNotMatch(c.document.getElementById('map-information-warning').textContent, /Invalid map styles/);
     assert.equal(c.sheets[0].icon.fa, 'fa-solid fa-bell-concierge');
   }
   await assert.rejects(c.applyMapSnapshot({ ...bad, version: 99 }), /Unsupported map file version/);
@@ -399,7 +400,7 @@ test('preset warnings are scoped to selection, retained through normalization, a
   ] });
   assert.equal(c.mapStyleWarnings.size, 0, 'unselected preset does not affect current map');
   c.applyDisasterModeSelection('bad');
-  assert.match(c.zoomAlertText.textContent, /Invalid map styles/);
+  assert.match(c.document.getElementById('map-information-warning').textContent, /Invalid map styles/);
   c.applyDisasterModeSelection('clean');
   assert.equal(c.mapStyleWarnings.size, 0);
   assert.equal(c.sheets[0].color, '#AABBCC');
