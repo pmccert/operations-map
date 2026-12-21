@@ -239,7 +239,9 @@ sheet, and all row field values.
    adjust the incident icon and color.
    Optionally select a **Category** column. When signed in with Google, the app reads that
    column's configured dropdown options through the Sheets API; each option can then be styled
-   with its own icon and color. Use the option's **Colors** button to choose another source
+   with its own icon and color. New custom categories start with the sheet's current icon;
+   changing the sheet icon does not change existing custom category icons.
+   Use the option's **Colors** button to choose another source
    column and configure exact value-to-color mappings. The dialog preloads values currently in
    that column and also accepts additional values that may appear later. For public sheets, the
    app reads configured dropdown choices without sign-in; private sheets require sign-in to read
