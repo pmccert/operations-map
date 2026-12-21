@@ -107,6 +107,11 @@ publicly accessible Google Sheet.
   Use the chevrons by **Third-party layers** and **Legend** to collapse either list
   independently. The basemap selector and active map layers are unaffected.
   Both lists are expanded on reload wherever they are available.
+  Long lists scroll above the map credits. When both lists need to scroll,
+  **Legend** gets more space. Use the chevron beside a sheet with categories,
+  a category with color mappings, or a third-party layer with a color ramp to
+  hide or show its style entries without changing which layers or markers are
+  visible on the map.
 * **Customizable icon & color per sheet** — choose from preset Font Awesome vector icons
   (emergency, fire, medical, vehicle, hazard, search, wildlife, rescue, pin, star) or browse/search the full Font Awesome icon library in the icon picker dialog, and pick from a rich color palette (or custom color picker) for each sheet in the startup dialog or via **Manage Sheets**.
   Closed incidents keep the sheet's selected icon, with an independently configurable
@@ -345,8 +350,9 @@ sheet, and all row field values.
     those third-party overlays. The info buttons show layer metadata or open
     the source page.
     Use the layer-menu checkboxes to toggle Genasys Protect Zones; use
-    the legend checkboxes for other enabled overlays, or use **Hide colors** /
-    **Show colors** to collapse or expand a layer's color ramp.
+    the legend checkboxes for other enabled overlays, or use the chevron
+    (**Hide colors** / **Show colors**) to collapse or expand a layer's color
+    ramp.
 
 ## Disaster preset schema
 
