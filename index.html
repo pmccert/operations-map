@@ -67,9 +67,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     body.field-team-mode.fieldteam-map-active .fieldteam-main { flex: 0 0 auto; padding-bottom: 12px; }
     body.field-team-mode #toolbar,
     body.field-team-mode #status-bar,
-    body.field-team-mode #pmc-cert-logo,
+    body.field-team-mode #map-information-control,
     body.field-team-mode #app-update-alert,
-    body.field-team-mode #zoom-alert,
     body.field-team-mode #shared-map-mode-banner,
     body.field-team-mode #sheet-data-warning,
     body.field-team-mode .map-legend,
@@ -1462,7 +1461,11 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .status-unmatched-link {
+    #status-bar:empty { display: none; }
+    body:has(#map-information-toggle[aria-expanded="true"]) #status-bar {
+      bottom: calc(var(--cert-logo-size) + 18px);
+    }
+    #map-information-unmatched {
       padding: 0;
       border: 0;
       background: none;
@@ -1470,27 +1473,12 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       font: inherit;
       text-decoration: underline dotted;
       cursor: pointer;
-      pointer-events: auto;
     }
-    #status-bar.status-with-unmatched {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 4px;
-      white-space: normal;
-      overflow: visible;
-      text-overflow: clip;
-    }
-    .status-message {
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-    .status-unmatched-link:hover,
-    .status-unmatched-link:focus-visible {
+    #map-information-unmatched:hover,
+    #map-information-unmatched:focus-visible {
       color: #b9dcff;
     }
-    .status-unmatched-link:focus-visible {
+    #map-information-unmatched:focus-visible {
       outline: 2px solid currentColor;
       outline-offset: 2px;
     }
@@ -1642,50 +1630,72 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       display: none;
     }
 
-    /* ── PMC CERT logo (lower left) ───────────────────────────── */
-    #pmc-cert-logo {
+    /* ── PMC CERT logo and map information (lower left) ────────── */
+    body { --cert-logo-size: 96px; }
+    #map-information-control {
       position: fixed;
       bottom: 10px;
-      left: 10px;
+      inset-inline: 10px;
       z-index: 1100;
-      width: 96px;
-      height: 96px;
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      pointer-events: none;
+    }
+    #pmc-cert-logo {
+      width: var(--cert-logo-size);
+      height: var(--cert-logo-size);
       object-fit: contain;
       border-radius: 50%;
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-      pointer-events: none;
     }
-
-    /* ── Zoom alert (lower right) ────────────────────────────── */
-    #zoom-alert {
-      position: fixed;
-      bottom: 24px;
-      right: 10px;
-      z-index: 1100;
-      color: #fff;
-      backdrop-filter: blur(2px);
-      padding: 6px 12px;
-      border-radius: 4px;
-      font-size: 0.78rem;
-      font-weight: 500;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    #map-information {
+      flex: 1;
+      min-width: 0;
       display: flex;
-      align-items: center;
-      gap: 6px;
-      max-width: min(340px, 90vw);
-      user-select: none;
+      align-items: flex-end;
+      gap: 8px;
+    }
+    #map-information-toggle {
+      flex: none;
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(255,255,255,0.65);
+      border-radius: 50%;
+      background: rgba(32,34,33,0.94);
+      color: #fff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      font-size: 1rem;
+      cursor: pointer;
       pointer-events: auto;
     }
-
-    #zoom-alert.zoom-alert-error {
-      background: rgba(192, 57, 43, 0.95);
-      border: 1px solid #962d22;
+    #map-information-toggle.has-warning { background: #aa3227; }
+    #map-information-toggle:focus-visible,
+    #map-information-panel:focus-visible {
+      outline: 2px solid #fff;
+      outline-offset: -4px;
     }
-
-    #zoom-alert.zoom-alert-success {
-      background: rgba(39, 174, 96, 0.95);
-      border: 1px solid #1d874b;
+    #map-information-panel {
+      width: min(360px, 100%);
+      min-width: 0;
+      height: var(--cert-logo-size);
+      overflow: auto;
+      overscroll-behavior: contain;
+      overflow-wrap: anywhere;
+      padding: 6px 10px;
+      border: 1px solid rgba(255,255,255,0.45);
+      border-radius: 6px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      background: rgba(42,44,43,0.92);
+      color: #fff;
+      font-size: 0.78rem;
+      line-height: 1.25;
+      pointer-events: auto;
     }
+    #map-information-panel p { margin: 0; }
+    #map-information-warning { color: #ffe0ad; }
 
     /* ── Shared map access mode ──────────────────────────────── */
     #shared-map-mode-banner {
@@ -2697,7 +2707,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 </div>
 
 <!-- Status bar -->
-<div id="status-bar">Waiting for sheet configuration…</div>
+<div id="status-bar"></div>
 
 <!-- Unmatched locations details dialog -->
 <div id="unmatched-locations-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="unmatched-locations-title" aria-describedby="unmatched-locations-description">
@@ -2718,8 +2728,24 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   <button type="button" id="app-update-reload"><i class="fa-solid fa-rotate"></i> Reload</button>
 </div>
 
-<!-- PMC CERT logo (lower left) -->
-<img id="pmc-cert-logo" src="assets/pmc-cert-logo.png" alt="PMC CERT logo" />
+<!-- PMC CERT logo and map information (lower left) -->
+<div id="map-information-control">
+  <img id="pmc-cert-logo" src="assets/pmc-cert-logo.png" alt="PMC CERT logo" />
+  <div id="map-information">
+    <button id="map-information-toggle" type="button" aria-label="Map information" aria-controls="map-information-panel" aria-expanded="false">
+      <i class="fa-solid fa-info" aria-hidden="true"></i>
+    </button>
+    <div id="map-information-panel" class="hidden" role="region" aria-label="Map information" tabindex="0">
+      <p><strong>Map information</strong></p>
+      <p>Zoom: <span id="map-information-zoom"></span> · Last live update: <span id="map-information-time">Not yet available</span></p>
+      <p id="map-information-count">No incident data loaded.</p>
+      <button id="map-information-unmatched" class="hidden" type="button"></button>
+      <p id="map-information-warning"></p>
+      <p id="map-information-shared"></p>
+    </div>
+  </div>
+  <span id="map-information-announcement" class="sr-only" role="status"></span>
+</div>
 
 <!-- Commit info dialog -->
 <div id="commit-info-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="commit-info-title">
@@ -2770,12 +2796,6 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       <button type="button" id="shared-map-public-yes" class="btn-primary">Make Public</button>
     </div>
   </div>
-</div>
-
-<!-- Zoom availability alert (lower right) -->
-<div id="zoom-alert" class="hidden zoom-alert-error" role="alert" aria-live="polite">
-  <i id="zoom-alert-icon" class="fa-solid fa-triangle-exclamation"></i>
-  <span id="zoom-alert-text">The requested zoom level is not available for this base map.</span>
 </div>
 
 <div id="fieldteam-details-backdrop" class="fieldteam-details-backdrop hidden" aria-hidden="true">
@@ -4606,7 +4626,6 @@ const ALL_FA_ICONS = [
   const unmatchedLocationsList = document.getElementById('unmatched-locations-list');
   const unmatchedLocationsCloseBtn = document.getElementById('unmatched-locations-close');
   const unmatchedLocationsDoneBtn = document.getElementById('unmatched-locations-done');
-  let latestUnmatchedLocations = [];
   const buildDate = document.getElementById('build-date');
   const buildAge = document.getElementById('build-age');
   const sharedMapPublicModal = document.getElementById('shared-map-public-modal');
@@ -4788,9 +4807,9 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * Opens a dialog listing the locations that could not be matched in the latest refresh.
+   * Opens a dialog listing the latest unmatched locations across current sheets.
    *
-   * @pre The dialog elements exist and latestUnmatchedLocations contains validated entries from the latest completed refresh.
+   * @pre The dialog elements exist and sheet refresh state contains internally generated plot statistics.
    * @post Groups every unmatched address under its sheet heading and provides collapsible JSON and Google Geocoding diagnostics.
    * @sideEffects Updates dialog DOM and opens the managed modal.
    * @throws {Error} Throws if required dialog elements are missing.
@@ -4802,7 +4821,7 @@ const ALL_FA_ICONS = [
     unmatchedLocationsList.replaceChildren();
     const sheetGroups = new Map();
     let diagnosticIndex = 0; // Starts generated JSON and geocoding panel IDs at the first entry.
-    latestUnmatchedLocations.forEach(location => {
+    summarizeMapSheetData().unmatchedLocations.forEach(location => {
       let addresses = sheetGroups.get(location.sheetId);
       if (!addresses) {
         const section = document.createElement('section');
@@ -5403,9 +5422,25 @@ const ALL_FA_ICONS = [
     }
   });
 
-  const zoomAlert = document.getElementById('zoom-alert');
-  const zoomAlertIcon = document.getElementById('zoom-alert-icon');
-  const zoomAlertText = document.getElementById('zoom-alert-text');
+  const mapInformation = document.getElementById('map-information');
+  const mapInformationToggle = document.getElementById('map-information-toggle');
+  const mapInformationPanel = document.getElementById('map-information-panel');
+  const mapInformationUnmatched = document.getElementById('map-information-unmatched');
+  const mapInformationControl = document.getElementById('map-information-control');
+  L.DomEvent.disableClickPropagation(mapInformationControl);
+  L.DomEvent.disableScrollPropagation(mapInformationControl);
+  mapInformationToggle.addEventListener('click', function () {
+    const expanded = mapInformationPanel.classList.toggle('hidden') === false;
+    mapInformationToggle.setAttribute('aria-expanded', String(expanded));
+  });
+  mapInformation.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || mapInformationPanel.classList.contains('hidden')) return;
+    event.stopPropagation();
+    mapInformationPanel.classList.add('hidden');
+    mapInformationToggle.setAttribute('aria-expanded', 'false');
+    mapInformationToggle.focus();
+  });
+  mapInformationUnmatched.addEventListener('click', openUnmatchedLocationsModal);
   let incidentMarkers = {};   // key (sheetId__rowIdx) → Leaflet marker
   let sharedMapAlertTimer = null;
   let sharedMapState = null;
@@ -5529,15 +5564,14 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * update map alerts.
+   * Shows the current zoom, shared-map notices and actionable warnings in map information.
    *
-   * @pre Referenced DOM elements, map layers, and application state are initialized; arguments satisfy the documented shape.
-   * @post Returns the requested value or leaves the UI/map/state consistent with the new operation.
-   * @sideEffects May mutate DOM, Leaflet layers, timers, persisted state, or shared-map synchronization state.
-   * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
+   * @pre The map, its active basemap and the diagnostics elements exist.
+   * @post The trigger indicates active warnings without opening the panel. Shared-map
+   * notices do not change the trigger, and the sheet-style warning remains in setup.
+   * @sideEffects Updates diagnostics and announces changed warnings independently of the panel.
    */
   function updateMapAlerts() {
-    if (!zoomAlert) return;
     const currentZoom = map.getZoom();
     const maxZoom = currentBaseLayer && currentBaseLayer.options &&
       currentBaseLayer.options.maxZoom !== undefined
@@ -5547,7 +5581,7 @@ const ALL_FA_ICONS = [
       currentBaseLayer.options.minZoom !== undefined
       ? currentBaseLayer.options.minZoom
       : 0;
-    const alertMessages = [`Map zoom level: ${currentZoom}.`];
+    const alertMessages = [];
     if (currentZoom > maxZoom || currentZoom < minZoom) {
       alertMessages.push('The requested zoom level is not available for this base map.');
     }
@@ -5560,10 +5594,6 @@ const ALL_FA_ICONS = [
         `${outOfRangeCount} plotted ${pointLabel} more than 1° from Pine Mountain Club.`
       );
     }
-    const sharedMapAlertMessage = buildSharedMapAlertMessage();
-    if (sharedMapAlertMessage) {
-      alertMessages.push(sharedMapAlertMessage);
-    }
     const styleWarning = mapStyleWarningMessage();
     if (styleWarning) alertMessages.push(styleWarning);
     const sheetStyleWarning = document.getElementById('sheet-style-warning');
@@ -5572,22 +5602,18 @@ const ALL_FA_ICONS = [
       sheetStyleWarning.classList.toggle('hidden', !styleWarning);
     }
 
-    if (alertMessages.length > 0) {
-      const showErrorState = currentZoom > maxZoom ||
-        currentZoom < minZoom ||
-        outOfRangeCount > 0 ||
-        mapStyleWarnings.size > 0;
-      if (zoomAlertText) zoomAlertText.textContent = alertMessages.join(' ');
-      if (zoomAlertIcon) {
-        zoomAlertIcon.className = showErrorState
-          ? 'fa-solid fa-triangle-exclamation'
-          : 'fa-solid fa-circle-check';
-      }
-      zoomAlert.classList.toggle('zoom-alert-success', !showErrorState);
-      zoomAlert.classList.toggle('zoom-alert-error', showErrorState);
-      zoomAlert.classList.remove('hidden');
-    } else {
-      zoomAlert.classList.add('hidden');
+    document.getElementById('map-information-zoom').textContent = currentZoom;
+    document.getElementById('map-information-shared').textContent = buildSharedMapAlertMessage();
+    const warning = alertMessages.join(' ');
+    const warningText = document.getElementById('map-information-warning');
+    if (warningText.textContent !== warning) {
+      warningText.textContent = warning;
+      document.getElementById('map-information-announcement').textContent = warning;
+      mapInformationToggle.classList.toggle('has-warning', Boolean(warning));
+      mapInformationToggle.setAttribute('aria-label', warning ? 'Map information: warnings' : 'Map information');
+      mapInformationToggle.firstElementChild.className = warning
+        ? 'fa-solid fa-triangle-exclamation'
+        : 'fa-solid fa-info';
     }
   }
 
@@ -6288,95 +6314,65 @@ const ALL_FA_ICONS = [
   const appUpdateAlert = document.getElementById('app-update-alert');
   const appUpdateReload = document.getElementById('app-update-reload');
   /**
-   * Shows a plain status message and removes any unmatched-location action.
+   * Shows operation feedback independently of map diagnostics.
    *
    * @param {string} message Status text to show.
    * @pre statusBar exists and message is a string.
    * @post The map status bar and, in field-team mode, its visible status line show the supplied message.
-   * @sideEffects Replaces status-bar content and removes unmatched-action styling.
+   * @sideEffects Replaces status-bar content; an empty message hides the bar.
    */
   function setStatus(message) {
-    statusBar.classList.remove('status-with-unmatched');
     statusBar.textContent = message;
     if (fieldTeamMode && fieldTeamStatus) fieldTeamStatus.textContent = message;
   }
 
   /**
-   * Displays a status message with a link to its unmatched sheet locations.
+   * Summarizes data from current sources without treating cached plots as live updates.
    *
-   * @param {string} message Status text that precedes the unmatched count.
-   * @param {Array<object>} locations Unmatched addresses with sheet, JSON lookup, and Google Geocoding diagnostics.
-   * @pre message is a string and each location has validated address, sheet, and diagnostic fields.
-   * @post Shows the message and, when locations is non-empty, an accessible control for opening the complete location list.
-   * @sideEffects Replaces the status-bar contents and updates the locations available to the details dialog.
-   * @throws {Error} Throws if the status bar is unavailable or a location entry is invalid.
+   * @pre Sheet refresh records contain the latest successful plot and live-fetch time, if any.
+   * @returns {object} Totals (including unmatched incidents), known unmatched locations,
+   * whether any sheets have data, and the newest successful live-fetch timestamp or null.
+   * @sideEffects None.
    */
-  function setStatusWithUnmatchedLocations(message, locations) {
-    if (typeof message !== 'string' || !Array.isArray(locations)) {
-      throw new TypeError('A status message and unmatched locations are required.');
+  function summarizeMapSheetData() {
+    const summary = { hasData: false, count: 0, open: 0, closed: 0, lastSuccessAt: null, unmatchedLocations: [] };
+    for (const sheet of sheets) {
+      const state = sheetRefreshStates.get(sheet.id);
+      if (!state?.plot || state.source !== sheetRefreshSource(sheet)) continue;
+      summary.hasData = true;
+      summary.count += state.plot.count;
+      summary.open += state.plot.open;
+      summary.closed += state.plot.closed;
+      if (state.lastSuccessAt !== null &&
+          (summary.lastSuccessAt === null || state.lastSuccessAt > summary.lastSuccessAt)) {
+        summary.lastSuccessAt = state.lastSuccessAt;
+      }
+      state.plot.unmatchedLocations.forEach(location => summary.unmatchedLocations.push(location));
     }
-    if (!statusBar) throw new Error('The status bar is unavailable.');
-    if (locations.some(location =>
-      !location || typeof location.address !== 'string' ||
-      typeof location.sheetId !== 'string' || typeof location.sheetName !== 'string' ||
-      (location.sheetUrl !== null &&
-        (typeof location.sheetUrl !== 'string' ||
-          !/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w-]+\/edit\?gid=\d+$/.test(location.sheetUrl))) ||
-      !location.jsonLookup || typeof location.jsonLookup.checked !== 'boolean' ||
-      typeof location.jsonLookup.found !== 'boolean' ||
-      (location.jsonLookup.matchType !== null && typeof location.jsonLookup.matchType !== 'string') ||
-      (location.jsonLookup.canonical !== null && typeof location.jsonLookup.canonical !== 'string') ||
-      !location.googleGeocoding ||
-      (location.googleGeocoding.requestAddress !== null &&
-        typeof location.googleGeocoding.requestAddress !== 'string') ||
-      typeof location.googleGeocoding.requestSent !== 'boolean' ||
-      typeof location.googleGeocoding.responseStatus !== 'string' ||
-      (location.googleGeocoding.resultCount !== null &&
-        (!Number.isInteger(location.googleGeocoding.resultCount) ||
-          location.googleGeocoding.resultCount < 0)) ||
-      (location.googleGeocoding.responseAddress !== null &&
-        typeof location.googleGeocoding.responseAddress !== 'string') ||
-      (location.googleGeocoding.responseCoordinates !== null &&
-        (!location.googleGeocoding.responseCoordinates ||
-          !Number.isFinite(location.googleGeocoding.responseCoordinates.lat) ||
-          !Number.isFinite(location.googleGeocoding.responseCoordinates.lon))) ||
-      (location.googleGeocoding.error !== null && typeof location.googleGeocoding.error !== 'string') ||
-      typeof location.googleGeocoding.fromCache !== 'boolean' ||
-      typeof location.googleGeocoding.priorRequestRecorded !== 'boolean'
-    )) {
-      throw new TypeError('Each unmatched location must include validated sheet, JSON, and geocoding details.');
-    }
-
-    latestUnmatchedLocations = locations;
-    statusBar.replaceChildren();
-    const statusMessage = document.createElement('span');
-    statusMessage.className = 'status-message';
-    statusMessage.textContent = message;
-    statusBar.appendChild(statusMessage);
-    if (locations.length === 0) return;
-
-    statusBar.classList.add('status-with-unmatched');
-    const unmatchedSeparator = document.createElement('span');
-    unmatchedSeparator.textContent = ',';
-    statusBar.appendChild(unmatchedSeparator);
-    const detailsButton = document.createElement('button');
-    detailsButton.type = 'button';
-    detailsButton.className = 'status-unmatched-link';
-    const locationLabel = locations.length === 1 ? 'unmatched location' : 'unmatched locations';
-    detailsButton.setAttribute('aria-label', `Show ${locations.length} ${locationLabel}`);
-    detailsButton.title = 'View unmatched locations';
-    detailsButton.appendChild(document.createTextNode(`${locations.length} ${locationLabel} `));
-    const infoIcon = document.createElement('i');
-    infoIcon.className = 'fa-solid fa-circle-info';
-    infoIcon.setAttribute('aria-hidden', 'true');
-    detailsButton.appendChild(infoIcon);
-    statusBar.appendChild(detailsButton);
+    return summary;
   }
-  statusBar.addEventListener('click', function (e) {
-    if (e.target instanceof Element && e.target.closest('.status-unmatched-link')) {
-      openUnmatchedLocationsModal();
-    }
-  });
+
+  /**
+   * Updates the sheet diagnostics independently from operation feedback.
+   *
+   * @pre Sheet refresh state and the map information elements are initialized.
+   * @post Displays current totals, a live-update time only when known, and an
+   * unmatched-locations button only when there are details to open.
+   * @sideEffects Updates map information text and button visibility.
+   */
+  function updateMapSheetInformation() {
+    if (fieldTeamMode) return;
+    const { hasData, count, open, closed, lastSuccessAt, unmatchedLocations } = summarizeMapSheetData();
+    document.getElementById('map-information-time').textContent = lastSuccessAt === null
+      ? 'Not yet available'
+      : new Date(lastSuccessAt).toLocaleString();
+    document.getElementById('map-information-count').textContent = hasData
+      ? `${count} incident${count === 1 ? '' : 's'}: ${open} open, ${closed} closed`
+      : 'No incident data loaded.';
+    const unmatchedCount = unmatchedLocations.length;
+    mapInformationUnmatched.classList.toggle('hidden', unmatchedCount === 0);
+    mapInformationUnmatched.textContent = `${unmatchedCount} unmatched location${unmatchedCount === 1 ? '' : 's'}`;
+  }
 
   /**
    * check for a newer deployed application version.
@@ -8068,6 +8064,7 @@ const ALL_FA_ICONS = [
       mapStyleWarnings = warnings;
       updateMapAlerts();
       sheets = importedSheets;
+      updateMapSheetInformation();
       const importedDisasterModeId = typeof parsed.disasterModeId === 'string' ? parsed.disasterModeId.trim() : '';
       if (importedDisasterModeId && disasterModes.modes.some(mode => mode.id === importedDisasterModeId)) {
         selectedDisasterModeId = importedDisasterModeId;
@@ -10836,6 +10833,7 @@ const ALL_FA_ICONS = [
     });
     updateSheetFreshnessUI();
     updateMapAlerts();
+    updateMapSheetInformation();
   }
 
   /**
@@ -10925,7 +10923,7 @@ const ALL_FA_ICONS = [
     let state = sheetRefreshStates.get(sheet.id);
     const snapshotRows = !state && Array.isArray(sheet.lastRows) ? sheet.lastRows : null;
     if (!state) {
-      state = { source, lastSuccessAt: null, error: '', pending: null };
+      state = { source, plot: null, lastSuccessAt: null, error: '', pending: null };
       sheetRefreshStates.set(sheet.id, state);
     }
     if (state.source !== source) throw new Error('Sheet source changed before refresh.');
@@ -10939,6 +10937,8 @@ const ALL_FA_ICONS = [
         if (snapshotRows && !Array.isArray(rowsOverride)) {
           const cachedStats = await plotSheetRows(sheet, snapshotRows, undefined, isCurrent);
           if (!cachedStats || !isCurrent()) return null;
+          state.plot = cachedStats;
+          updateMapSheetInformation();
         }
         const rows = Array.isArray(rowsOverride) ? rowsOverride : await fetchSheetRows(sheet);
         const activeSheet = sheets.find(candidate =>
@@ -10960,11 +10960,13 @@ const ALL_FA_ICONS = [
         if (!stats || !isCurrent()) return null;
         removeObsoleteSheetMarkers(sheet.id, keys);
         sheets.find(candidate => candidate.id === sheet.id).lastRows = rows;
+        state.plot = stats;
         if (isLiveFetch) {
           state.lastSuccessAt = Date.now();
           state.error = '';
         }
         updateMapAlerts();
+        updateMapSheetInformation();
         return stats;
       } catch (err) {
         if (sheetRefreshStates.get(sheet.id) === state) {
@@ -11008,7 +11010,6 @@ const ALL_FA_ICONS = [
       const stats = await refreshSheetData(sheet, rowsOverride);
       if (!stats) return;
 
-      const now = new Date().toLocaleTimeString();
       if (fieldTeamMode) {
         if (!fieldTeamDetailsBackdrop.classList.contains('hidden')) {
           closeFieldTeamIncidentDetails();
@@ -11033,16 +11034,11 @@ const ALL_FA_ICONS = [
           fieldTeamNotice.classList.toggle('hidden', warnings.length === 0);
         }
         const incidentLabel = stats.count === 1 ? 'incident' : 'incidents';
-        setStatus(`Updated ${now} · ${stats.count} ${incidentLabel}`);
+        setStatus(`Updated ${new Date().toLocaleTimeString()} · ${stats.count} ${incidentLabel}`);
       } else {
-        setStatusWithUnmatchedLocations(
-          (Array.isArray(rowsOverride)
-            ? `Replotted cached data for "${sheet.name}" — `
-            : `Refreshed "${sheet.name}" at ${now} — `) +
-          `${stats.count} incident(s): ` +
-          `${stats.open} open, ${stats.closed} closed`,
-          stats.unmatchedLocations
-        );
+        setStatus(Array.isArray(rowsOverride)
+          ? `Replotted cached data for "${sheet.name}".`
+          : `Refreshed "${sheet.name}".`);
       }
       syncSharedMapAfterLocalChange('sheet-refresh');
     } catch (err) {
@@ -11639,22 +11635,12 @@ const ALL_FA_ICONS = [
     if (validSheets.length === 0) return { success: true };
 
     try {
-      setStatus('Fetching data…');
-      let totalOpen = 0;
-      let totalClosed = 0;
-      let totalIncidents = 0;
-      const totalUnmatchedLocations = [];
       const sheetErrors = [];
 
       for (const sheet of validSheets) {
         try {
           if (!sheets.includes(sheet)) continue;
-          const stats = await refreshSheetData(sheet);
-          if (!stats) continue;
-          totalOpen += stats.open;
-          totalClosed += stats.closed;
-          totalUnmatchedLocations.push(...stats.unmatchedLocations);
-          totalIncidents += stats.count;
+          await refreshSheetData(sheet);
         } catch (sheetErr) {
           console.error(`Error fetching sheet "${sheet.name}":`, sheetErr);
           sheetErrors.push(`Could not load "${sheet.name}": ${sheetErr.message}`);
@@ -11664,24 +11650,7 @@ const ALL_FA_ICONS = [
       updateMapAlerts();
 
       if (sheetErrors.length > 0) {
-        const message = sheetErrors.join(' ');
-        setStatus(message);
-        return { success: false, message };
-      }
-
-      const now = new Date().toLocaleTimeString();
-      if (validSheets.length > 1) {
-        setStatusWithUnmatchedLocations(
-          `Last update: ${now} — ${totalIncidents} incident(s) across ${validSheets.length} sheets: ` +
-          `${totalOpen} open, ${totalClosed} closed`,
-          totalUnmatchedLocations
-        );
-      } else {
-        setStatusWithUnmatchedLocations(
-          `Last update: ${now} — ${totalIncidents} incident(s): ` +
-          `${totalOpen} open, ${totalClosed} closed`,
-          totalUnmatchedLocations
-        );
+        return { success: false, message: sheetErrors.join(' ') };
       }
       syncSharedMapAfterLocalChange('sheet-refresh');
       return { success: true };
@@ -14129,7 +14098,7 @@ const ALL_FA_ICONS = [
     sheetModalSessionToken += 1;
     sheetModal.classList.add('hidden');
     updateLegend();
-    setStatus(configuredSheets.length > 0 ? 'Loading…' : 'Map ready — no Google Sheets configured.');
+    setStatus('');
     const result = await startPolling(options.resetSheetData === true);
     if (!result.success) {
       sheetModal.classList.remove('hidden');
