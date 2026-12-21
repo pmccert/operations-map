@@ -8638,6 +8638,26 @@ const ALL_FA_ICONS = [
       .map(config => config.id)
   );
   const hiddenCategoryMappings = new Set();
+  const hiddenSheetCategories = new Set();
+
+  /**
+   * Render the chevron button that collapses or expands a block of legend styling.
+   * @param {string} targetId DOM id of the block the button controls.
+   * @param {boolean} isHidden Whether that block is currently collapsed.
+   * @param {string} subject What is collapsed, e.g. "colors" or "Incidents styles".
+   * @param {string} [dataAttrs] Extra trusted, pre-escaped data attributes naming the state key.
+   * @returns {string} Button markup whose label and `aria-expanded` match `isHidden`.
+   * @sideEffects None.
+   */
+  function legendStyleToggle(targetId, isHidden, subject, dataAttrs = '') {
+    const label = `${isHidden ? 'Show' : 'Hide'} ${subject}`;
+    return `
+      <button type="button" class="legend-ramp-toggle" data-ramp-id="${escHtml(targetId)}" data-toggle-subject="${escHtml(subject)}" ${dataAttrs}
+        title="${escHtml(label)}" aria-label="${escHtml(label)}" aria-controls="${escHtml(targetId)}" aria-expanded="${!isHidden}">
+        <i class="fa-solid fa-palette legend-palette-icon${isHidden ? ' legend-palette-icon-outline' : ''}" aria-hidden="true"></i>
+      </button>
+    `;
+  }
 
   /**
    * Render a decorative line sample using the same stroke as the snowplow roads.
@@ -8691,50 +8711,63 @@ const ALL_FA_ICONS = [
       : '<span class="legend-icon legend-icon-closed"><i class="fa-solid fa-ban"></i></span>';
     sheets.forEach(sheet => {
       const legendSheetColor = sanitizeLegendColor(sheet.color);
+      const categories = sheet.categoryEnabled === true && Array.isArray(sheet.categoryOptions)
+        ? sheet.categoryOptions
+        : [];
+      const categoriesId = `legend-sheet-categories-${sheet.id}`;
+      const categoriesHidden = hiddenSheetCategories.has(sheet.id);
+      const categoriesToggleHtml = categories.length > 0
+        ? legendStyleToggle(categoriesId, categoriesHidden, `${sheet.name} styles`,
+          `data-sheet-categories-key="${escHtml(sheet.id)}"`)
+        : '';
       itemsHtml += `
         <div class="legend-item" title="${escHtml(sheet.name)}">
           <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" ${sheet.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
           <span class="legend-icon" style="background-color: ${legendSheetColor};"><i class="${escHtml(sheet.icon.fa)}"></i></span>
           <span class="legend-sheet-name">${escHtml(sheet.name)}</span>
           ${renderSheetShortcut(sheet.name, sheet.rawUrl)}
+          ${categoriesToggleHtml}
         </div>
       `;
-      if (sheet.categoryEnabled === true && Array.isArray(sheet.categoryOptions)) {
-        sheet.categoryOptions.forEach((category, categoryIndex) => {
-          const categoryColor = sanitizeLegendColor(category.color);
-          const hasMappings = Array.isArray(category.colorMappings) && category.colorMappings.length > 0;
-          const mappingKey = `${sheet.id}__${category.value.toLowerCase()}`;
-          const mappingRampId = `legend-category-ramp-${sheet.id}-${categoryIndex}`;
-          const rampIsHidden = hiddenCategoryMappings.has(mappingKey);
-          const mappingToggleHtml = hasMappings
-            ? `
-              <button type="button" class="legend-ramp-toggle" data-ramp-id="${escHtml(mappingRampId)}" data-category-ramp-key="${escHtml(mappingKey)}" title="${rampIsHidden ? 'Show colors' : 'Hide colors'}" aria-label="${rampIsHidden ? 'Show colors' : 'Hide colors'}" aria-controls="${escHtml(mappingRampId)}" aria-expanded="${!rampIsHidden}">
-                <i class="fa-solid fa-palette legend-palette-icon${rampIsHidden ? ' legend-palette-icon-outline' : ''}" aria-hidden="true"></i>
-              </button>
-            `
-            : '';
-          itemsHtml += `
-            <div class="legend-item legend-category-item" title="${escHtml(sheet.name)}: ${escHtml(category.value)}">
-              <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" data-category-value="${escHtml(category.value)}" ${category.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
-              <span class="legend-icon" style="background-color: ${categoryColor};"><i class="${escHtml(category.icon.fa)}"></i></span>
-              <span class="legend-sheet-name">${escHtml(category.value)}</span>
-              ${mappingToggleHtml}
-            </div>
+      let categoriesHtml = '';
+      categories.forEach((category, categoryIndex) => {
+        const categoryColor = sanitizeLegendColor(category.color);
+        const hasMappings = Array.isArray(category.colorMappings) && category.colorMappings.length > 0;
+        const mappingKey = `${sheet.id}__${category.value.toLowerCase()}`;
+        const mappingRampId = `legend-category-ramp-${sheet.id}-${categoryIndex}`;
+        const rampIsHidden = hiddenCategoryMappings.has(mappingKey);
+        const mappingToggleHtml = hasMappings
+          ? legendStyleToggle(mappingRampId, rampIsHidden, 'colors',
+            `data-category-ramp-key="${escHtml(mappingKey)}"`)
+          : '';
+        categoriesHtml += `
+          <div class="legend-item legend-category-item" title="${escHtml(sheet.name)}: ${escHtml(category.value)}">
+            <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" data-category-value="${escHtml(category.value)}" ${category.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
+            <span class="legend-icon" style="background-color: ${categoryColor};"><i class="${escHtml(category.icon.fa)}"></i></span>
+            <span class="legend-sheet-name">${escHtml(category.value)}</span>
+            ${mappingToggleHtml}
+          </div>
+        `;
+        if (hasMappings) {
+          const mappingItemsHtml = category.colorMappings.map(mapping => `
+            <li class="legend-subitem">
+              <span class="legend-color-swatch" style="background-color: ${sanitizeLegendColor(mapping.color)};"></span>
+              <span>${escHtml(mapping.value)}</span>
+            </li>
+          `).join('');
+          categoriesHtml += `
+            <ul id="${escHtml(mappingRampId)}" class="legend-subitems legend-category-mappings${rampIsHidden ? ' legend-ramp-hidden' : ''}" aria-label="${escHtml(category.value)} mapped colors">
+              ${mappingItemsHtml}
+            </ul>
           `;
-          if (hasMappings) {
-            const mappingItemsHtml = category.colorMappings.map(mapping => `
-              <li class="legend-subitem">
-                <span class="legend-color-swatch" style="background-color: ${sanitizeLegendColor(mapping.color)};"></span>
-                <span>${escHtml(mapping.value)}</span>
-              </li>
-            `).join('');
-            itemsHtml += `
-              <ul id="${escHtml(mappingRampId)}" class="legend-subitems legend-category-mappings${rampIsHidden ? ' legend-ramp-hidden' : ''}" aria-label="${escHtml(category.value)} mapped colors">
-                ${mappingItemsHtml}
-              </ul>
-            `;
-          }
-        });
+        }
+      });
+      if (categories.length > 0) {
+        itemsHtml += `
+          <div id="${escHtml(categoriesId)}" class="legend-sheet-categories${categoriesHidden ? ' legend-ramp-hidden' : ''}">
+            ${categoriesHtml}
+          </div>
+        `;
       }
     });
     vectorLayers.forEach(entry => {
@@ -8775,11 +8808,8 @@ const ALL_FA_ICONS = [
       }).join('');
       const notice = config.legendNotice?.();
       const rampToggleHtml = hasLegendItems
-        ? `
-            <button type="button" class="legend-ramp-toggle" data-ramp-id="${escHtml(config.id)}" title="${rampIsHidden ? 'Show colors' : 'Hide colors'}" aria-label="${rampIsHidden ? 'Show colors' : 'Hide colors'}" aria-controls="${rampId}" aria-expanded="${!rampIsHidden}">
-              <i class="fa-solid fa-palette legend-palette-icon${rampIsHidden ? ' legend-palette-icon-outline' : ''}" aria-hidden="true"></i>
-            </button>
-          `
+        ? legendStyleToggle(rampId, rampIsHidden, 'colors',
+          `data-third-party-ramp-key="${escHtml(config.id)}"`)
         : '';
       const rampLegendHtml = hasLegendItems
         ? `<ul id="${rampId}" class="legend-subitems${rampIsHidden ? ' legend-ramp-hidden' : ''}">${rampItemsHtml}</ul>`
@@ -10580,18 +10610,15 @@ const ALL_FA_ICONS = [
   document.addEventListener('click', function (e) {
     const toggle = e.target && e.target.closest ? e.target.closest('.legend-ramp-toggle') : null;
     if (!toggle) return;
-    const rampId = toggle.dataset.rampId;
-    const ramp = document.getElementById(`legend-ramp-${rampId}`);
-    const targetRamp = ramp || document.getElementById(rampId);
-    if (!targetRamp) return;
-    const isHidden = targetRamp.classList.toggle('legend-ramp-hidden');
-    const categoryRampKey = toggle.dataset.categoryRampKey;
-    if (categoryRampKey) {
-      hiddenCategoryMappings[isHidden ? 'add' : 'delete'](categoryRampKey);
-    } else {
-      hiddenThirdPartyRamps[isHidden ? 'add' : 'delete'](rampId);
-    }
-    const actionLabel = isHidden ? 'Show colors' : 'Hide colors';
+    const targetBlock = document.getElementById(toggle.dataset.rampId);
+    if (!targetBlock) return;
+    const isHidden = targetBlock.classList.toggle('legend-ramp-hidden');
+    const { categoryRampKey, sheetCategoriesKey, thirdPartyRampKey } = toggle.dataset;
+    const [hiddenSet, key] = categoryRampKey !== undefined ? [hiddenCategoryMappings, categoryRampKey]
+      : sheetCategoriesKey !== undefined ? [hiddenSheetCategories, sheetCategoriesKey]
+        : [hiddenThirdPartyRamps, thirdPartyRampKey];
+    hiddenSet[isHidden ? 'add' : 'delete'](key);
+    const actionLabel = `${isHidden ? 'Show' : 'Hide'} ${toggle.dataset.toggleSubject}`;
     toggle.innerHTML = `<i class="fa-solid fa-palette legend-palette-icon${isHidden ? ' legend-palette-icon-outline' : ''}" aria-hidden="true"></i>`;
     toggle.title = actionLabel;
     toggle.setAttribute('aria-label', actionLabel);
