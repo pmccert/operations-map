@@ -118,8 +118,8 @@ publicly accessible Google Sheet.
 * **Third-party map layers** — use the top-right layers menu to load current
   wildland fire incident locations and current-year fire perimeters from the
   National Interagency Fire Center, the California Geological Survey landslide
-  risk map, the 100-year flood zone, Genasys Protect evacuation zones, and
-  Pine Mountain Club snowplow status.
+  risk map, the 100-year flood zone, Genasys Protect evacuation zones,
+  Pine Mountain Club snowplow status, and the PMCPOA drain inventory.
   Fire incident locations are points; perimeter coverage is not available for
   every incident. Third-party layer info buttons open source details. Enabled
   layers with legend entries can be hidden without affecting the incident
@@ -148,6 +148,11 @@ publicly accessible Google Sheet.
   the layer when warnings are present but no roads are mapped. If a refresh
   fails, the last loaded roads stay on the map, and the warning explains
   they may be stale.
+  **Drains** is off by default. Enable it to see water icons at reported drain
+  locations, and select a drain to see its status when available. The layer
+  reads GeoJSON from the [PMCPOA drain inventory STAC Item](https://storage.googleapis.com/pmc-cert-stac-catalog/pmcpoa-drain-inventory/item.json).
+  Its info button shows the published metadata and warns if the data cannot be
+  loaded or some records lack a usable point within the catalog bounds.
 * **Map layers from a URL** — in the setup dialog, enter a layer title and a
   URL under **Map layers from a URL**. The app detects the URL type: Google
   Sheet URLs are added as incident sheets; GeoJSON files (public URLs, or
