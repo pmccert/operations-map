@@ -135,9 +135,10 @@ function sheet(overrides = {}) {
 /** Remove VM prototypes for assertions on JSON data. */
 function plain(value) { return JSON.parse(JSON.stringify(value)); }
 
-test('winter storm is the default startup preset and bypasses the setup dialog', () => {
+test('winter storm starts by default with Snowplow Status and bypasses setup', () => {
   assert.equal(disasterModes.defaultModeId, 'winter-storm');
-  assert.ok(disasterModes.modes.some(mode => mode.id === 'winter-storm'));
+  const winterStorm = disasterModes.modes.find(mode => mode.id === 'winter-storm');
+  assert.deepEqual(winterStorm.preset.enabledThirdPartyLayers, ['Snowplow Status']);
   assert.match(html,
     /startupModeFromUrlIsValid \|\|\r?\n\s*!hasSavedSheetsState \|\|\r?\n\s*Boolean\(savedAppState/);
 });
