@@ -95,9 +95,11 @@ publicly accessible Google Sheet.
 * **Open / Closed status & Legend** — incidents matching a sheet's configured
   closed status values are rendered faded in that sheet's chosen closed colour
   (grey by default); open incidents display in the sheet's chosen colour. An interactive
-  legend on the map displays entries for every configured sheet with its icon and
-  color, includes category entries found in the loaded rows with their assigned
-  colors and any configured per-category value color mappings. Mapping colors can
+  legend on the map displays each configured sheet with its icon and color.
+  The shortcut beside a Google Sheet's title opens its worksheet in a new tab,
+  even on read-only maps. The legend also includes category entries found in the
+  loaded rows with their assigned colors and any configured per-category value
+  color mappings. Mapping colors can
   be collapsed or expanded independently. The legend shows each sheet's configured
   closed color and includes a checkbox to show or hide closed incidents.
 * **Customizable icon & color per sheet** — choose from preset Font Awesome vector icons
