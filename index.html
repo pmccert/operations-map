@@ -2044,6 +2044,39 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
 
     /* ── Map legend ─────────────────────────────────────────── */
+    .map-disclosure > summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 32px;
+      color: #222;
+      font-weight: bold;
+      cursor: pointer;
+      list-style: none;
+    }
+    .map-disclosure > summary::-webkit-details-marker {
+      display: none;
+    }
+    .map-disclosure > summary:hover {
+      color: #006e96;
+    }
+    .map-disclosure > summary:focus-visible {
+      outline: 2px solid #006e96;
+      outline-offset: 2px;
+    }
+    .map-disclosure > summary::after {
+      content: '';
+      width: 6px;
+      height: 6px;
+      margin-inline-end: 3px;
+      border: solid currentColor;
+      border-width: 0 2px 2px 0;
+      transform: translateY(-2px) rotate(45deg);
+    }
+    .map-disclosure[open] > summary::after {
+      transform: translateY(2px) rotate(225deg);
+    }
     .map-legend {
       background: rgba(255, 255, 255, 0.94);
       border: 1px solid #aaa;
@@ -2054,13 +2087,12 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       color: #333;
       max-width: 220px;
     }
-    .map-legend .legend-title {
-      font-weight: bold;
-      margin-bottom: 6px;
+    .map-legend > summary {
       font-size: 0.85rem;
-      color: #222;
+    }
+    .map-legend[open] > summary {
+      margin-bottom: 6px;
       border-bottom: 1px solid #ddd;
-      padding-bottom: 3px;
     }
     .map-legend .legend-item {
       display: flex;
@@ -4451,7 +4483,25 @@ const ALL_FA_ICONS = [
   });
 
   baseLayerContainer.append(baseLayerLabel, baseLayerSelect);
-  mapLayersControl.getContainer().prepend(baseLayerContainer);
+  const thirdPartyDetails = createMapDisclosure('Third-party layers');
+  const thirdPartySeparator = document.createElement('div');
+  thirdPartySeparator.className = 'leaflet-control-layers-separator';
+
+  /**
+   * Create an open map disclosure with a keyboard-operable heading.
+   * @param {string} title The visible heading text.
+   * @returns {HTMLDetailsElement} An open details element; callers append its content.
+   */
+  function createMapDisclosure(title) {
+    const details = document.createElement('details');
+    details.className = 'map-disclosure';
+    details.open = true;
+    const summary = document.createElement('summary');
+    summary.textContent = title;
+    details.append(summary);
+    return details;
+  }
+
   /**
    * Decorate the Leaflet overlay list with source and metadata controls.
    * @pre The Leaflet layers control and third-party layer configuration exist.
@@ -4467,16 +4517,11 @@ const ALL_FA_ICONS = [
     if (!overlayContainer) {
       throw new Error('Could not find the third-party layers control.');
     }
-    if (!overlayContainer.previousElementSibling ||
-        !overlayContainer.previousElementSibling.classList.contains('third-party-layer-heading')) {
-      const thirdPartySeparator = document.createElement('div');
-      thirdPartySeparator.className = 'leaflet-control-layers-separator';
-      const thirdPartyLabel = document.createElement('div');
-      thirdPartyLabel.className = 'third-party-layer-heading';
-      thirdPartyLabel.textContent = 'Third-party layers';
-      thirdPartyLabel.style.fontWeight = 'bold';
-      thirdPartyLabel.style.marginBottom = '4px';
-      overlayContainer.before(thirdPartySeparator, thirdPartyLabel);
+    if (overlayContainer.parentElement !== thirdPartyDetails) {
+      controlContainer.prepend(baseLayerContainer);
+      overlayContainer.before(thirdPartySeparator, thirdPartyDetails);
+      thirdPartyDetails.querySelector('.leaflet-control-layers-overlays')?.remove();
+      thirdPartyDetails.append(overlayContainer);
     }
     Object.entries(thirdPartyLayers).forEach(([layerName, config]) => {
       if (!config.infoUrl && !config.stacItemUrl) return;
@@ -8438,12 +8483,17 @@ const ALL_FA_ICONS = [
   // ── Legend control ───────────────────────────────────────────────────────────
 
   const legendControl = L.control({ position: 'topright' });
+  /**
+   * Wrap the rendered legend items in an initially open disclosure.
+   * @returns {HTMLDetailsElement} The Leaflet control with a stable heading and render target.
+   */
   legendControl.onAdd = function () {
-    const div = L.DomUtil.create('div', 'map-legend leaflet-control');
-    div.id = 'map-legend-box';
-    L.DomEvent.disableClickPropagation(div);
-    L.DomEvent.disableScrollPropagation(div);
-    return div;
+    const details = createMapDisclosure('Legend');
+    details.classList.add('map-legend');
+    L.DomUtil.create('div', '', details).id = 'map-legend-box';
+    L.DomEvent.disableClickPropagation(details);
+    L.DomEvent.disableScrollPropagation(details);
+    return details;
   };
   legendControl.addTo(map);
 
@@ -8471,7 +8521,7 @@ const ALL_FA_ICONS = [
   /**
    * Renders the map legend from the current incident and third-party layer state.
    * @post Active third-party layers flagged for display are listed with their configured color ramps.
-   * @sideEffects Replaces the legend control contents and preserves ramp collapse state.
+   * @sideEffects Replaces the legend items without resetting the panel or its ramps.
    * @throws {Error} Reports invalid layer data through the rendered legend and diagnostics.
    */
   function updateLegend() {
@@ -8597,7 +8647,6 @@ const ALL_FA_ICONS = [
       `;
     });
     div.innerHTML = `
-      <div class="legend-title">Legend</div>
       ${itemsHtml}
       ${thirdPartyItemsHtml}
       <div class="legend-status-section" style="margin-top: 6px; padding-top: 6px; border-top: 1px solid #ddd;">
