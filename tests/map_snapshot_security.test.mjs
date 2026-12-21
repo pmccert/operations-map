@@ -59,7 +59,8 @@ const functions = [
   'normalizeStyleIcon', 'normalizeCategoryOptions', 'normalizeCategorySource', 'formatIconLabel', 'normalizeClosedStatusValues',
   'createSheet', 'validateImportedSheet', 'normalizeImportedCustomFeatures', 'normalizePresetSheet',
   'normalizeDisasterModesData', 'normalizeFaClass', 'escHtml', 'sanitizeLegendColor',
-  'buildDivIcon', 'popupHtml', 'buildIconPicker', 'parseGoogleSheetDetails', 'getSheetBrowserUrl', 'renderSheetCard', 'updateLegend',
+  'buildDivIcon', 'popupHtml', 'buildIconPicker', 'parseGoogleSheetDetails', 'getSheetBrowserUrl', 'renderSheetCard',
+  'renderSheetShortcut', 'updateLegend',
   'updateMapAlerts', 'normalizeVectorLayerConfig', 'normalizeVectorLayerConfigs',
   'applyMapSnapshot', 'importMapSnapshot', 'pullSharedMapFromDrive', 'startSharedMapPolling',
   'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
@@ -287,7 +288,7 @@ test('a read-only sheet card keeps the shortcut available without enabling URL e
   assert.equal(link.href, 'https://docs.google.com/spreadsheets/d/example/edit?gid=42');
 });
 
-test('only main Google Sheet legend rows link out, including on read-only maps', () => {
+test('only Google Sheets-backed layer headings link out, including on read-only maps', () => {
   const { context: c, elements } = harness();
   const googleSheet = c.validateImportedSheet(sheet({
     name: 'Roads & "Traffic"',
@@ -300,7 +301,14 @@ test('only main Google Sheet legend rows link out, including on read-only maps',
   }), 1);
   c.sheets = [googleSheet, csvSheet];
   c.vectorLayers = [{ id: 'vector_1', name: 'Vector layer', color: '#123456' }];
-  c.thirdPartyLayers = { Weather: { activated: true, color: '#123456' } };
+  c.thirdPartyLayers = {
+    Weather: { activated: true, color: '#123456' },
+    Drains: {
+      id: 'drains', activated: true, color: '#7f8c8d',
+      sheetUrl: 'https://docs.google.com/spreadsheets/d/drainstest/edit?gid=0',
+      legendItems: [{ label: 'Free Flowing', color: '#11734b' }]
+    }
+  };
   c.map.hasLayer = () => true;
   c.updateLegend();
 
@@ -311,11 +319,15 @@ test('only main Google Sheet legend rows link out, including on read-only maps',
   assert.match(legend, />Vector layer<\/span>/);
   assert.match(legend, />Weather<\/span>/);
   const links = [...legend.matchAll(/<a\b[^>]*>/g)].map(([link]) => link);
-  assert.equal(links.length, 1);
+  assert.equal(links.length, 2);
   assert.match(legend, /<span class="legend-sheet-name">Roads &amp; &quot;Traffic&quot;<\/span>\s*<a\b/);
   assert.match(links[0], /href="https:\/\/docs\.google\.com\/spreadsheets\/d\/example\/edit\?gid=42&amp;resourcekey=abc"/);
   assert.match(links[0], /target="_blank" rel="noopener noreferrer"/);
   assert.match(links[0], /aria-label="Open Roads &amp; &quot;Traffic&quot; in Google Sheets \(new tab\)"/);
+  assert.match(legend, /<span class="legend-sheet-name">Drains<\/span>\s*<a\b/);
+  assert.match(links[1], /href="https:\/\/docs\.google\.com\/spreadsheets\/d\/drainstest\/edit\?gid=0"/);
+  assert.match(links[1], /target="_blank" rel="noopener noreferrer"/);
+  assert.match(legend, /background-color: #11734b[^>]*><\/span><span>Free Flowing<\/span>/i);
 });
 
 test('vector configs, custom feature lists and severity labels remain safe data', () => {
