@@ -248,6 +248,13 @@ The application operates without a dedicated backend server, resolving incident 
   * Each discovered category option shall support its own FontAwesome icon and background
     color. Category styling shall override the sheet default for open incident markers,
     while preserving the existing grey rendering for closed incidents.
+  * Each sheet shall offer a **Categories and colors** choice between custom categories and
+    categories from the Google Sheet.  From the sheet, categories shall be the values in the
+    category column or its dropdown, each colored by its dropdown chip color when available,
+    otherwise by the non-white effective background of a cell holding it, and finally by a
+    deterministic palette default.  Public dropdown chip colors shall be re-read on every live
+    refresh without requiring sign-in.  Predefined categories and colors shall be ignored.
+    Switching back to custom shall restore the custom categories.
 
 ---
 
