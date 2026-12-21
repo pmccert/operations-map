@@ -11,11 +11,12 @@ const resize = html.match(/^  function resizeMapControlLists\(\) \{[^]*?^  }/m)[
  * Returns the list elements, credits position, and the real sizing function.
  */
 function layout(legendNatural, layersNatural) {
-  const list = natural => ({
+  const list = naturalHeight => ({
+    naturalHeight,
     style: {},
     removeAttribute() { delete this.tabIndex; },
     getBoundingClientRect() {
-      return { height: Math.min(natural, parseFloat(this.style.maxHeight ?? 'Infinity')) };
+      return { height: Math.min(this.naturalHeight, parseFloat(this.style.maxHeight ?? 'Infinity')) };
     }
   });
   const legend = list(legendNatural);
@@ -36,8 +37,8 @@ function layout(legendNatural, layersNatural) {
     legendScroll: legend,
     thirdPartyScroll: layers,
     mapAttribution: { getBoundingClientRect: () => credits },
-    legendContent: { getBoundingClientRect: () => ({ height: legendNatural }) },
-    thirdPartyScrollContent: { getBoundingClientRect: () => ({ height: layersNatural }) }
+    legendContent: { getBoundingClientRect: () => ({ height: legend.naturalHeight }) },
+    thirdPartyScrollContent: { getBoundingClientRect: () => ({ height: layers.naturalHeight }) }
   });
   return { legend, layers, credits, height, legendBottom, resize: () => vm.runInContext(`${resize}\nresizeMapControlLists();`, context) };
 }
@@ -68,4 +69,20 @@ test('lets the longer list use space a short list does not need', () => {
     assert.equal(long.tabIndex, 0);
     assert.ok(ui.credits.top - ui.legendBottom() <= 10);
   }
+});
+
+test('expands a short legend without clipping before the next resize', () => {
+  const ui = layout(40, 50);
+  ui.resize();
+
+  ui.legend.naturalHeight = 100;
+  assert.equal(ui.height(ui.legend), 100);
+  assert.equal(ui.legend.tabIndex, undefined);
+  assert.ok(ui.legendBottom() < ui.credits.top);
+
+  ui.legend.naturalHeight = 200;
+  ui.resize();
+  assert.ok(ui.height(ui.legend) < ui.legend.naturalHeight);
+  assert.equal(ui.legend.tabIndex, 0);
+  assert.ok(ui.legendBottom() < ui.credits.top);
 });

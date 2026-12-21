@@ -8600,8 +8600,9 @@ const ALL_FA_ICONS = [
     const legendNatural = legendOpen ? Math.ceil(legendContent.getBoundingClientRect().height) : 0;
     const layersNatural = layersOpen ? Math.ceil(thirdPartyScrollContent.getBoundingClientRect().height) : 0;
     const legendShare = 2 / 3; // The legend's share when both lists need to scroll.
-    const legendLimit = Math.min(legendNatural, Math.max(Math.ceil(budget * legendShare), budget - layersNatural));
-    const layersLimit = Math.min(layersNatural, budget - legendLimit);
+    // Leave room for entries to expand without scrolling before the next resize.
+    const legendLimit = Math.max(Math.ceil(budget * legendShare), budget - layersNatural);
+    const layersLimit = budget - Math.min(legendNatural, legendLimit);
     for (const [scroll, natural, limit] of [
       [legendScroll, legendNatural, legendLimit],
       [thirdPartyScroll, layersNatural, layersLimit]
