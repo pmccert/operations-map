@@ -10208,9 +10208,9 @@ const ALL_FA_ICONS = [
    * @param {object} sheet Sheet whose category configuration should be extended.
    * @param {Array<Array<*>>} rows Header row followed by sheet data rows.
    * @returns {boolean} Whether at least one category style entry was added.
-   * @pre Category styling is enabled and the sheet has a valid category column.
+   * @pre Category styling is enabled and the sheet has a valid category column and icon.
    * @post Existing category styles are preserved and observed values receive
-   *       deterministic default icon/color styles when not already configured.
+   *       the current sheet icon and a palette color when not already configured.
    * @sideEffects Updates `sheet.categoryOptions`.
    */
   function ensureCategoryOptionsFromRows(sheet, rows) {
@@ -10232,7 +10232,7 @@ const ALL_FA_ICONS = [
       const optionIndex = categoryOptions.length;
       categoryOptions.push({
         value,
-        icon: ICON_OPTIONS[optionIndex % ICON_OPTIONS.length],
+        icon: sheet.icon,
         color: COLOR_PALETTE[optionIndex % COLOR_PALETTE.length],
         visible: true,
         colorMappingColumn: null,
@@ -12115,11 +12115,13 @@ const ALL_FA_ICONS = [
    * @pre `sheet.categoryOptions` is an array of option objects or omitted. Each option object
    *      may include `{ value, icon, color, visible, colorMappingColumn, colorMappings,
    *      colorMappingScheme, colorMappingBaseColor }`; only `value` is required to preserve
-   *      an existing option. `values` is an array-like list of observed category values.
+   *      an existing option. `sheet.icon` is a valid style icon, and `values` is an array-like
+   *      list of observed category values.
    * @post `sheet.categoryOptions` is replaced with one option per non-empty category value.
    *       Existing options are kept in their original order and reused as-is when their
    *       `value` matches case-insensitively (first match wins). Observed values that are not
-   *       already present are appended in first-seen order with default icon/color settings.
+   *       already present are appended in first-seen order with the current sheet icon and
+   *       a palette color.
    * @invariant Matching is case-insensitive; duplicates from existing options and observed
    *            values collapse to a single option keyed by lowercase trimmed value.
    * @sideEffects Replaces `sheet.categoryOptions` with the merged options array.
@@ -12163,7 +12165,7 @@ const ALL_FA_ICONS = [
       const existing = previousByValue.get(value.toLowerCase());
       return existing || {
         value,
-        icon: ICON_OPTIONS[index % ICON_OPTIONS.length],
+        icon: sheet.icon,
         color: COLOR_PALETTE[index % COLOR_PALETTE.length],
         visible: true,
         colorMappingColumn: null,
