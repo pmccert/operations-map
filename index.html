@@ -2306,13 +2306,20 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       padding: 2px;
       white-space: nowrap;
     }
-    .map-legend .legend-palette-icon {
-      font-size: 0.82rem;
+    .map-legend .legend-ramp-toggle {
+      flex: 0 0 auto;
+      margin-inline-start: auto;
     }
-    .map-legend .legend-palette-icon-outline {
-      color: transparent;
-      -webkit-text-fill-color: transparent;
-      -webkit-text-stroke: 1px #555;
+    /* Same chevron as the panel headings: down when collapsed, up when open. */
+    .map-legend .legend-ramp-chevron {
+      width: 6px;
+      height: 6px;
+      border: solid currentColor;
+      border-width: 0 2px 2px 0;
+      transform: translateY(2px) rotate(225deg);
+    }
+    .map-legend .legend-ramp-toggle[aria-expanded="false"] .legend-ramp-chevron {
+      transform: translateY(-2px) rotate(45deg);
     }
     .map-legend .legend-ramp-toggle:hover,
     .map-legend .legend-vector-refresh:hover:not(:disabled) {
@@ -8654,7 +8661,7 @@ const ALL_FA_ICONS = [
     return `
       <button type="button" class="legend-ramp-toggle" data-ramp-id="${escHtml(targetId)}" data-toggle-subject="${escHtml(subject)}" ${dataAttrs}
         title="${escHtml(label)}" aria-label="${escHtml(label)}" aria-controls="${escHtml(targetId)}" aria-expanded="${!isHidden}">
-        <i class="fa-solid fa-palette legend-palette-icon${isHidden ? ' legend-palette-icon-outline' : ''}" aria-hidden="true"></i>
+        <span class="legend-ramp-chevron" aria-hidden="true"></span>
       </button>
     `;
   }
@@ -10619,7 +10626,6 @@ const ALL_FA_ICONS = [
         : [hiddenThirdPartyRamps, thirdPartyRampKey];
     hiddenSet[isHidden ? 'add' : 'delete'](key);
     const actionLabel = `${isHidden ? 'Show' : 'Hide'} ${toggle.dataset.toggleSubject}`;
-    toggle.innerHTML = `<i class="fa-solid fa-palette legend-palette-icon${isHidden ? ' legend-palette-icon-outline' : ''}" aria-hidden="true"></i>`;
     toggle.title = actionLabel;
     toggle.setAttribute('aria-label', actionLabel);
     toggle.setAttribute('aria-expanded', String(!isHidden));
