@@ -14,6 +14,8 @@ publicly accessible Google Sheet.
   Each sheet can have its own name, Google Sheets URL, column mapping, icon, and badge color.
 * **Startup disaster modes** — begin with a **Blank Map** or choose a predefined
   disaster preset such as **Earthquake**, **Evacuation**, or **Winter Storm**.
+  Applying **Winter Storm** enables **Snowplow Status** as the only third-party
+  layer. A normal reload keeps your saved layer choices.
   `assets/disaster-modes.json` is the single source of truth for these presets
   and can prefill sheet names, URLs, icons, category values and colours, and
   other startup settings.
