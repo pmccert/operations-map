@@ -2087,6 +2087,18 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     .map-disclosure[open] > summary::after {
       transform: translateY(2px) rotate(225deg);
     }
+    .map-control-scroll {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+    }
+    .map-control-scroll:focus-visible {
+      outline: 2px solid #006e96;
+      outline-offset: -2px;
+    }
+    .map-control-scroll-content {
+      display: flow-root;
+    }
     .map-legend {
       background: rgba(255, 255, 255, 0.94);
       border: 1px solid #aaa;
@@ -4550,6 +4562,11 @@ const ALL_FA_ICONS = [
 
   baseLayerContainer.append(baseLayerLabel, baseLayerSelect);
   const thirdPartyDetails = createMapDisclosure('Third-party layers');
+  const thirdPartyScroll = L.DomUtil.create('div', 'map-control-scroll', thirdPartyDetails);
+  thirdPartyScroll.setAttribute('role', 'group');
+  thirdPartyScroll.setAttribute('aria-label', 'Third-party layers list');
+  L.DomEvent.disableScrollPropagation(thirdPartyScroll);
+  const thirdPartyScrollContent = L.DomUtil.create('div', 'map-control-scroll-content', thirdPartyScroll);
   const thirdPartySeparator = document.createElement('div');
   thirdPartySeparator.className = 'leaflet-control-layers-separator';
 
@@ -4583,11 +4600,10 @@ const ALL_FA_ICONS = [
     if (!overlayContainer) {
       throw new Error('Could not find the third-party layers control.');
     }
-    if (overlayContainer.parentElement !== thirdPartyDetails) {
+    if (overlayContainer.parentElement !== thirdPartyScrollContent) {
       controlContainer.prepend(baseLayerContainer);
       overlayContainer.before(thirdPartySeparator, thirdPartyDetails);
-      thirdPartyDetails.querySelector('.leaflet-control-layers-overlays')?.remove();
-      thirdPartyDetails.append(overlayContainer);
+      thirdPartyScrollContent.replaceChildren(overlayContainer);
     }
     Object.entries(thirdPartyLayers).forEach(([layerName, config]) => {
       const opensDialog = Boolean(config.stacItemUrl || config.sheetUrl);
@@ -8537,12 +8553,84 @@ const ALL_FA_ICONS = [
   legendControl.onAdd = function () {
     const details = createMapDisclosure('Legend');
     details.classList.add('map-legend');
-    L.DomUtil.create('div', '', details).id = 'map-legend-box';
+    const scroll = L.DomUtil.create('div', 'map-control-scroll', details);
+    scroll.setAttribute('role', 'group');
+    scroll.setAttribute('aria-label', 'Legend entries');
+    L.DomUtil.create('div', 'map-control-scroll-content', scroll).id = 'map-legend-box';
     L.DomEvent.disableClickPropagation(details);
     L.DomEvent.disableScrollPropagation(details);
     return details;
   };
   legendControl.addTo(map);
+  const legendDetails = legendControl.getContainer();
+  const legendContent = document.getElementById('map-legend-box');
+  const legendScroll = legendContent.parentElement;
+  const mapAttribution = map.attributionControl.getContainer();
+  let mapControlResizeFrame = null;
+
+  /**
+   * Allocate the space below the headings and above the map credits.
+   * @pre The Leaflet map and its two list bodies have been initialized.
+   * @post Open lists get their natural height when it fits. When both overflow,
+   *       the legend gets the larger share. Only scrollable bodies get a tab stop.
+   * @sideEffects Updates the list bodies' maximum heights and keyboard focusability.
+   */
+  function resizeMapControlLists() {
+    if (!legendDetails.getClientRects().length) return;
+    const layersControl = mapLayersControl.getContainer();
+    const layersVisible = Boolean(layersControl?.getClientRects().length);
+    const legendOpen = legendDetails.open;
+    const layersOpen = layersVisible && thirdPartyDetails.open;
+    const controlsBottom = Math.max(
+      legendDetails.getBoundingClientRect().bottom,
+      layersVisible ? layersControl.getBoundingClientRect().bottom : -Infinity
+    );
+    const legendHeight = legendOpen ? legendScroll.getBoundingClientRect().height : 0;
+    const layersHeight = layersOpen ? thirdPartyScroll.getBoundingClientRect().height : 0;
+    const fixedBottom = controlsBottom - legendHeight - layersHeight;
+    const creditsGap = 8; // Pixels between the last control and the map credits.
+    const budget = Math.max(0, Math.floor(mapAttribution.getBoundingClientRect().top - creditsGap - fixedBottom));
+    const legendNatural = legendOpen ? Math.ceil(legendContent.getBoundingClientRect().height) : 0;
+    const layersNatural = layersOpen ? Math.ceil(thirdPartyScrollContent.getBoundingClientRect().height) : 0;
+    const legendShare = 2 / 3; // The legend's share when both lists need to scroll.
+    const legendLimit = Math.min(legendNatural, Math.max(Math.ceil(budget * legendShare), budget - layersNatural));
+    const layersLimit = Math.min(layersNatural, budget - legendLimit);
+    for (const [scroll, natural, limit] of [
+      [legendScroll, legendNatural, legendLimit],
+      [thirdPartyScroll, layersNatural, layersLimit]
+    ]) {
+      scroll.style.maxHeight = `${limit}px`;
+      if (limit > 0 && limit < natural) {
+        scroll.tabIndex = 0;
+      } else {
+        scroll.removeAttribute('tabindex');
+      }
+    }
+  }
+
+  /**
+   * Batch layout changes before measuring and resizing the scroll bodies.
+   * @post At most one resize of the list bodies is scheduled per frame.
+   * @sideEffects Requests a frame unless one is already pending.
+   */
+  function scheduleMapControlListResize() {
+    if (mapControlResizeFrame !== null) return;
+    mapControlResizeFrame = requestAnimationFrame(() => {
+      mapControlResizeFrame = null;
+      resizeMapControlLists();
+    });
+  }
+
+  const mapControlResizeObserver = new ResizeObserver(scheduleMapControlListResize);
+  // Observe the unclipped contents so refreshes can resize an already full list.
+  for (const element of [
+    map.getContainer(), mapAttribution, baseLayerContainer,
+    thirdPartyDetails, thirdPartyScrollContent, legendDetails, legendContent
+  ]) {
+    mapControlResizeObserver.observe(element);
+  }
+  legendDetails.addEventListener('toggle', scheduleMapControlListResize);
+  thirdPartyDetails.addEventListener('toggle', scheduleMapControlListResize);
 
   const hiddenThirdPartyRamps = new Set(
     Object.values(thirdPartyLayers)
