@@ -82,7 +82,7 @@ The application operates without a dedicated backend server, resolving incident 
 
 * **FR-2.7: Unmatched Address Handling**
   * If an address cannot be resolved via exact matching, fuzzy matching, or Google Geocoding fallback, the marker shall not be plotted on the map.
-  * Unmatched addresses shall be logged to the browser console and counted in the status bar summary.
+  * Unmatched addresses shall be logged to the browser console and counted in the map information panel, with a control to open their details.
 
 ---
 
@@ -102,8 +102,9 @@ The application operates without a dedicated backend server, resolving incident 
     7. **Esri Clarity** (Esri cloud-free archival high-resolution satellite imagery tiles, max zoom 19)
 
 * **FR-3.3: Basemap Zoom Availability Alert**
-  * If a tile set is selected that does not support the requested zoom level (e.g., current zoom exceeds the active tile layer's `maxZoom` or is below `minZoom`), the application shall display a small error alert in the lower-right hand corner indicating that the requested zoom level is not available for this base map.
-  * The alert shall automatically dismiss when the map zoom level returns to a supported range or when switching to a basemap that supports the current zoom level.
+  * The map information panel beside the CERT logo shall show the current zoom, incident totals across configured sheets, and the most recent successful live sheet update when known.
+  * If the active tile set does not support the current zoom, the panel shall show a warning. A red warning triangle shall replace the information icon on the panel control while any map warning is active.
+  * The zoom warning shall clear when the zoom returns to a supported range or the basemap changes to one that supports the current zoom.
 
 * **FR-3.4: Third-Party Map Layers**
   * The map shall provide selectable overlay layers for known fire incident
