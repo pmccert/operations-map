@@ -2087,6 +2087,18 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     .map-disclosure[open] > summary::after {
       transform: translateY(2px) rotate(225deg);
     }
+    .map-control-scroll {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+    }
+    .map-control-scroll:focus-visible {
+      outline: 2px solid #006e96;
+      outline-offset: -2px;
+    }
+    .map-control-scroll-content {
+      display: flow-root;
+    }
     .map-legend {
       background: rgba(255, 255, 255, 0.94);
       border: 1px solid #aaa;
@@ -2294,13 +2306,20 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       padding: 2px;
       white-space: nowrap;
     }
-    .map-legend .legend-palette-icon {
-      font-size: 0.82rem;
+    .map-legend .legend-ramp-toggle {
+      flex: 0 0 auto;
+      margin-inline-start: auto;
     }
-    .map-legend .legend-palette-icon-outline {
-      color: transparent;
-      -webkit-text-fill-color: transparent;
-      -webkit-text-stroke: 1px #555;
+    /* Same chevron as the panel headings: down when collapsed, up when open. */
+    .map-legend .legend-ramp-chevron {
+      width: 6px;
+      height: 6px;
+      border: solid currentColor;
+      border-width: 0 2px 2px 0;
+      transform: translateY(2px) rotate(225deg);
+    }
+    .map-legend .legend-ramp-toggle[aria-expanded="false"] .legend-ramp-chevron {
+      transform: translateY(-2px) rotate(45deg);
     }
     .map-legend .legend-ramp-toggle:hover,
     .map-legend .legend-vector-refresh:hover:not(:disabled) {
@@ -4550,6 +4569,11 @@ const ALL_FA_ICONS = [
 
   baseLayerContainer.append(baseLayerLabel, baseLayerSelect);
   const thirdPartyDetails = createMapDisclosure('Third-party layers');
+  const thirdPartyScroll = L.DomUtil.create('div', 'map-control-scroll', thirdPartyDetails);
+  thirdPartyScroll.setAttribute('role', 'group');
+  thirdPartyScroll.setAttribute('aria-label', 'Third-party layers list');
+  L.DomEvent.disableScrollPropagation(thirdPartyScroll);
+  const thirdPartyScrollContent = L.DomUtil.create('div', 'map-control-scroll-content', thirdPartyScroll);
   const thirdPartySeparator = document.createElement('div');
   thirdPartySeparator.className = 'leaflet-control-layers-separator';
 
@@ -4583,11 +4607,10 @@ const ALL_FA_ICONS = [
     if (!overlayContainer) {
       throw new Error('Could not find the third-party layers control.');
     }
-    if (overlayContainer.parentElement !== thirdPartyDetails) {
+    if (overlayContainer.parentElement !== thirdPartyScrollContent) {
       controlContainer.prepend(baseLayerContainer);
       overlayContainer.before(thirdPartySeparator, thirdPartyDetails);
-      thirdPartyDetails.querySelector('.leaflet-control-layers-overlays')?.remove();
-      thirdPartyDetails.append(overlayContainer);
+      thirdPartyScrollContent.replaceChildren(overlayContainer);
     }
     Object.entries(thirdPartyLayers).forEach(([layerName, config]) => {
       const opensDialog = Boolean(config.stacItemUrl || config.sheetUrl);
@@ -8537,12 +8560,85 @@ const ALL_FA_ICONS = [
   legendControl.onAdd = function () {
     const details = createMapDisclosure('Legend');
     details.classList.add('map-legend');
-    L.DomUtil.create('div', '', details).id = 'map-legend-box';
+    const scroll = L.DomUtil.create('div', 'map-control-scroll', details);
+    scroll.setAttribute('role', 'group');
+    scroll.setAttribute('aria-label', 'Legend entries');
+    L.DomUtil.create('div', 'map-control-scroll-content', scroll).id = 'map-legend-box';
     L.DomEvent.disableClickPropagation(details);
     L.DomEvent.disableScrollPropagation(details);
     return details;
   };
   legendControl.addTo(map);
+  const legendDetails = legendControl.getContainer();
+  const legendContent = document.getElementById('map-legend-box');
+  const legendScroll = legendContent.parentElement;
+  const mapAttribution = map.attributionControl.getContainer();
+  let mapControlResizeFrame = null;
+
+  /**
+   * Allocate the space below the headings and above the map credits.
+   * @pre The Leaflet map and its two list bodies have been initialized.
+   * @post Open lists get their natural height when it fits. When both overflow,
+   *       the legend gets the larger share. Only scrollable bodies get a tab stop.
+   * @sideEffects Updates the list bodies' maximum heights and keyboard focusability.
+   */
+  function resizeMapControlLists() {
+    if (!legendDetails.getClientRects().length) return;
+    const layersControl = mapLayersControl.getContainer();
+    const layersVisible = Boolean(layersControl?.getClientRects().length);
+    const legendOpen = legendDetails.open;
+    const layersOpen = layersVisible && thirdPartyDetails.open;
+    const controlsBottom = Math.max(
+      legendDetails.getBoundingClientRect().bottom,
+      layersVisible ? layersControl.getBoundingClientRect().bottom : -Infinity
+    );
+    const legendHeight = legendOpen ? legendScroll.getBoundingClientRect().height : 0;
+    const layersHeight = layersOpen ? thirdPartyScroll.getBoundingClientRect().height : 0;
+    const fixedBottom = controlsBottom - legendHeight - layersHeight;
+    const creditsGap = 8; // Pixels between the last control and the map credits.
+    const budget = Math.max(0, Math.floor(mapAttribution.getBoundingClientRect().top - creditsGap - fixedBottom));
+    const legendNatural = legendOpen ? Math.ceil(legendContent.getBoundingClientRect().height) : 0;
+    const layersNatural = layersOpen ? Math.ceil(thirdPartyScrollContent.getBoundingClientRect().height) : 0;
+    const legendShare = 2 / 3; // The legend's share when both lists need to scroll.
+    // Leave room for entries to expand without scrolling before the next resize.
+    const legendLimit = Math.max(Math.ceil(budget * legendShare), budget - layersNatural);
+    const layersLimit = budget - Math.min(legendNatural, legendLimit);
+    for (const [scroll, natural, limit] of [
+      [legendScroll, legendNatural, legendLimit],
+      [thirdPartyScroll, layersNatural, layersLimit]
+    ]) {
+      scroll.style.maxHeight = `${limit}px`;
+      if (limit > 0 && limit < natural) {
+        scroll.tabIndex = 0;
+      } else {
+        scroll.removeAttribute('tabindex');
+      }
+    }
+  }
+
+  /**
+   * Batch layout changes before measuring and resizing the scroll bodies.
+   * @post At most one resize of the list bodies is scheduled per frame.
+   * @sideEffects Requests a frame unless one is already pending.
+   */
+  function scheduleMapControlListResize() {
+    if (mapControlResizeFrame !== null) return;
+    mapControlResizeFrame = requestAnimationFrame(() => {
+      mapControlResizeFrame = null;
+      resizeMapControlLists();
+    });
+  }
+
+  const mapControlResizeObserver = new ResizeObserver(scheduleMapControlListResize);
+  // Observe the unclipped contents so refreshes can resize an already full list.
+  for (const element of [
+    map.getContainer(), mapAttribution, baseLayerContainer,
+    thirdPartyDetails, thirdPartyScrollContent, legendDetails, legendContent
+  ]) {
+    mapControlResizeObserver.observe(element);
+  }
+  legendDetails.addEventListener('toggle', scheduleMapControlListResize);
+  thirdPartyDetails.addEventListener('toggle', scheduleMapControlListResize);
 
   const hiddenThirdPartyRamps = new Set(
     Object.values(thirdPartyLayers)
@@ -8550,6 +8646,26 @@ const ALL_FA_ICONS = [
       .map(config => config.id)
   );
   const hiddenCategoryMappings = new Set();
+  const hiddenSheetCategories = new Set();
+
+  /**
+   * Render the chevron button that collapses or expands a block of legend styling.
+   * @param {string} targetId DOM id of the block the button controls.
+   * @param {boolean} isHidden Whether that block is currently collapsed.
+   * @param {string} subject What is collapsed, e.g. "colors" or "Incidents styles".
+   * @param {string} [dataAttrs] Extra trusted, pre-escaped data attributes naming the state key.
+   * @returns {string} Button markup whose label and `aria-expanded` match `isHidden`.
+   * @sideEffects None.
+   */
+  function legendStyleToggle(targetId, isHidden, subject, dataAttrs = '') {
+    const label = `${isHidden ? 'Show' : 'Hide'} ${subject}`;
+    return `
+      <button type="button" class="legend-ramp-toggle" data-ramp-id="${escHtml(targetId)}" data-toggle-subject="${escHtml(subject)}" ${dataAttrs}
+        title="${escHtml(label)}" aria-label="${escHtml(label)}" aria-controls="${escHtml(targetId)}" aria-expanded="${!isHidden}">
+        <span class="legend-ramp-chevron" aria-hidden="true"></span>
+      </button>
+    `;
+  }
 
   /**
    * Render a decorative line sample using the same stroke as the snowplow roads.
@@ -8603,50 +8719,63 @@ const ALL_FA_ICONS = [
       : '<span class="legend-icon legend-icon-closed"><i class="fa-solid fa-ban"></i></span>';
     sheets.forEach(sheet => {
       const legendSheetColor = sanitizeLegendColor(sheet.color);
+      const categories = sheet.categoryEnabled === true && Array.isArray(sheet.categoryOptions)
+        ? sheet.categoryOptions
+        : [];
+      const categoriesId = `legend-sheet-categories-${sheet.id}`;
+      const categoriesHidden = hiddenSheetCategories.has(sheet.id);
+      const categoriesToggleHtml = categories.length > 0
+        ? legendStyleToggle(categoriesId, categoriesHidden, `${sheet.name} styles`,
+          `data-sheet-categories-key="${escHtml(sheet.id)}"`)
+        : '';
       itemsHtml += `
         <div class="legend-item" title="${escHtml(sheet.name)}">
           <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" ${sheet.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
           <span class="legend-icon" style="background-color: ${legendSheetColor};"><i class="${escHtml(sheet.icon.fa)}"></i></span>
           <span class="legend-sheet-name">${escHtml(sheet.name)}</span>
           ${renderSheetShortcut(sheet.name, sheet.rawUrl)}
+          ${categoriesToggleHtml}
         </div>
       `;
-      if (sheet.categoryEnabled === true && Array.isArray(sheet.categoryOptions)) {
-        sheet.categoryOptions.forEach((category, categoryIndex) => {
-          const categoryColor = sanitizeLegendColor(category.color);
-          const hasMappings = Array.isArray(category.colorMappings) && category.colorMappings.length > 0;
-          const mappingKey = `${sheet.id}__${category.value.toLowerCase()}`;
-          const mappingRampId = `legend-category-ramp-${sheet.id}-${categoryIndex}`;
-          const rampIsHidden = hiddenCategoryMappings.has(mappingKey);
-          const mappingToggleHtml = hasMappings
-            ? `
-              <button type="button" class="legend-ramp-toggle" data-ramp-id="${escHtml(mappingRampId)}" data-category-ramp-key="${escHtml(mappingKey)}" title="${rampIsHidden ? 'Show colors' : 'Hide colors'}" aria-label="${rampIsHidden ? 'Show colors' : 'Hide colors'}" aria-controls="${escHtml(mappingRampId)}" aria-expanded="${!rampIsHidden}">
-                <i class="fa-solid fa-palette legend-palette-icon${rampIsHidden ? ' legend-palette-icon-outline' : ''}" aria-hidden="true"></i>
-              </button>
-            `
-            : '';
-          itemsHtml += `
-            <div class="legend-item legend-category-item" title="${escHtml(sheet.name)}: ${escHtml(category.value)}">
-              <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" data-category-value="${escHtml(category.value)}" ${category.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
-              <span class="legend-icon" style="background-color: ${categoryColor};"><i class="${escHtml(category.icon.fa)}"></i></span>
-              <span class="legend-sheet-name">${escHtml(category.value)}</span>
-              ${mappingToggleHtml}
-            </div>
+      let categoriesHtml = '';
+      categories.forEach((category, categoryIndex) => {
+        const categoryColor = sanitizeLegendColor(category.color);
+        const hasMappings = Array.isArray(category.colorMappings) && category.colorMappings.length > 0;
+        const mappingKey = `${sheet.id}__${category.value.toLowerCase()}`;
+        const mappingRampId = `legend-category-ramp-${sheet.id}-${categoryIndex}`;
+        const rampIsHidden = hiddenCategoryMappings.has(mappingKey);
+        const mappingToggleHtml = hasMappings
+          ? legendStyleToggle(mappingRampId, rampIsHidden, 'colors',
+            `data-category-ramp-key="${escHtml(mappingKey)}"`)
+          : '';
+        categoriesHtml += `
+          <div class="legend-item legend-category-item" title="${escHtml(sheet.name)}: ${escHtml(category.value)}">
+            <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" data-category-value="${escHtml(category.value)}" ${category.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
+            <span class="legend-icon" style="background-color: ${categoryColor};"><i class="${escHtml(category.icon.fa)}"></i></span>
+            <span class="legend-sheet-name">${escHtml(category.value)}</span>
+            ${mappingToggleHtml}
+          </div>
+        `;
+        if (hasMappings) {
+          const mappingItemsHtml = category.colorMappings.map(mapping => `
+            <li class="legend-subitem">
+              <span class="legend-color-swatch" style="background-color: ${sanitizeLegendColor(mapping.color)};"></span>
+              <span>${escHtml(mapping.value)}</span>
+            </li>
+          `).join('');
+          categoriesHtml += `
+            <ul id="${escHtml(mappingRampId)}" class="legend-subitems legend-category-mappings${rampIsHidden ? ' legend-ramp-hidden' : ''}" aria-label="${escHtml(category.value)} mapped colors">
+              ${mappingItemsHtml}
+            </ul>
           `;
-          if (hasMappings) {
-            const mappingItemsHtml = category.colorMappings.map(mapping => `
-              <li class="legend-subitem">
-                <span class="legend-color-swatch" style="background-color: ${sanitizeLegendColor(mapping.color)};"></span>
-                <span>${escHtml(mapping.value)}</span>
-              </li>
-            `).join('');
-            itemsHtml += `
-              <ul id="${escHtml(mappingRampId)}" class="legend-subitems legend-category-mappings${rampIsHidden ? ' legend-ramp-hidden' : ''}" aria-label="${escHtml(category.value)} mapped colors">
-                ${mappingItemsHtml}
-              </ul>
-            `;
-          }
-        });
+        }
+      });
+      if (categories.length > 0) {
+        itemsHtml += `
+          <div id="${escHtml(categoriesId)}" class="legend-sheet-categories${categoriesHidden ? ' legend-ramp-hidden' : ''}">
+            ${categoriesHtml}
+          </div>
+        `;
       }
     });
     vectorLayers.forEach(entry => {
@@ -8687,11 +8816,8 @@ const ALL_FA_ICONS = [
       }).join('');
       const notice = config.legendNotice?.();
       const rampToggleHtml = hasLegendItems
-        ? `
-            <button type="button" class="legend-ramp-toggle" data-ramp-id="${escHtml(config.id)}" title="${rampIsHidden ? 'Show colors' : 'Hide colors'}" aria-label="${rampIsHidden ? 'Show colors' : 'Hide colors'}" aria-controls="${rampId}" aria-expanded="${!rampIsHidden}">
-              <i class="fa-solid fa-palette legend-palette-icon${rampIsHidden ? ' legend-palette-icon-outline' : ''}" aria-hidden="true"></i>
-            </button>
-          `
+        ? legendStyleToggle(rampId, rampIsHidden, 'colors',
+          `data-third-party-ramp-key="${escHtml(config.id)}"`)
         : '';
       const rampLegendHtml = hasLegendItems
         ? `<ul id="${rampId}" class="legend-subitems${rampIsHidden ? ' legend-ramp-hidden' : ''}">${rampItemsHtml}</ul>`
@@ -10492,19 +10618,15 @@ const ALL_FA_ICONS = [
   document.addEventListener('click', function (e) {
     const toggle = e.target && e.target.closest ? e.target.closest('.legend-ramp-toggle') : null;
     if (!toggle) return;
-    const rampId = toggle.dataset.rampId;
-    const ramp = document.getElementById(`legend-ramp-${rampId}`);
-    const targetRamp = ramp || document.getElementById(rampId);
-    if (!targetRamp) return;
-    const isHidden = targetRamp.classList.toggle('legend-ramp-hidden');
-    const categoryRampKey = toggle.dataset.categoryRampKey;
-    if (categoryRampKey) {
-      hiddenCategoryMappings[isHidden ? 'add' : 'delete'](categoryRampKey);
-    } else {
-      hiddenThirdPartyRamps[isHidden ? 'add' : 'delete'](rampId);
-    }
-    const actionLabel = isHidden ? 'Show colors' : 'Hide colors';
-    toggle.innerHTML = `<i class="fa-solid fa-palette legend-palette-icon${isHidden ? ' legend-palette-icon-outline' : ''}" aria-hidden="true"></i>`;
+    const targetBlock = document.getElementById(toggle.dataset.rampId);
+    if (!targetBlock) return;
+    const isHidden = targetBlock.classList.toggle('legend-ramp-hidden');
+    const { categoryRampKey, sheetCategoriesKey, thirdPartyRampKey } = toggle.dataset;
+    const [hiddenSet, key] = categoryRampKey !== undefined ? [hiddenCategoryMappings, categoryRampKey]
+      : sheetCategoriesKey !== undefined ? [hiddenSheetCategories, sheetCategoriesKey]
+        : [hiddenThirdPartyRamps, thirdPartyRampKey];
+    hiddenSet[isHidden ? 'add' : 'delete'](key);
+    const actionLabel = `${isHidden ? 'Show' : 'Hide'} ${toggle.dataset.toggleSubject}`;
     toggle.title = actionLabel;
     toggle.setAttribute('aria-label', actionLabel);
     toggle.setAttribute('aria-expanded', String(!isHidden));
