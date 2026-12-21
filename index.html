@@ -3756,29 +3756,44 @@ const ALL_FA_ICONS = [
   /**
    * Create the opt-in drain inventory overlay.
    * @pre Leaflet is loaded and the map controls are initialized before activation.
-   * @returns {object} An inactive catalog entry with its current load warning.
-   * @sideEffects On add, fetches the STAC Item and its point asset. On remove,
-   * aborts the request and clears the markers and warning.
+   * @returns {object} An inactive catalog entry with its sheet URL, status
+   * legend and current load warning.
+   * @sideEffects On add, loads public Sheets-backed points and dropdown colors.
+   * On remove, aborts the requests and clears the markers, legend and warning.
    */
   function createDrainsOverlay() {
-    const stacItemUrl = 'https://storage.googleapis.com/pmc-cert-stac-catalog/pmcpoa-drain-inventory/item.json';
+    const sheetUrl = 'https://docs.google.com/spreadsheets/d/1EyrOeTc6H7pgozbgNn2KvqJpEZ9sBV7Bh53k24cE31w/edit?gid=0';
+    const { spreadsheetId, gid } = parseGoogleSheetDetails(sheetUrl);
+    const url = new URL(`https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-point-geojson/${spreadsheetId}`);
+    // The Sheets cache only allows this range for Drains, excluding report and team fields.
+    url.searchParams.set('range', "'Sheet1'!A1:D");
+    url.searchParams.set('location_column', 'Location');
+    const statusColumn = 2; // Zero-based index of Status in the approved range.
+    const [west, south, east, north] = [-119.2, 34.83, -119.1, 34.88]; // Pine Mountain Club extent from the former STAC Item.
     const icon = 'fa-solid fa-water';
-    const color = '#0072b2';
+    const color = '#7f8c8d';
+    let legendItems = [];
+    let statusColors = new Map();
+
+    /**
+     * Read a drain feature's text property, tolerating case and whitespace in headers.
+     * @returns {string} Trimmed text or an empty string when the property has no text.
+     */
+    function drainProperty(feature, column) {
+      const value = Object.entries(feature.properties ?? {})
+        .find(([key]) => key.trim().toLowerCase() === column)?.[1];
+      return typeof value === 'string' ? value.trim() : '';
+    }
+
     const layer = L.geoJSON(null, {
-      pointToLayer: (_feature, latlng) => L.marker(latlng, {
-        icon: buildDivIcon(true, icon, color),
-        title: 'Drain'
+      pointToLayer: (feature, latlng) => L.marker(latlng, {
+        icon: buildDivIcon(true, icon, statusColors.get(drainProperty(feature, 'status').toLowerCase()) ?? color),
+        title: drainProperty(feature, 'name') || 'Drain'
       }),
       onEachFeature: (feature, marker) => {
-        const status = Object.entries(feature.properties ?? {})
-          .find(([key]) => key.trim().toLowerCase() === 'status')?.[1];
-        const name = Object.entries(feature.properties ?? {})
-          .find(([key]) => key.trim().toLowerCase() === 'name')?.[1];
-        const title = typeof name === 'string' && name.trim() ? name.trim() : 'Drain';
-        const details = typeof status === 'string' && status.trim()
-          ? `<br><strong>Status:</strong> ${escHtml(status.trim())}` : '';
-        marker.options.title = title;
-        marker.bindPopup(`<div class="incident-popup"><strong>${escHtml(title)}</strong>${details}</div>`);
+        const status = drainProperty(feature, 'status');
+        const details = status ? `<br><strong>Status:</strong> ${escHtml(status)}` : '';
+        marker.bindPopup(`<div class="incident-popup"><strong>${escHtml(marker.options.title)}</strong>${details}</div>`);
       }
     });
     let request = null;
@@ -3787,31 +3802,17 @@ const ALL_FA_ICONS = [
     /**
      * Load the current activation's point inventory.
      * @pre Called by Leaflet when the overlay is added.
-     * @post Renders catalog-bounded points and warns about records without a
-     * usable location, or exposes the load failure. A response from a previous
-     * activation never updates the layer.
-     * @sideEffects Fetches public JSON, updates markers and the layer info control.
+     * @post Renders in-bounds points and their statuses or exposes the load
+     * failure. Missing locations and unavailable palettes are reported. Points
+     * render before the optional palette request finishes. A response from a
+     * previous activation never updates the layer.
+     * @sideEffects Fetches public data, updates markers, legend and layer info.
      */
     async function load() {
       const controller = new AbortController();
       request = controller;
-      const options = { signal: controller.signal };
       try {
-        const itemResponse = await fetch(stacItemUrl, options);
-        if (request !== controller) return;
-        if (!itemResponse.ok) throw new Error(`STAC Item request failed (${itemResponse.status}).`);
-        const item = await itemResponse.json();
-        if (request !== controller) return;
-        const href = item?.assets?.data?.href;
-        if (item?.type !== 'Feature' || typeof item.stac_version !== 'string' ||
-            typeof href !== 'string' || !href.trim()) {
-          throw new Error('Expected a STAC Item with a drain data asset.');
-        }
-        const assetUrl = new URL(href, itemResponse.url || stacItemUrl);
-        if (assetUrl.protocol !== 'https:' || assetUrl.username || assetUrl.password) {
-          throw new Error('Expected a public HTTPS drain data asset.');
-        }
-        const response = await fetch(assetUrl.href, options);
+        const response = await fetch(url.href, { signal: controller.signal });
         if (request !== controller) return;
         if (!response.ok) throw new Error(`Drain GeoJSON request failed (${response.status}).`);
         const data = await response.json();
@@ -3819,45 +3820,73 @@ const ALL_FA_ICONS = [
         if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
           throw new Error('Expected a drain GeoJSON FeatureCollection.');
         }
-        const bbox = item.bbox;
-        if (bbox !== undefined && (!Array.isArray(bbox) || bbox.length !== 4 ||
-            !bbox.every(Number.isFinite) || bbox[0] > bbox[2] || bbox[1] > bbox[3])) {
-          throw new Error('Invalid drain STAC Item bounds.');
-        }
         let missingLocations = 0;
         let outsideBounds = 0;
+        const observedStatuses = [];
         const mappedFeatures = [];
         data.features.forEach((feature, index) => {
           if (feature?.type !== 'Feature') {
             throw new Error(`Invalid drain feature ${index + 1}.`);
           }
+          observedStatuses.push(drainProperty(feature, 'status'));
           if (feature.geometry === null) {
             missingLocations += 1;
             return;
           }
           const position = feature?.geometry?.coordinates;
           // GeoJSON positions are longitude and latitude in degrees.
-          if (feature?.type !== 'Feature' || feature.geometry?.type !== 'Point' ||
+          if (feature.geometry?.type !== 'Point' ||
               !Array.isArray(position) || position.length < 2 ||
               !position.every(Number.isFinite) || Math.abs(position[0]) > 180 ||
               Math.abs(position[1]) > 90) {
             throw new Error(`Invalid point geometry in drain feature ${index + 1}.`);
           }
-          if (bbox && (position[0] < bbox[0] || position[1] < bbox[1] ||
-              position[0] > bbox[2] || position[1] > bbox[3])) {
+          if (position[0] < west || position[1] < south || position[0] > east || position[1] > north) {
             outsideBounds += 1;
             return;
           }
           mappedFeatures.push(feature);
         });
+        statusColors = new Map();
+        legendItems = [];
+        for (const label of observedStatuses) {
+          const key = label.toLowerCase();
+          if (!key || statusColors.has(key)) continue;
+          statusColors.set(key, color);
+          legendItems.push({ label, color });
+        }
         layer.addData({ ...data, features: mappedFeatures });
         const issues = [
           missingLocations ? `${missingLocations} without point locations` : '',
-          outsideBounds ? `${outsideBounds} outside the catalog bounds` : ''
+          outsideBounds ? `${outsideBounds} outside the Pine Mountain Club bounds` : ''
         ].filter(Boolean);
         warning = issues.length
           ? `Mapped ${mappedFeatures.length} of ${data.features.length} drains; ${issues.join(' and ')}.`
           : '';
+        warning = [warning, 'Loading Google Sheets status colors; showing neutral markers.']
+          .filter(Boolean).join(' ');
+        decorateThirdPartyLayerControl();
+        updateLegend();
+
+        const palette = await fetchPublicSheetChipColors(spreadsheetId, gid, statusColumn, controller.signal);
+        if (request !== controller) return;
+        statusColors = new Map();
+        legendItems = [];
+        for (const label of [...palette.values, ...observedStatuses]) {
+          const key = label.toLowerCase();
+          if (!key || statusColors.has(key)) continue;
+          const statusColor = normalizeHexColor(palette.colors[key]) ?? color;
+          statusColors.set(key, statusColor);
+          legendItems.push({ label, color: statusColor });
+        }
+        layer.clearLayers();
+        layer.addData({ ...data, features: mappedFeatures });
+        warning = issues.length
+          ? `Mapped ${mappedFeatures.length} of ${data.features.length} drains; ${issues.join(' and ')}.`
+          : '';
+        if (!palette.values.length) {
+          warning = [warning, 'Could not load Google Sheets status colors; showing neutral markers.'].filter(Boolean).join(' ');
+        }
         decorateThirdPartyLayerControl();
       } catch (err) {
         if (request !== controller) return;
@@ -3865,7 +3894,10 @@ const ALL_FA_ICONS = [
         console.error('Error loading Drains:', err);
         decorateThirdPartyLayerControl();
       } finally {
-        if (request === controller) request = null;
+        if (request === controller) {
+          request = null;
+          updateLegend();
+        }
       }
     }
 
@@ -3875,6 +3907,8 @@ const ALL_FA_ICONS = [
         request?.abort();
         request = null;
         layer.clearLayers();
+        statusColors.clear();
+        legendItems = [];
         if (warning) {
           warning = '';
           decorateThirdPartyLayerControl();
@@ -3888,7 +3922,8 @@ const ALL_FA_ICONS = [
       loadsOnAdd: true,
       icon,
       color,
-      stacItemUrl,
+      sheetUrl,
+      get legendItems() { return legendItems; },
       get loadWarning() { return { summary: warning }; }
     };
   }
@@ -4535,7 +4570,8 @@ const ALL_FA_ICONS = [
       thirdPartyDetails.append(overlayContainer);
     }
     Object.entries(thirdPartyLayers).forEach(([layerName, config]) => {
-      if (!config.infoUrl && !config.stacItemUrl) return;
+      const opensDialog = Boolean(config.stacItemUrl || config.sheetUrl);
+      if (!config.infoUrl && !opensDialog) return;
       const label = Array.from(overlayContainer.querySelectorAll('label')).find(candidate => {
         const text = candidate.querySelector('span');
         return text && text.textContent.trim() === layerName;
@@ -4546,17 +4582,17 @@ const ALL_FA_ICONS = [
       const row = label.closest('.third-party-metadata-row');
       let control = (row || label).querySelector('.third-party-layer-info');
       if (!control) {
-        control = document.createElement(config.stacItemUrl ? 'button' : 'a');
+        control = document.createElement(opensDialog ? 'button' : 'a');
         control.className = 'third-party-layer-info';
         const infoIcon = document.createElement('i');
         infoIcon.setAttribute('aria-hidden', 'true');
         control.appendChild(infoIcon);
-        if (config.stacItemUrl) {
+        if (opensDialog) {
           control.type = 'button';
           control.setAttribute('aria-haspopup', 'dialog');
           control.addEventListener('click', event => {
             event.stopPropagation();
-            showLayerMetadata(layerName, config.stacItemUrl, config.loadWarning);
+            showLayerMetadata(layerName, config.stacItemUrl, config.loadWarning, config.sheetUrl);
           });
           const metadataRow = document.createElement('div');
           metadataRow.className = 'third-party-metadata-row';
@@ -4574,9 +4610,9 @@ const ALL_FA_ICONS = [
       const hasWarning = Boolean(config.loadWarning?.summary);
       control.classList.toggle('third-party-layer-info-warning', hasWarning);
       if (hasWarning) {
-        control.title = `Show ${layerName} load warnings and metadata`;
+        control.title = config.sheetUrl ? `Show ${layerName} load warnings` : `Show ${layerName} load warnings and metadata`;
       } else {
-        control.title = config.stacItemUrl ? `More information about ${layerName}` :
+        control.title = opensDialog ? `More information about ${layerName}` :
           `More information about ${layerName} (opens in a new tab)`;
       }
       control.setAttribute('aria-label', control.title);
@@ -4662,17 +4698,18 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * Open the layer information dialog and load its public STAC Item on demand.
+   * Open the layer information dialog for a catalog entry's STAC Item or source sheet.
    * @param {string} layerName Catalog display name.
-   * @param {string} stacItemUrl Configured public STAC Item URL.
-   * @param {{summary: string, unmappedStreets: string[]}} [loadWarning]
+   * @param {string|undefined} stacItemUrl Configured public STAC Item URL, if any.
+   * @param {{summary: string, unmappedStreets?: string[]}} [loadWarning]
    * Plain-text warning summary and names of streets missing geometry at opening.
-   * @pre The layer name and STAC URL come from the app's catalog; the modal is initialized.
+   * @param {string} [sheetUrl] Public Google Sheet URL for layers without a STAC Item.
+   * @pre The name and source come from the app's catalog; the modal is initialized.
    * @post Shows layer warnings and a collapsed street list when there are unmapped
    * streets, independently of the metadata request; a closed dialog is not updated.
-   * @sideEffects Opens and focuses the modal, fetches the Item, and renders remote strings as text.
+   * @sideEffects Opens and focuses the modal, optionally fetches the Item, and renders remote strings as text.
    */
-  async function showLayerMetadata(layerName, stacItemUrl, { summary = '', unmappedStreets = [] } = {}) {
+  async function showLayerMetadata(layerName, stacItemUrl, { summary = '', unmappedStreets = [] } = {}, sheetUrl) {
     if (isModalVisible(layerMetadataModal)) return;
     const title = document.getElementById('layer-metadata-title');
     const status = document.getElementById('layer-metadata-status');
@@ -4692,13 +4729,15 @@ const ALL_FA_ICONS = [
       item.textContent = street;
       streetList.append(item);
     }
-    status.textContent = 'Loading layer metadata…';
+    status.textContent = stacItemUrl ? 'Loading layer metadata…' : '';
     description.textContent = '';
     fields.replaceChildren();
+    if (sheetUrl) description.innerHTML = renderSheetShortcut(layerName, sheetUrl);
     openManagedModal(layerMetadataModal, {
       dialogPanel: layerMetadataModal.querySelector('.modal-box'),
       initialFocus: layerMetadataClose
     });
+    if (!stacItemUrl) return;
     const controller = new AbortController();
     layerMetadataRequest = controller;
     try {
@@ -8530,6 +8569,20 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Render the external sheet shortcut for a layer with a Google Sheets source.
+   * @returns {string} Escaped link markup, or an empty string for unsupported URLs.
+   */
+  function renderSheetShortcut(layerName, rawUrl) {
+    const sheetUrl = getSheetBrowserUrl(rawUrl);
+    if (!sheetUrl) return '';
+    const label = `Open ${escHtml(layerName)} in Google Sheets (new tab)`;
+    return `<a class="sheet-open-link" href="${escHtml(sheetUrl)}" target="_blank" rel="noopener noreferrer"
+              title="${label}" aria-label="${label}">
+            <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+          </a>`;
+  }
+
+  /**
    * Renders the map legend from the current incident and third-party layer state.
    * @post Main sheet rows link to their browser-viewable Google Sheet when available.
    * @post Active third-party layers flagged for display are listed with their configured color ramps.
@@ -8553,20 +8606,12 @@ const ALL_FA_ICONS = [
       : '<span class="legend-icon legend-icon-closed"><i class="fa-solid fa-ban"></i></span>';
     sheets.forEach(sheet => {
       const legendSheetColor = sanitizeLegendColor(sheet.color);
-      const sheetUrl = getSheetBrowserUrl(sheet.rawUrl);
-      const sheetLinkLabel = `Open ${escHtml(sheet.name)} in Google Sheets (new tab)`;
-      const sheetLinkHtml = sheetUrl
-        ? `<a class="sheet-open-link" href="${escHtml(sheetUrl)}" target="_blank" rel="noopener noreferrer"
-              title="${sheetLinkLabel}" aria-label="${sheetLinkLabel}">
-            <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
-          </a>`
-        : '';
       itemsHtml += `
         <div class="legend-item" title="${escHtml(sheet.name)}">
           <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" ${sheet.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
           <span class="legend-icon" style="background-color: ${legendSheetColor};"><i class="${escHtml(sheet.icon.fa)}"></i></span>
           <span class="legend-sheet-name">${escHtml(sheet.name)}</span>
-          ${sheetLinkHtml}
+          ${renderSheetShortcut(sheet.name, sheet.rawUrl)}
         </div>
       `;
       if (sheet.categoryEnabled === true && Array.isArray(sheet.categoryOptions)) {
@@ -8660,6 +8705,7 @@ const ALL_FA_ICONS = [
             <input type="checkbox" class="legend-layer-toggle" data-third-party-layer="${escHtml(layerName)}" checked ${mapIsReadOnly ? 'disabled' : ''} />
             <span class="legend-icon" style="background-color: ${sanitizeLegendColor(config.color)};"><i class="${escHtml(config.icon)}"></i></span>
             <span class="legend-sheet-name">${escHtml(layerName)}</span>
+            ${renderSheetShortcut(layerName, config.sheetUrl)}
             ${rampToggleHtml}
           </div>
           ${rampLegendHtml}
@@ -9091,21 +9137,23 @@ const ALL_FA_ICONS = [
    * @pre `spreadsheetId`, `gid`, and `columnIndex` identify the source sheet and category column.
    * @post Returns verified dropdown values/colors, or empty values if the sheet is private or
    *       Google's undocumented editor payload is unavailable or unrecognized.
+   * @param {AbortSignal} [signal] Optional cancellation for the caller's activation.
    * @sideEffects Performs a credential-free request to the public Sheets editor.
    * @throws Never throws for network or payload failures; the caller has other color fallbacks.
    */
-  async function fetchPublicSheetChipColors(spreadsheetId, gid, columnIndex) {
+  async function fetchPublicSheetChipColors(spreadsheetId, gid, columnIndex, signal) {
     const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/edit?gid=${encodeURIComponent(gid)}`;
     try {
       const response = await fetch(url, {
         credentials: 'omit',
+        signal,
         headers: { 'Accept': 'text/html' }
       });
       if (!response.ok) return { values: [], colors: {} };
       const bootstrap = parseGoogleSheetsBootstrap(await response.text());
       return parseGoogleSheetsChipPalette(bootstrap, gid, columnIndex);
     } catch (err) {
-      console.warn('Could not read public Google Sheets dropdown colors:', err);
+      if (!signal?.aborted) console.warn('Could not read public Google Sheets dropdown colors:', err);
       return { values: [], colors: {} };
     }
   }

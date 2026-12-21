@@ -164,10 +164,13 @@ publicly accessible Google Sheet.
   fails, the last loaded roads stay on the map, and the warning explains
   they may be stale.
   **Drains** is off by default. Enable it to see water icons at reported drain
-  locations, and select a drain to see its status when available. The layer
-  reads GeoJSON from the [PMCPOA drain inventory STAC Item](https://storage.googleapis.com/pmc-cert-stac-catalog/pmcpoa-drain-inventory/item.json).
-  Its info button shows the published metadata and warns if the data cannot be
-  loaded or some records lack a usable point within the catalog bounds.
+  locations. The layer loads on enable from the PMCPOA drain inventory sheet
+  through the Sheets cache and its point converter. Select a drain to see its
+  reported status, or use the shortcut next to **Drains** in the legend to
+  open the source sheet. The legend and markers use the sheet's **Status**
+  dropdown colors, with gray when the sheet provides no color. These styles
+  are not editable in the map. The layer info button warns if data or colors
+  cannot be loaded or some records lack a usable point in Pine Mountain Club.
 * **Map layers from a URL** — in the setup dialog, enter a layer title and a
   URL under **Map layers from a URL**. The app detects the URL type: Google
   Sheet URLs are added as incident sheets; GeoJSON files (public URLs, or
