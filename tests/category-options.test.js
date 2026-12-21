@@ -38,7 +38,7 @@ function harness() {
     'parseGoogleSheetsBootstrap', 'parseGoogleSheetsColumnChipPalette',
     'parseGoogleSheetsChipPalette', 'updateCategoryOptions',
     'replaceCategoryOptionsFromSheet', 'setSheetCategorySource',
-    'syncSheetSourcedCategories'
+    'syncSheetSourcedCategories', 'getUniqueColumnValues', 'ensureCategoryOptionsFromRows'
   ].map(declaration).join('\n'), context);
   return context;
 }
@@ -192,10 +192,27 @@ test('late sheet refresh does not replace styles after switching back to custom'
   assert.equal(replaced, false);
 });
 
-test('custom categories keep predefined styles when new values appear', () => {
+test('new custom dropdown categories use the sheet icon and keep predefined styles', () => {
   const app = harness();
-  const sheet = { categoryOptions: [{ value: 'Deployed', icon, color: '#609331', visible: true }] };
+  const existing = { value: 'Deployed', icon: { fa: 'fa-solid fa-fire' }, color: '#609331', visible: true };
+  const sheet = { icon, categoryOptions: [existing] };
   app.updateCategoryOptions(sheet, ['deployed', 'Idle']);
-  assert.equal(sheet.categoryOptions[0].color, '#609331');
   assert.deepEqual(Array.from(sheet.categoryOptions, option => option.value), ['Deployed', 'Idle']);
+  assert.equal(sheet.categoryOptions[0], existing);
+  assert.equal(sheet.categoryOptions[1].icon, icon);
+  assert.equal(sheet.categoryOptions[1].color, '#abcdef');
+});
+
+test('map row discovery uses the current sheet icon only for new categories', () => {
+  const app = harness();
+  const sheet = { icon, categoryEnabled: true, columnMapping: { category: 0 }, categoryOptions: [] };
+  assert.equal(app.ensureCategoryOptionsFromRows(sheet, [['Category'], ['Deployed']]), true);
+  assert.equal(sheet.categoryOptions[0].icon, icon);
+
+  sheet.icon = { fa: 'fa-solid fa-house', label: 'House' };
+  assert.equal(app.ensureCategoryOptionsFromRows(sheet, [['Category'], ['Deployed'], ['Idle']]), true);
+  assert.deepEqual(Array.from(sheet.categoryOptions, option => option.value), ['Deployed', 'Idle']);
+  assert.equal(sheet.categoryOptions[0].icon, icon);
+  assert.equal(sheet.categoryOptions[1].icon, sheet.icon);
+  assert.equal(sheet.categoryOptions[1].color, '#abcdef');
 });
