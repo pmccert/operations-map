@@ -119,6 +119,7 @@ function harness({ fieldTeamMode = false } = {}) {
     },
     resolveSheetColumnMapping: (sheet, headers) => { sheet.headers = headers; },
     ensureCategoryOptionsFromRows() {},
+    syncSheetSourcedCategories: async () => {},
     parseGoogleSheetDetails: () => null,
     parseCoordinatePair: address => {
       const [lat, lon] = address.split(',').map(Number);
@@ -588,7 +589,7 @@ test('freshness stays runtime-only while map snapshots retain the last-good rows
   });
   h.app.map.getCenter = () => ({ lat: 34.8, lng: -119.15 });
   h.app.map.getZoom = () => 13;
-  vm.runInContext(declaration('mapSnapshot') + declaration('persistAppState'), h.app);
+  vm.runInContext(declaration('normalizeCategorySource') + declaration('mapSnapshot') + declaration('persistAppState'), h.app);
   const snapshot = h.app.mapSnapshot();
   assert.equal(snapshot.version, 2);
   assert.equal(snapshot.sheets[0].rows, sheet.lastRows);

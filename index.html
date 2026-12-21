@@ -3036,6 +3036,16 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   }
 
   /**
+   * Normalize where a sheet's category values and colors come from.
+   * @pre value may be any JSON value.
+   * @post Returns 'sheet' only for an explicit 'sheet' value; anything else is 'custom', which
+   *       keeps saved maps and presets that predate this setting on their configured styles.
+   */
+  function normalizeCategorySource(value) {
+    return value === 'sheet' ? 'sheet' : 'custom';
+  }
+
+  /**
    * format icon label.
    *
    * @pre Input has the documented primitive, array, or object shape; malformed optional values are handled explicitly.
@@ -5962,6 +5972,8 @@ const ALL_FA_ICONS = [
       icon: ICON_OPTIONS[idx],
       color: COLOR_PALETTE[colorIdx],
       categoryOptions: [],
+      customCategoryOptions: null,
+      categorySource: 'custom',
       categoryEnabled: false,
       visible: true,
       severityEnabled: false,
@@ -6003,6 +6015,10 @@ const ALL_FA_ICONS = [
         ? savedSheet.categoryEnabled
         : Number.isInteger(restored.columnMapping.category);
       restored.categoryOptions = normalizeCategoryOptions(savedSheet.categoryOptions, `sheets[${index}].categoryOptions`);
+      restored.categorySource = normalizeCategorySource(savedSheet.categorySource);
+      restored.customCategoryOptions = Array.isArray(savedSheet.customCategoryOptions)
+        ? normalizeCategoryOptions(savedSheet.customCategoryOptions, `sheets[${index}].customCategoryOptions`)
+        : null;
       if (Array.isArray(savedSheet.severityLevels)) {
         restored.severityLevels = savedSheet.severityLevels
           .filter(level => level && typeof level.value === 'string')
@@ -6052,6 +6068,8 @@ const ALL_FA_ICONS = [
         icon: sheet.icon,
         color: sheet.color,
         categoryOptions: sheet.categoryOptions,
+        customCategoryOptions: sheet.customCategoryOptions,
+        categorySource: normalizeCategorySource(sheet.categorySource),
         categoryEnabled: sheet.categoryEnabled === true,
         severityEnabled: sheet.severityEnabled === true,
         severityLevels: sheet.severityLevels
@@ -7402,6 +7420,8 @@ const ALL_FA_ICONS = [
         icon: sheet.icon,
         color: sheet.color,
         categoryOptions: sheet.categoryOptions,
+        customCategoryOptions: sheet.customCategoryOptions,
+        categorySource: normalizeCategorySource(sheet.categorySource),
         categoryEnabled: sheet.categoryEnabled === true,
         severityEnabled: sheet.severityEnabled === true,
         severityLevels: sheet.severityLevels,
@@ -7834,6 +7854,10 @@ const ALL_FA_ICONS = [
       icon: normalizeStyleIcon(value.icon, ICON_OPTIONS[0], `sheets[${index}].icon`, warnings),
       color: normalizeStyleColor(value.color, COLOR_PALETTE[index % COLOR_PALETTE.length], `sheets[${index}].color`, warnings),
       categoryOptions: normalizeCategoryOptions(value.categoryOptions, `sheets[${index}].categoryOptions`, warnings),
+      customCategoryOptions: Array.isArray(value.customCategoryOptions)
+        ? normalizeCategoryOptions(value.customCategoryOptions, `sheets[${index}].customCategoryOptions`, warnings)
+        : null,
+      categorySource: normalizeCategorySource(value.categorySource),
       categoryEnabled: typeof value.categoryEnabled === 'boolean'
         ? value.categoryEnabled
         : Number.isInteger(columnMapping.category),
@@ -8761,10 +8785,46 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Converts a Google Sheets RGB color to a six-digit hex color.
+   *
+   * @pre `color` is a Google Sheets color object or any optional value.
+   * @post Returns a normalized `#rrggbb` string for finite RGB channels, or null.
+   * @throws Never throws for malformed optional input.
+   * @param {*} color Google Sheets RGB color object.
+   * @returns {string|null} Normalized hex color or null when RGB channels are absent.
+   */
+  function sheetsRgbToHex(color) {
+    if (!color || typeof color !== 'object') return null;
+    const channels = ['red', 'green', 'blue'].map(channel => Number(color[channel]));
+    if (channels.some(channel => !Number.isFinite(channel))) return null;
+    return '#' + channels.map(channel => {
+      const byte = Math.max(0, Math.min(255, Math.round(channel * 255)));
+      return byte.toString(16).padStart(2, '0');
+    }).join('');
+  }
+
+  /**
+   * Reads a usable category color from a Google Sheets grid cell.
+   *
+   * @pre `cell` is a Sheets API `CellData` object or any optional value.
+   * @post Returns the cell's effective background as `#rrggbb`, or null when it has none.
+   * @invariant White is treated as "no color" because it is the Sheets default fill, so an
+   *            unformatted cell would otherwise render every category as a white marker.
+   * @throws Never throws for malformed optional input.
+   */
+  function sheetsCellCategoryColor(cell) {
+    const color = sheetsRgbToHex(cell && cell.effectiveFormat && cell.effectiveFormat.backgroundColor);
+    return color && color !== '#ffffff' ? color : null;
+  }
+
+  /**
    * fetch google sheet column options.
    *
    * @pre External identifiers, URLs, files, and authentication state are supplied in the documented shape.
-   * @post Returns validated external data or completes the requested synchronization/UI operation.
+   * @post Returns an array of distinct dropdown options and current cell values from the column
+   *       (excluding its header row). The array's `categoryColors` property maps each lowercase
+   *       value to the non-white effective background of a cell holding it (conditional formatting
+   *       included); dropdown-range source cells take precedence over cells in the column.
    * @sideEffects May perform network or file I/O and update application state, the map, or status UI.
    * @throws {Error} Throws/rejects on invalid responses, authentication failures, or unavailable dependencies; no failure is silently discarded.
    */
@@ -8777,7 +8837,7 @@ const ALL_FA_ICONS = [
     const sheetTitle = getGoogleSheetTitle(metadata, gid);
     const column = colLetter(columnIndex);
     const range = `'${sheetTitle.replace(/'/g, "''")}'!${column}:${column}`;
-    const fields = 'sheets(data(rowData(values(dataValidation(condition(type,values(userEnteredValue)))))))';
+    const fields = 'sheets(data(rowData(values(formattedValue,effectiveFormat(backgroundColor(red,green,blue)),dataValidation(condition(type,values(userEnteredValue)))))))';
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?includeGridData=true&ranges=${encodeURIComponent(range)}&fields=${encodeURIComponent(fields)}`;
     const response = await fetch(url, {
       headers: {
@@ -8797,27 +8857,39 @@ const ALL_FA_ICONS = [
       : [];
     const options = new Set();
     const rangeReferences = new Set();
-    rows.forEach(row => {
-      const validation = row.values && row.values[0] && row.values[0].dataValidation;
+    const categoryColors = {};
+    rows.forEach((row, rowIndex) => {
+      const cell = row && row.values && row.values[0] ? row.values[0] : null;
+      const validation = cell && cell.dataValidation;
       const condition = validation && validation.condition;
-      if (!condition || !Array.isArray(condition.values)) return;
-      condition.values.forEach(option => {
-        const value = option && option.userEnteredValue;
-        if (typeof value !== 'string' || !value.trim()) return;
-        if (condition.type === 'ONE_OF_RANGE') {
-          rangeReferences.add(value.trim());
-        } else {
-          options.add(value.trim());
+      if (condition && Array.isArray(condition.values)) {
+        condition.values.forEach(option => {
+          const value = option && option.userEnteredValue;
+          if (typeof value !== 'string' || !value.trim()) return;
+          if (condition.type === 'ONE_OF_RANGE') {
+            rangeReferences.add(value.trim());
+          } else {
+            options.add(value.trim());
+          }
+        });
+      }
+      // Row 0 is the column header, not a category value.
+      if (cell && rowIndex > 0) {
+        const value = typeof cell.formattedValue === 'string' ? cell.formattedValue.trim() : '';
+        if (value) {
+          options.add(value);
+          const color = sheetsCellCategoryColor(cell);
+          if (color) categoryColors[value.toLowerCase()] = color;
         }
-      });
+      }
     });
 
     for (const reference of rangeReferences) {
       const sourceRange = reference.includes('!')
         ? reference
         : `'${sheetTitle.replace(/'/g, "''")}'!${reference}`;
-      const valuesUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(sourceRange)}?valueRenderOption=FORMATTED_VALUE`;
-      const valuesResponse = await fetch(valuesUrl, {
+      const rangeUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?includeGridData=true&ranges=${encodeURIComponent(sourceRange)}&fields=${encodeURIComponent('sheets(data(rowData(values(formattedValue,effectiveFormat(backgroundColor(red,green,blue))))))')}`;
+      const valuesResponse = await fetch(rangeUrl, {
         headers: {
           'Authorization': `Bearer ${accessToken}`,
           'Accept': 'application/json'
@@ -8829,19 +8901,29 @@ const ALL_FA_ICONS = [
       }
       const rangeData = await valuesResponse.json();
       if (!rangeData || typeof rangeData !== 'object' ||
-          (rangeData.values !== undefined && !Array.isArray(rangeData.values))) {
+          (rangeData.sheets !== undefined && !Array.isArray(rangeData.sheets))) {
         console.warn('Google Sheets dropdown range response was invalid.');
         continue;
       }
-      (rangeData.values || []).forEach(row => {
-        (Array.isArray(row) ? row : [row]).forEach(value => {
-          if (value !== undefined && value !== null && String(value).trim()) {
-            options.add(String(value).trim());
-          }
+      const rangeRows = rangeData.sheets && rangeData.sheets[0] && rangeData.sheets[0].data &&
+        rangeData.sheets[0].data[0] && rangeData.sheets[0].data[0].rowData
+        ? rangeData.sheets[0].data[0].rowData
+        : [];
+      rangeRows.forEach(row => {
+        ((row && row.values) || []).forEach(cell => {
+          const value = cell && typeof cell.formattedValue === 'string'
+            ? cell.formattedValue.trim()
+            : '';
+          if (!value) return;
+          options.add(value);
+          const color = sheetsCellCategoryColor(cell);
+          if (color) categoryColors[value.toLowerCase()] = color;
         });
       });
     }
-    return Array.from(options);
+    const result = Array.from(options);
+    result.categoryColors = categoryColors;
+    return result;
   }
 
   /**
@@ -10569,6 +10651,11 @@ const ALL_FA_ICONS = [
           candidate.id === sheet.id && sheetRefreshSource(candidate) === source
         );
         if (!activeSheet || sheetRefreshStates.get(sheet.id) !== state) return null;
+        if (isLiveFetch && rows.length > 0) {
+          resolveSheetColumnMapping(activeSheet, rows[0]);
+          await syncSheetSourcedCategories(activeSheet, rows);
+          if (!isCurrent()) return null;
+        }
         if (fieldTeamMode) {
           resolveSheetColumnMapping(activeSheet, rows[0]);
           fieldTeamAssignmentColumn = findFieldTeamAssignmentColumn(activeSheet.headers);
@@ -11410,6 +11497,13 @@ const ALL_FA_ICONS = [
     restored.icon = normalizeStyleIcon(value ? value.icon : undefined, restored.icon, `sheets[${index}].icon`, warnings);
     restored.color = normalizeStyleColor(value ? value.color : undefined, restored.color, `sheets[${index}].color`, warnings);
     restored.categoryOptions = normalizeCategoryOptions(value && value.categoryOptions, `sheets[${index}].categoryOptions`, warnings);
+    restored.categorySource = normalizeCategorySource(value && value.categorySource);
+    if (restored.categorySource === 'sheet') {
+      // A preset's predefined categories are ignored while the sheet supplies them, but we
+      // keep them so switching back to custom styles restores the preset's choices.
+      restored.customCategoryOptions = restored.categoryOptions;
+      restored.categoryOptions = [];
+    }
     restored.severityEnabled = value && value.severityEnabled === true;
     if (Array.isArray(value && value.severityLevels)) {
       restored.severityLevels = value.severityLevels
@@ -11925,6 +12019,132 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Replace a sheet's categories with the values and colors read from its Google Sheet.
+   *
+   * @pre `sheet.categorySource` is 'sheet'. `values` is an array-like list of observed category
+   *      values; `categoryColors` maps lowercase values to hex colors and may be empty.
+   * @post `sheet.categoryOptions` holds exactly one option per distinct non-empty value, in
+   *       first-seen order. Each uses its sheet color, or a palette default when the sheet has
+   *       none, and the sheet's own icon. Predefined categories and colors are not consulted.
+   * @invariant Category legend visibility carries over for values that remain in the dropdown;
+   *            predefined icons, colors, and per-category value-color mappings do not.
+   * @sideEffects Replaces `sheet.categoryOptions`.
+   * @throws Never throws for malformed optional values; empty values are skipped.
+   * @param {Object} sheet Sheet configuration object.
+   * @param {Array<*>} values Category values from dropdown metadata or sheet rows.
+   * @param {Object<string,string>} [categoryColors] Lowercase category value to hex color.
+   * @returns {void}
+   */
+  function replaceCategoryOptionsFromSheet(sheet, values, categoryColors = {}) {
+    const colors = categoryColors && typeof categoryColors === 'object' ? categoryColors : {};
+    const previousByValue = new Map();
+    (Array.isArray(sheet.categoryOptions) ? sheet.categoryOptions : []).forEach(option => {
+      const key = option && typeof option.value === 'string' ? option.value.trim().toLowerCase() : '';
+      if (key && !previousByValue.has(key)) previousByValue.set(key, option);
+    });
+    const seenValues = new Set();
+    const nextOptions = [];
+    Array.from(values || []).forEach(rawValue => {
+      const value = String(rawValue === null || rawValue === undefined ? '' : rawValue).trim();
+      const key = value.toLowerCase();
+      if (!value || seenValues.has(key)) return;
+      seenValues.add(key);
+      const index = nextOptions.length;
+      const previous = previousByValue.get(key);
+      const color = normalizeHexColor(colors[key]) || COLOR_PALETTE[index % COLOR_PALETTE.length];
+      nextOptions.push({
+        value,
+        icon: sheet.icon,
+        color,
+        visible: previous ? previous.visible !== false : true,
+        colorMappingColumn: null,
+        colorMappings: [],
+        colorMappingScheme: 'monochromatic',
+        colorMappingBaseColor: color
+      });
+    });
+    sheet.categoryOptions = nextOptions;
+  }
+
+  /**
+   * Switch where a sheet's categories and colors come from.
+   *
+   * @pre `source` is 'custom' or 'sheet'.
+   * @post In 'sheet' mode the custom categories are stashed in `sheet.customCategoryOptions` and
+   *       `sheet.categoryOptions` is emptied until the sheet is read. In 'custom' mode the stashed
+   *       custom categories are restored. Switching to the current source is a no-op.
+   * @sideEffects Mutates `sheet.categorySource`, `sheet.categoryOptions`, and
+   *              `sheet.customCategoryOptions`.
+   * @throws {Error} When `source` is not a recognized category source.
+   */
+  function setSheetCategorySource(sheet, source) {
+    if (source !== 'custom' && source !== 'sheet') {
+      throw new Error(`Unknown category source: ${source}`);
+    }
+    if (normalizeCategorySource(sheet.categorySource) === source) return;
+    if (source === 'sheet') {
+      sheet.customCategoryOptions = Array.isArray(sheet.categoryOptions) ? sheet.categoryOptions : [];
+      sheet.categoryOptions = [];
+    } else {
+      sheet.categoryOptions = Array.isArray(sheet.customCategoryOptions) ? sheet.customCategoryOptions : [];
+      sheet.customCategoryOptions = null;
+    }
+    sheet.categorySource = source;
+  }
+
+  /**
+   * Read a category column's dropdown options and preferred colors from Sheets.
+   *
+   * @pre `categoryColumn` is a non-negative column index on `sheet`.
+   * @post Resolves `{ values, colors }` from the Sheets API when signed in. Callers fall back
+   *       to row values when no dropdown options are available.
+   * @sideEffects May perform Sheets API requests.
+   * @throws Never rejects; lookup failures fall back to other available sources.
+   */
+  async function fetchSheetCategoryDropdown(sheet, categoryColumn) {
+    const details = parseGoogleSheetDetails(sheet.rawUrl);
+    if (!details) return { values: [], colors: {} };
+    let values = [];
+    const colors = {};
+    if (isGoogleAuthenticated()) {
+      try {
+        const apiValues = await fetchGoogleSheetColumnOptions(
+          details.spreadsheetId,
+          details.gid,
+          categoryColumn,
+          googleAccessToken
+        );
+        values = apiValues;
+        Object.assign(colors, apiValues.categoryColors || {});
+      } catch (err) {
+        console.warn(`Could not read dropdown options for "${sheet.name}":`, err);
+      }
+    }
+    return { values, colors };
+  }
+
+  /**
+   * Refresh sheet-sourced categories as part of a live sheet load.
+   *
+   * @pre `rows` is the freshly fetched header row followed by data rows, and the sheet's column
+   *      mapping has been resolved against that header.
+   * @post When categories are enabled and sourced from the sheet, `sheet.categoryOptions` is
+   *       replaced from dropdown choices or `rows`, using API cell fills when available.
+   *       Sheets with custom categories are left unchanged.
+   * @sideEffects May perform Sheets API requests and replaces `sheet.categoryOptions`.
+   * @throws Never rejects; lookup failures fall back to row values.
+   */
+  async function syncSheetSourcedCategories(sheet, rows) {
+    if (sheet.categoryEnabled !== true || normalizeCategorySource(sheet.categorySource) !== 'sheet') return;
+    const categoryColumn = sheet.columnMapping && sheet.columnMapping.category;
+    if (!Number.isInteger(categoryColumn) || categoryColumn < 0) return;
+    let { values, colors } = await fetchSheetCategoryDropdown(sheet, categoryColumn);
+    if (values.length === 0) values = getUniqueColumnValues(rows, categoryColumn);
+    if (sheet.columnMapping.category !== categoryColumn) return;
+    replaceCategoryOptionsFromSheet(sheet, values, colors);
+  }
+
+  /**
    * render category styles.
    *
    * @pre Referenced DOM elements, map layers, and application state are initialized; arguments satisfy the documented shape.
@@ -11936,13 +12156,14 @@ const ALL_FA_ICONS = [
     if (!container) return;
     container.innerHTML = '';
     const disabled = options.disabled === true;
+    const fromSheet = normalizeCategorySource(sheet.categorySource) === 'sheet';
     if (!sheet.columnMapping || sheet.columnMapping.category === null ||
         sheet.columnMapping.category === undefined || sheet.categoryOptions.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'category-style-empty';
       empty.textContent = sheet.columnMapping && sheet.columnMapping.category !== null &&
         sheet.columnMapping.category !== undefined
-        ? 'No dropdown options were found for this column.'
+        ? (fromSheet ? 'No category values were found in this column.' : 'No dropdown options were found for this column.')
         : 'Select a Category column to configure per-option styles.';
       container.appendChild(empty);
       return;
@@ -11961,13 +12182,17 @@ const ALL_FA_ICONS = [
       const appearanceButton = document.createElement('button');
       appearanceButton.type = 'button';
       appearanceButton.className = 'category-style-appearance';
-      appearanceButton.title = 'Customize category icon and color';
-      appearanceButton.setAttribute('aria-label', `Customize ${option.value} category icon and color`);
-      appearanceButton.disabled = disabled;
+      appearanceButton.title = fromSheet
+        ? 'Color comes from the Google Sheet; the icon follows the sheet icon'
+        : 'Customize category icon and color';
+      appearanceButton.setAttribute('aria-label', fromSheet
+        ? `${option.value} category color from the Google Sheet`
+        : `Customize ${option.value} category icon and color`);
+      appearanceButton.disabled = disabled || fromSheet;
       appearanceButton.style.backgroundColor = option.color;
       appearanceButton.innerHTML = `<i class="${escHtml(option.icon.fa)}"></i>`;
       appearanceButton.addEventListener('click', function () {
-        if (!disabled) {
+        if (!disabled && !fromSheet) {
           openStyleModal({
             kind: 'category',
             sheet,
@@ -11984,9 +12209,9 @@ const ALL_FA_ICONS = [
       mappingButton.innerHTML = '<i class="fa-solid fa-palette"></i> Colors';
       mappingButton.title = 'Configure column value colors for this category';
       mappingButton.setAttribute('aria-label', `Configure column value colors for ${option.value}`);
-      mappingButton.disabled = disabled;
+      mappingButton.disabled = disabled || fromSheet;
       mappingButton.addEventListener('click', function () {
-        if (!disabled) openCategoryColorMappingModal(sheet, option, mappingButton);
+        if (!disabled && !fromSheet) openCategoryColorMappingModal(sheet, option, mappingButton);
       });
 
       item.appendChild(appearanceButton);
@@ -12174,6 +12399,11 @@ const ALL_FA_ICONS = [
     function handleIconSelect(newIcon) {
       if (isClosedColor) return;
       source.icon = newIcon;
+      // Sheet-sourced categories have no icons of their own; they follow the sheet icon.
+      if (target.kind === 'sheet' && normalizeCategorySource(source.categorySource) === 'sheet' &&
+          Array.isArray(source.categoryOptions)) {
+        source.categoryOptions.forEach(option => { option.icon = newIcon; });
+      }
       updateStyleModalPreview(target);
       if (target.sheet) refreshSheetMarkerStyles(target.sheet);
       updateLegend();
@@ -12769,20 +12999,8 @@ const ALL_FA_ICONS = [
     }
 
     if (statusEl) statusEl.textContent = 'Reading dropdown options…';
-    let values = [];
-    const details = parseGoogleSheetDetails(sheet.rawUrl);
-    if (details && isGoogleAuthenticated()) {
-      try {
-        values = await fetchGoogleSheetColumnOptions(
-          details.spreadsheetId,
-          details.gid,
-          categoryColumn,
-          googleAccessToken
-        );
-      } catch (err) {
-        console.warn(`Could not read dropdown options for "${sheet.name}":`, err);
-      }
-    }
+    const fromSheet = normalizeCategorySource(sheet.categorySource) === 'sheet';
+    let { values, colors: categoryColors } = await fetchSheetCategoryDropdown(sheet, categoryColumn);
 
     if (values.length === 0) {
       let rows = fallbackRows || sheet.lastRows || sheet.importedRows;
@@ -12797,13 +13015,24 @@ const ALL_FA_ICONS = [
     }
 
     if (sheet.columnMapping.category !== categoryColumn) return;
-    updateCategoryOptions(sheet, values);
+    // The source may have been switched while the lookup was in flight.
+    if ((normalizeCategorySource(sheet.categorySource) === 'sheet') !== fromSheet) return;
+    if (fromSheet) {
+      replaceCategoryOptionsFromSheet(sheet, values, categoryColors);
+    } else {
+      updateCategoryOptions(sheet, values);
+    }
     renderCategoryStyles(stylesEl, sheet, null, { disabled: mapIsReadOnly });
+    refreshSheetMarkerStyles(sheet);
     updateLegend();
     if (statusEl) {
-      statusEl.textContent = values.length > 0
-        ? `${values.length} option${values.length === 1 ? '' : 's'} found`
-        : 'No options found';
+      const coloredCount = fromSheet
+        ? sheet.categoryOptions.filter(option => categoryColors[option.value.toLowerCase()]).length
+        : 0;
+      statusEl.textContent = values.length === 0
+        ? 'No options found'
+        : `${values.length} option${values.length === 1 ? '' : 's'} found` +
+          (fromSheet ? `; ${coloredCount} with sheet colors` : '');
     }
   }
 
@@ -12916,16 +13145,17 @@ const ALL_FA_ICONS = [
           This sheet has categories
         </label>
         <div class="category-options-body hidden">
+          <label class="sub-field-label">Categories and colors</label>
+          <select class="select-input category-source-select">
+            <option value="custom">Custom categories and colors</option>
+            <option value="sheet">From the Google Sheet</option>
+          </select>
+          <div class="category-options-note category-source-note"></div>
           <div class="category-options-header">
             <label class="sub-field-label">Category column</label>
             <span class="category-detect-status"></span>
           </div>
           <select class="select-input col-category-select"></select>
-          <div class="category-options-note">
-            Select a dropdown column to assign a FontAwesome icon and background color to each option.
-            Use an option’s <strong>Colors</strong> button to map another column’s values to marker colors.
-            Sign in with Google to read its configured dropdown choices.
-          </div>
           <div class="category-style-container"></div>
         </div>
       </div>
@@ -12945,9 +13175,11 @@ const ALL_FA_ICONS = [
     const categorySelect = card.querySelector('.col-category-select');
     const categoryEnabledInput = card.querySelector('.category-enabled-input');
     const categoryBody = card.querySelector('.category-options-body');
+    const categorySourceSelect = card.querySelector('.category-source-select');
+    const categorySourceNote = card.querySelector('.category-source-note');
 
     if (mapIsReadOnly) {
-      [nameInput, urlInput, refreshBtn, removeBtn, addrSelect, statusSelect, labelSelect, closedStatusValuesInput, categorySelect, categoryEnabledInput, closedColorPreview].forEach(el => {
+      [nameInput, urlInput, refreshBtn, removeBtn, addrSelect, statusSelect, labelSelect, closedStatusValuesInput, categorySelect, categoryEnabledInput, categorySourceSelect, closedColorPreview].forEach(el => {
         if (el) el.disabled = true;
       });
     }
@@ -12999,7 +13231,24 @@ const ALL_FA_ICONS = [
     populateSelect(categorySelect, sheet.headers, sheet.columnMapping.category, false, '(None — No Category)');
     categoryEnabledInput.checked = sheet.categoryEnabled === true;
     categoryBody.classList.toggle('hidden', !categoryEnabledInput.checked);
+    categorySourceSelect.value = normalizeCategorySource(sheet.categorySource);
+    renderCategorySourceNote();
     renderCategoryStyles(card.querySelector('.category-style-container'), sheet, null, { disabled: mapIsReadOnly });
+
+    /**
+     * Explains the selected category source beneath its selector.
+     * @post The note describes how categories and colors are chosen for the current source.
+     * @sideEffects Replaces the note's text.
+     */
+    function renderCategorySourceNote() {
+      categorySourceNote.textContent = normalizeCategorySource(sheet.categorySource) === 'sheet'
+        ? 'Categories are the values in the category column, colored by cell fills ' +
+          '(including conditional formatting) when available, ' +
+          'then by default colors. Predefined categories and colors are ignored.'
+        : 'Assign a FontAwesome icon and background color to each category. Use an option’s ' +
+          'Colors button to map another column’s values to marker colors. Sign in with Google ' +
+          'to read the column’s configured dropdown choices.';
+    }
 
     if (sheet.rawUrl && (!sheet.headers || sheet.headers.length === 0)) {
       tryDetectHeadersForSheet(sheet, card);
@@ -13042,6 +13291,17 @@ const ALL_FA_ICONS = [
       updateLegend();
       refreshSheetMarkerStyles(sheet);
       updateClosedMarkersVisibility();
+      persistAppState();
+    });
+    categorySourceSelect.addEventListener('change', function () {
+      setSheetCategorySource(sheet, categorySourceSelect.value === 'sheet' ? 'sheet' : 'custom');
+      renderCategorySourceNote();
+      renderCategoryStyles(card.querySelector('.category-style-container'), sheet, null, { disabled: mapIsReadOnly });
+      if (sheet.categoryEnabled === true) {
+        inspectCategoryOptions(sheet, card);
+      }
+      refreshSheetMarkerStyles(sheet);
+      updateLegend();
       persistAppState();
     });
     removeBtn.addEventListener('click', function () {

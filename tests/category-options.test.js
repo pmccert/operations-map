@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import vm from 'node:vm';
+
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+
+/**
+ * Loads an actual top-level app function, failing if its declaration is missing.
+ * @param {string} name App function to extract.
+ * @returns {string} The complete declaration, never a copied implementation.
+ */
+function declaration(name) {
+  const match = html.match(new RegExp(`^  (?:async )?function ${name}\\([^]*?^  }`, 'm'));
+  assert.ok(match, `Missing app declaration: ${name}`);
+  return match[0];
+}
+
+/**
+ * Loads the category source helpers in an isolated JavaScript context.
+ * @returns {object} VM context with the real category helpers.
+ */
+function harness() {
+  const context = vm.createContext({
+    Array, Map, Set, Math, Number, Object, String, Error,
+    ICON_OPTIONS: [
+      { fa: 'fa-solid fa-location-dot', label: 'Pin' },
+      { fa: 'fa-solid fa-fire', label: 'Fire' }
+    ],
+    COLOR_PALETTE: ['#123456', '#abcdef'],
+    normalizeHexColor: value => {
+      const match = typeof value === 'string' && /^#[0-9a-f]{6}$/i.exec(value);
+      return match ? match[0].toLowerCase() : null;
+    }
+  });
+  vm.runInContext([
+    'sheetsRgbToHex', 'sheetsCellCategoryColor', 'normalizeCategorySource',
+    'updateCategoryOptions',
+    'replaceCategoryOptionsFromSheet', 'setSheetCategorySource'
+  ].map(declaration).join('\n'), context);
+  return context;
+}
+
+const icon = { fa: 'fa-solid fa-people-group', label: 'Field Teams' };
+
+test('cell colors ignore the default white fill and malformed colors', () => {
+  const app = harness();
+  const cell = backgroundColor => ({ effectiveFormat: { backgroundColor } });
+  assert.equal(app.sheetsCellCategoryColor(cell({ red: 1, green: 0.5, blue: 0 })), '#ff8000');
+  assert.equal(app.sheetsCellCategoryColor(cell({ red: 1, green: 1, blue: 1 })), null);
+  assert.equal(app.sheetsCellCategoryColor(cell({ red: 'nope', green: 0, blue: 0 })), null);
+  assert.equal(app.sheetsCellCategoryColor(null), null);
+});
+
+test('sheet-sourced categories ignore predefined styles but keep runtime toggles', () => {
+  const app = harness();
+  const sheet = {
+    icon,
+    categorySource: 'sheet',
+    categoryOptions: [
+      { value: 'Deployed', icon: { fa: 'fa-solid fa-fire' }, color: '#609331', visible: false },
+      { value: 'Recalled', icon: { fa: 'fa-solid fa-fire' }, color: '#c9df00', visible: true }
+    ]
+  };
+  app.replaceCategoryOptionsFromSheet(sheet, ['deployed', 'Idle', 'Deployed', ' '], {
+    deployed: '#00aa00'
+  });
+  // Recalled is no longer in the sheet, and Deployed's predefined color is replaced.
+  assert.deepEqual(Array.from(sheet.categoryOptions, option => option.value), ['deployed', 'Idle']);
+  assert.equal(sheet.categoryOptions[0].color, '#00aa00');
+  assert.equal(sheet.categoryOptions[0].visible, false);
+  assert.equal(sheet.categoryOptions[0].icon, icon);
+  // No sheet color: deterministic palette default by position.
+  assert.equal(sheet.categoryOptions[1].color, '#abcdef');
+});
+
+test('switching sources stashes and restores custom categories', () => {
+  const app = harness();
+  const custom = [{ value: 'Deployed', icon, color: '#609331', visible: true }];
+  const sheet = { icon, categorySource: 'custom', categoryOptions: custom, customCategoryOptions: null };
+
+  app.setSheetCategorySource(sheet, 'sheet');
+  assert.equal(sheet.categoryOptions.length, 0);
+  app.replaceCategoryOptionsFromSheet(sheet, ['Idle'], { idle: '#00aa00' });
+
+  app.setSheetCategorySource(sheet, 'custom');
+  assert.equal(sheet.categoryOptions, custom);
+  assert.equal(sheet.customCategoryOptions, null);
+  assert.throws(() => app.setSheetCategorySource(sheet, 'bogus'));
+});
+
+test('custom categories keep predefined styles when new values appear', () => {
+  const app = harness();
+  const sheet = { categoryOptions: [{ value: 'Deployed', icon, color: '#609331', visible: true }] };
+  app.updateCategoryOptions(sheet, ['deployed', 'Idle']);
+  assert.equal(sheet.categoryOptions[0].color, '#609331');
+  assert.deepEqual(Array.from(sheet.categoryOptions, option => option.value), ['Deployed', 'Idle']);
+});

@@ -55,7 +55,7 @@ class Element {
 
 const functions = [
   'normalizeHexColor', 'reportStyleWarning', 'normalizeStyleColor', 'validateIconClass',
-  'normalizeStyleIcon', 'normalizeCategoryOptions', 'formatIconLabel', 'normalizeClosedStatusValues',
+  'normalizeStyleIcon', 'normalizeCategoryOptions', 'normalizeCategorySource', 'formatIconLabel', 'normalizeClosedStatusValues',
   'createSheet', 'validateImportedSheet', 'normalizeImportedCustomFeatures', 'normalizePresetSheet',
   'normalizeDisasterModesData', 'normalizeFaClass', 'escHtml', 'sanitizeLegendColor',
   'buildDivIcon', 'popupHtml', 'buildIconPicker', 'renderSheetCard', 'updateLegend',
