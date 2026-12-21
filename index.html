@@ -12303,7 +12303,8 @@ const ALL_FA_ICONS = [
     if (!Number.isInteger(categoryColumn) || categoryColumn < 0) return;
     let { values, colors } = await fetchSheetCategoryDropdown(sheet, categoryColumn);
     if (values.length === 0) values = getUniqueColumnValues(rows, categoryColumn);
-    if (sheet.columnMapping.category !== categoryColumn) return;
+    if (normalizeCategorySource(sheet.categorySource) !== 'sheet' ||
+        sheet.columnMapping.category !== categoryColumn) return;
     replaceCategoryOptionsFromSheet(sheet, values, colors);
   }
 

@@ -37,7 +37,8 @@ function harness() {
     'sheetsRgbToHex', 'sheetsCellCategoryColor', 'normalizeCategorySource',
     'parseGoogleSheetsBootstrap', 'parseGoogleSheetsColumnChipPalette',
     'parseGoogleSheetsChipPalette', 'updateCategoryOptions',
-    'replaceCategoryOptionsFromSheet', 'setSheetCategorySource'
+    'replaceCategoryOptionsFromSheet', 'setSheetCategorySource',
+    'syncSheetSourcedCategories'
   ].map(declaration).join('\n'), context);
   return context;
 }
@@ -169,6 +170,26 @@ test('switching sources stashes and restores custom categories', () => {
   assert.equal(sheet.categoryOptions, custom);
   assert.equal(sheet.customCategoryOptions, null);
   assert.throws(() => app.setSheetCategorySource(sheet, 'bogus'));
+});
+
+test('late sheet refresh does not replace styles after switching back to custom', async () => {
+  const app = harness();
+  let finishFetch;
+  app.fetchSheetCategoryDropdown = () => new Promise(resolve => { finishFetch = resolve; });
+  let replaced = false;
+  app.replaceCategoryOptionsFromSheet = () => { replaced = true; };
+  const sheet = {
+    categoryEnabled: true,
+    categorySource: 'sheet',
+    columnMapping: { category: 2 }
+  };
+
+  const refresh = app.syncSheetSourcedCategories(sheet, [['Category'], ['Custom']]);
+  sheet.categorySource = 'custom';
+  finishFetch({ values: ['From sheet'], colors: {} });
+  await refresh;
+
+  assert.equal(replaced, false);
 });
 
 test('custom categories keep predefined styles when new values appear', () => {
