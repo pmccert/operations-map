@@ -287,6 +287,37 @@ test('a read-only sheet card keeps the shortcut available without enabling URL e
   assert.equal(link.href, 'https://docs.google.com/spreadsheets/d/example/edit?gid=42');
 });
 
+test('only main Google Sheet legend rows link out, including on read-only maps', () => {
+  const { context: c, elements } = harness();
+  const googleSheet = c.validateImportedSheet(sheet({
+    name: 'Roads & "Traffic"',
+    rawUrl: 'https://docs.google.com/spreadsheets/d/example/export?format=csv&resourcekey=abc#gid=42',
+    categoryEnabled: true,
+    categoryOptions: [{ value: 'Obstruction' }]
+  }), 0);
+  const csvSheet = c.validateImportedSheet(sheet({
+    id: 'sheet_2', name: 'Other CSV', rawUrl: 'https://example.test/data.csv'
+  }), 1);
+  c.sheets = [googleSheet, csvSheet];
+  c.vectorLayers = [{ id: 'vector_1', name: 'Vector layer', color: '#123456' }];
+  c.thirdPartyLayers = { Weather: { activated: true, color: '#123456' } };
+  c.map.hasLayer = () => true;
+  c.updateLegend();
+
+  const legend = elements.get('map-legend-box').innerHTML;
+  assert.match(legend, /data-sheet-id="sheet_1" checked disabled/);
+  assert.match(legend, /data-category-value="Obstruction"/);
+  assert.match(legend, />Other CSV<\/span>/);
+  assert.match(legend, />Vector layer<\/span>/);
+  assert.match(legend, />Weather<\/span>/);
+  const links = [...legend.matchAll(/<a\b[^>]*>/g)].map(([link]) => link);
+  assert.equal(links.length, 1);
+  assert.match(legend, /<span class="legend-sheet-name">Roads &amp; &quot;Traffic&quot;<\/span>\s*<a\b/);
+  assert.match(links[0], /href="https:\/\/docs\.google\.com\/spreadsheets\/d\/example\/edit\?gid=42&amp;resourcekey=abc"/);
+  assert.match(links[0], /target="_blank" rel="noopener noreferrer"/);
+  assert.match(links[0], /aria-label="Open Roads &amp; &quot;Traffic&quot; in Google Sheets \(new tab\)"/);
+});
+
 test('vector configs, custom feature lists and severity labels remain safe data', () => {
   const { context: c } = harness();
   const vector = c.normalizeVectorLayerConfigs([{ url: 'https://example.test/layer.geojson',
