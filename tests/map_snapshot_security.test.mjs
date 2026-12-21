@@ -64,7 +64,8 @@ const functions = [
   'applyMapSnapshot', 'importMapSnapshot', 'pullSharedMapFromDrive', 'startSharedMapPolling',
   'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
   'setIconInputValidity', 'confirmIconSelection', 'selectIconTile', 'renderSeverityGradient',
-  'mixHexColors', 'mapStyleWarningMessage', 'connectSharedMapFile', 'applyDisasterModeSelection'
+  'mixHexColors', 'mapStyleWarningMessage', 'connectSharedMapFile', 'applyDisasterModeSelection',
+  'setSheetCategorySource'
 ];
 
 /**
@@ -336,6 +337,27 @@ test('file and shared loads sanitize before effects; warnings survive silent pol
     assert.equal(c.sheets[0].icon.fa, 'fa-solid fa-bell-concierge');
   }
   await assert.rejects(c.applyMapSnapshot({ ...bad, version: 99 }), /Unsupported map file version/);
+});
+
+test('bundled preset sheets default to sheet colors and can restore their custom styles', () => {
+  const { context: c } = harness();
+  c.disasterModes = c.normalizeDisasterModesData(disasterModes);
+  for (const mode of disasterModes.modes) {
+    c.applyDisasterModeSelection(mode.id);
+    assert.equal(c.sheets.length, mode.preset.sheets.length, mode.id);
+    for (const [index, sheet] of c.sheets.entries()) {
+      const preset = mode.preset.sheets[index];
+      const label = `${mode.id}: ${preset.name}`;
+      assert.equal(sheet.categorySource, 'sheet', label);
+      assert.equal(sheet.categoryOptions.length, 0, label);
+      c.setSheetCategorySource(sheet, 'custom');
+      assert.deepEqual(
+        Array.from(sheet.categoryOptions, ({ value, color }) => [value, color.toLowerCase()]),
+        preset.categoryOptions.map(({ value, color }) => [value, color.toLowerCase()]),
+        label
+      );
+    }
+  }
 });
 
 test('preset warnings are scoped to selection, retained through normalization, and replaced on clean selection', () => {
