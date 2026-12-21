@@ -241,9 +241,11 @@ sheet, and all row field values.
    column's configured dropdown options through the Sheets API; each option can then be styled
    with its own icon and color. Use the option's **Colors** button to choose another source
    column and configure exact value-to-color mappings. The dialog preloads values currently in
-   that column and also accepts additional values that may appear later. Without sign-in, the app
-   uses distinct values currently present in the category column. Choose either a monochromatic
-   ramp with a custom base color or the standard color palette for the mapping values.
+   that column and also accepts additional values that may appear later. For public sheets, the
+   app reads configured dropdown choices without sign-in; private sheets require sign-in to read
+   dropdown choices, otherwise the app uses values currently present in the category column.
+   Choose either a monochromatic ramp with a custom base color or the standard color palette for
+   the mapping values.
    The **Categories and colors** selector chooses between these **Custom categories and colors**
    and **From the Google Sheet**. From the sheet, the categories are the values found in
    the category column or its dropdown. The app reads public dropdown chip colors from the
