@@ -35,13 +35,95 @@ function harness() {
   });
   vm.runInContext([
     'sheetsRgbToHex', 'sheetsCellCategoryColor', 'normalizeCategorySource',
-    'updateCategoryOptions',
+    'parseGoogleSheetsBootstrap', 'parseGoogleSheetsColumnChipPalette',
+    'parseGoogleSheetsChipPalette', 'updateCategoryOptions',
     'replaceCategoryOptionsFromSheet', 'setSheetCategorySource'
   ].map(declaration).join('\n'), context);
   return context;
 }
 
 const icon = { fa: 'fa-solid fa-people-group', label: 'Field Teams' };
+
+function dropdownValidation(values) {
+  return {
+    1: 24,
+    2: values.map(([value]) => [[{ 1: 0, 5: [{ 1: 0 }, [2, value]] }]]),
+    6: values.map(([value, packedColor]) => [
+      [{ 2: [2, value] }],
+      [2, packedColor],
+      [2, 0]
+    ])
+  };
+}
+
+function bootstrapForColumn(columnIndex, validation, gid = 12) {
+  const validationPath = [];
+  validationPath[0] = [];
+  validationPath[0][3] = [];
+  validationPath[0][3][3] = [];
+  validationPath[0][3][3][0] = [];
+  validationPath[0][3][3][0][0] = [];
+  validationPath[0][3][3][0][0][0] = validation;
+  const column = [columnIndex, null, [validationPath]];
+  const gridModel = [];
+  gridModel[3] = [];
+  gridModel[3][0] = [];
+  gridModel[3][0][8] = [];
+  gridModel[3][0][8][2] = [column];
+  return {
+    gridId: gid,
+    changes: { topsnapshot: [[null, JSON.stringify(gridModel)]] }
+  };
+}
+
+test('parses chip colors only for the requested tab, column, and dropdown values', () => {
+  const app = harness();
+  const validation = dropdownValidation([
+    ['Responding', 0x11734b],
+    ['Available', 0xd4edbc],
+    ['Recalled', 0xd0da18]
+  ]);
+  const bootstrap = bootstrapForColumn(7, validation, 12);
+  assert.deepEqual(
+    Array.from(app.parseGoogleSheetsChipPalette(bootstrap, 12, 7).values),
+    ['Responding', 'Available', 'Recalled']
+  );
+  assert.deepEqual(
+    { ...app.parseGoogleSheetsChipPalette(bootstrap, 12, 7).colors },
+    { responding: '#11734b', available: '#d4edbc', recalled: '#d0da18' }
+  );
+  assert.deepEqual({ ...app.parseGoogleSheetsChipPalette(bootstrap, 13, 7).colors }, {});
+  assert.deepEqual({ ...app.parseGoogleSheetsChipPalette(bootstrap, 12, 6).colors }, {});
+});
+
+test('malformed editor bootstrap and ambiguous dropdown palettes fall back empty', () => {
+  const app = harness();
+  assert.equal(app.parseGoogleSheetsBootstrap('<html>not a sheet</html>'), null);
+  assert.equal(app.parseGoogleSheetsBootstrap('var bootstrapData = {"broken": };</script>'), null);
+  const twoValidations = [
+    dropdownValidation([['One', 0x112233]]),
+    dropdownValidation([['Two', 0x445566]])
+  ];
+  const gridModel = [];
+  gridModel[3] = [];
+  gridModel[3][0] = [];
+  gridModel[3][0][8] = [];
+  gridModel[3][0][8][2] = [[7, null, [twoValidations.map(validation => {
+    const path = [];
+    path[0] = [];
+    path[0][3] = [];
+    path[0][3][3] = [];
+    path[0][3][3][0] = [];
+    path[0][3][3][0][0] = [];
+    path[0][3][3][0][0][0] = validation;
+    return path;
+  })]]];
+  const bootstrap = {
+    gridId: 12,
+    changes: { topsnapshot: [[null, JSON.stringify(gridModel)]] }
+  };
+  assert.deepEqual({ ...app.parseGoogleSheetsChipPalette(bootstrap, 12, 7).colors }, {});
+});
 
 test('cell colors ignore the default white fill and malformed colors', () => {
   const app = harness();

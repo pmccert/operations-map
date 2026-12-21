@@ -8818,6 +8818,161 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Parse Google's public Sheets editor bootstrap without executing page scripts.
+   *
+   * @pre `html` is an arbitrary response body.
+   * @post Returns parsed bootstrap JSON or null when the response does not contain valid JSON.
+   * @sideEffects None.
+   * @throws Never throws for malformed or unrecognized page data.
+   */
+  function parseGoogleSheetsBootstrap(html) {
+    if (typeof html !== 'string') return null;
+    const marker = 'var bootstrapData = ';
+    const markerIndex = html.indexOf(marker);
+    if (markerIndex < 0) return null;
+    const start = markerIndex + marker.length;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let index = start; index < html.length; index++) {
+      const character = html[index];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (character === '\\') {
+          escaped = true;
+        } else if (character === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (character === '"') {
+        inString = true;
+      } else if (character === '{') {
+        depth++;
+      } else if (character === '}' && --depth === 0) {
+        try {
+          return JSON.parse(html.slice(start, index + 1));
+        } catch {
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Extract dropdown choices and their palette from one Sheets editor column model.
+   *
+   * @pre `columnModel` is untrusted data from the public Sheets editor.
+   * @post Returns choice labels and only colors whose labels also appear in that same column's
+   *       dropdown validation options. Unsupported or ambiguous shapes yield empty collections.
+   * @sideEffects None.
+   * @throws Never throws for malformed editor data.
+   */
+  function parseGoogleSheetsColumnChipPalette(columnModel) {
+    const palettes = [];
+    const seen = new Set();
+    function visit(value) {
+      if (!value || typeof value !== 'object' || seen.has(value)) return;
+      seen.add(value);
+      if (value['1'] === 24 && Array.isArray(value['2']) && Array.isArray(value['6'])) {
+        const values = value['2'].map(option => {
+          let optionModel = option;
+          while (Array.isArray(optionModel)) optionModel = optionModel[0];
+          const encodedValue = optionModel && optionModel['5'];
+          const entry = encodedValue && encodedValue[1];
+          return Array.isArray(entry) && typeof entry[1] === 'string'
+            ? entry[1].trim()
+            : '';
+        }).filter(Boolean);
+        const allowedValues = new Set(values.map(value => value.toLowerCase()));
+        const colors = {};
+        value['6'].forEach(entry => {
+          const encodedLabel = entry && entry[0] && entry[0][0] && entry[0][0]['2'];
+          const label = Array.isArray(encodedLabel) && typeof encodedLabel[1] === 'string'
+            ? encodedLabel[1].trim()
+            : '';
+          const encodedColor = entry && entry[1];
+          const packedColor = Array.isArray(encodedColor) ? encodedColor[1] : null;
+          if (!label || !allowedValues.has(label.toLowerCase()) ||
+              !Number.isInteger(packedColor) || packedColor < 0 || packedColor > 0xffffff) {
+            return;
+          }
+          colors[label.toLowerCase()] = `#${packedColor.toString(16).padStart(6, '0')}`;
+        });
+        if (values.length > 0) palettes.push({ values, colors });
+      }
+      Object.values(value).forEach(visit);
+    }
+    visit(columnModel);
+    return palettes.length === 1 ? palettes[0] : { values: [], colors: {} };
+  }
+
+  /**
+   * Read dropdown choices and chip colors from a public sheet's editor bootstrap data.
+   *
+   * @pre `bootstrap` is parsed JSON and `gid`/`columnIndex` identify the requested tab/column.
+   * @post Returns a dropdown palette only when the page's active tab matches `gid` and the
+   *       palette is structurally associated with `columnIndex`; otherwise returns empty lists.
+   * @invariant The response's grid ID, column index, and dropdown-option labels must all match.
+   * @sideEffects None.
+   * @throws Never throws for unsupported or malformed private editor data.
+   */
+  function parseGoogleSheetsChipPalette(bootstrap, gid, columnIndex) {
+    if (!bootstrap || typeof bootstrap !== 'object' ||
+        Number(bootstrap.gridId) !== Number(gid) || !Number.isInteger(columnIndex) ||
+        columnIndex < 0) return { values: [], colors: {} };
+    const snapshots = bootstrap.changes && bootstrap.changes.topsnapshot;
+    if (!Array.isArray(snapshots)) return { values: [], colors: {} };
+    for (const snapshot of snapshots) {
+      if (!Array.isArray(snapshot) || typeof snapshot[1] !== 'string') continue;
+      let gridModel;
+      try {
+        gridModel = JSON.parse(snapshot[1]);
+      } catch {
+        continue;
+      }
+      // This is the current public editor's grid-column model path. Treat it as optional:
+      // Google does not document this bootstrap format, so a schema change falls back safely.
+      const columns = gridModel && gridModel[3] && gridModel[3][0] &&
+        gridModel[3][0][8] && gridModel[3][0][8][2];
+      if (!Array.isArray(columns)) continue;
+      const columnModel = columns.find(column =>
+        Array.isArray(column) && column[0] === columnIndex
+      );
+      if (!columnModel) continue;
+      return parseGoogleSheetsColumnChipPalette(columnModel[2]);
+    }
+    return { values: [], colors: {} };
+  }
+
+  /**
+   * Fetch a public Google Sheets editor page and read its category dropdown chip colors.
+   *
+   * @pre `spreadsheetId`, `gid`, and `columnIndex` identify the source sheet and category column.
+   * @post Returns verified dropdown values/colors, or empty values if the sheet is private or
+   *       Google's undocumented editor payload is unavailable or unrecognized.
+   * @sideEffects Performs a credential-free request to the public Sheets editor.
+   * @throws Never throws for network or payload failures; the caller has other color fallbacks.
+   */
+  async function fetchPublicSheetChipColors(spreadsheetId, gid, columnIndex) {
+    const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/edit?gid=${encodeURIComponent(gid)}`;
+    try {
+      const response = await fetch(url, {
+        credentials: 'omit',
+        headers: { 'Accept': 'text/html' }
+      });
+      if (!response.ok) return { values: [], colors: {} };
+      const bootstrap = parseGoogleSheetsBootstrap(await response.text());
+      return parseGoogleSheetsChipPalette(bootstrap, gid, columnIndex);
+    } catch (err) {
+      console.warn('Could not read public Google Sheets dropdown colors:', err);
+      return { values: [], colors: {} };
+    }
+  }
+
+  /**
    * fetch google sheet column options.
    *
    * @pre External identifiers, URLs, files, and authentication state are supplied in the documented shape.
@@ -8825,6 +8980,7 @@ const ALL_FA_ICONS = [
    *       (excluding its header row). The array's `categoryColors` property maps each lowercase
    *       value to the non-white effective background of a cell holding it (conditional formatting
    *       included); dropdown-range source cells take precedence over cells in the column.
+   *       Dropdown chip colors are fetched separately from the public editor when available.
    * @sideEffects May perform network or file I/O and update application state, the map, or status UI.
    * @throws {Error} Throws/rejects on invalid responses, authentication failures, or unavailable dependencies; no failure is silently discarded.
    */
@@ -12096,16 +12252,21 @@ const ALL_FA_ICONS = [
    * Read a category column's dropdown options and preferred colors from Sheets.
    *
    * @pre `categoryColumn` is a non-negative column index on `sheet`.
-   * @post Resolves `{ values, colors }` from the Sheets API when signed in. Callers fall back
-   *       to row values when no dropdown options are available.
-   * @sideEffects May perform Sheets API requests.
+   * @post Resolves `{ values, colors }`. Public dropdown palettes are attempted without sign-in;
+   *       signed-in users also get API values and cell fills. Callers fall back to row values.
+   * @sideEffects Performs credential-free public editor requests and optional Sheets API requests.
    * @throws Never rejects; lookup failures fall back to other available sources.
    */
   async function fetchSheetCategoryDropdown(sheet, categoryColumn) {
     const details = parseGoogleSheetDetails(sheet.rawUrl);
     if (!details) return { values: [], colors: {} };
-    let values = [];
-    const colors = {};
+    const chipData = await fetchPublicSheetChipColors(
+      details.spreadsheetId,
+      details.gid,
+      categoryColumn
+    );
+    let values = chipData.values;
+    const colors = { ...chipData.colors };
     if (isGoogleAuthenticated()) {
       try {
         const apiValues = await fetchGoogleSheetColumnOptions(
@@ -12114,8 +12275,10 @@ const ALL_FA_ICONS = [
           categoryColumn,
           googleAccessToken
         );
-        values = apiValues;
+        values = Array.from(new Set([...values, ...apiValues]));
         Object.assign(colors, apiValues.categoryColors || {});
+        // Dropdown chip fills are the selected source when Google exposes them.
+        Object.assign(colors, chipData.colors);
       } catch (err) {
         console.warn(`Could not read dropdown options for "${sheet.name}":`, err);
       }
@@ -12129,7 +12292,7 @@ const ALL_FA_ICONS = [
    * @pre `rows` is the freshly fetched header row followed by data rows, and the sheet's column
    *      mapping has been resolved against that header.
    * @post When categories are enabled and sourced from the sheet, `sheet.categoryOptions` is
-   *       replaced from dropdown choices or `rows`, using API cell fills when available.
+   *       replaced from dropdown choices and chip colors, then API cell fills or `rows`.
    *       Sheets with custom categories are left unchanged.
    * @sideEffects May perform Sheets API requests and replaces `sheet.categoryOptions`.
    * @throws Never rejects; lookup failures fall back to row values.
@@ -13242,8 +13405,8 @@ const ALL_FA_ICONS = [
      */
     function renderCategorySourceNote() {
       categorySourceNote.textContent = normalizeCategorySource(sheet.categorySource) === 'sheet'
-        ? 'Categories are the values in the category column, colored by cell fills ' +
-          '(including conditional formatting) when available, ' +
+        ? 'Categories are the values in the category column, colored by their dropdown chip ' +
+          'colors when available, then by cell fills (including conditional formatting), ' +
           'then by default colors. Predefined categories and colors are ignored.'
         : 'Assign a FontAwesome icon and background color to each category. Use an option’s ' +
           'Colors button to map another column’s values to marker colors. Sign in with Google ' +
