@@ -152,17 +152,19 @@ The application operates without a dedicated backend server, resolving incident 
 * **FR-3.5: User-Added Map Layers from a URL**
   * The setup dialog shall accept a layer title and URL, detect whether the URL
     is a Google Sheet (added as an incident sheet), a GeoJSON file (public or a
-    Google Drive file readable with the signed-in user's credentials), an ArcGIS
-    feature layer (queried as GeoJSON), or a `{z}/{x}/{y}` tile service.
+    Google Drive file readable with the signed-in user's credentials), a public
+    `.kml` URL, an ArcGIS feature layer (queried as GeoJSON), or a `{z}/{x}/{y}`
+    tile service. KML shall render points, lines, and polygons using the map's
+    layer styles without loading embedded resources or network-linked data.
   * Each user-added layer shall have a user-selectable color applied as the
     feature outline and translucent fill, and shall appear in the legend (not
     the third-party layers menu) with a visibility toggle.
-  * GeoJSON-backed sources shall be fetched before being added; if the data
+  * Vector files and services shall be fetched before being added; if the data
     cannot be read (including Google Drive permission or sign-in failures), the
     add-layer dialog shall show the error and the layer shall not be added.
     Restored layers that have never loaded successfully shall not appear in the
     legend.
-  * GeoJSON data shall be fetched once when the layer is added or restored and
+  * Vector data shall be fetched once when the layer is added or restored and
     again only on an explicit user refresh.
   * Layer titles, URLs, colors, and visibility shall persist in saved map state,
     map files, and shared maps without storing fetched data or credentials.

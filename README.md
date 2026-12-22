@@ -179,17 +179,20 @@ publicly accessible Google Sheet.
 * **Map layers from a URL** — in the setup dialog, enter a layer title and a
   URL under **Map layers from a URL**. The app detects the URL type: Google
   Sheet URLs are added as incident sheets; GeoJSON files (public URLs, or
-  Google Drive files your signed-in Google account can open), ArcGIS
+  Google Drive files your signed-in Google account can open), public `.kml` URLs, ArcGIS
   `FeatureServer/<n>` or `MapServer/<n>` layers (loaded as GeoJSON), and
   `{z}/{x}/{y}` tile service templates are added as map layers. Choose each
   layer's color from its badge; vector features use that color for their
   outline and a translucent fill, like the 100 Year Flood Zone layer. These
   layers appear in the legend (not the third-party layers menu), where they can
-  be hidden or reloaded. GeoJSON sources are checked before they are added: if
+  be hidden or reloaded. KML supports points, lines, and polygons (including
+  holes) and uses the map's layer styles. The host must allow browser
+  cross-origin requests (CORS). KMZ, KML network links, and embedded overlays
+  are not supported. Vector sources are checked before they are added: if
   the data cannot be loaded (for example, a Google Drive file you are not
   signed in for or cannot open), the dialog shows the error and the layer is
   not added. Saved layers that fail to load later stay out of the legend until
-  they load. GeoJSON data is loaded once when the layer is added
+  they load. Vector data is loaded once when the layer is added
   or the map opens, and again only when you press **Refresh**; it is not part
   of the sheet auto-refresh. Layer settings (not their data or any
   credentials) are saved with the map state, saved map files, and shared maps.
