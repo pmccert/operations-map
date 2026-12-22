@@ -139,7 +139,8 @@ publicly accessible Google Sheet.
   wildland fire incident locations and current-year fire perimeters from the
   National Interagency Fire Center, the California Geological Survey landslide
   risk map, the 100-year flood zone, Genasys Protect evacuation zones,
-  Pine Mountain Club snowplow status, and the PMCPOA drain inventory.
+  Bakersfield CHP traffic incidents, Pine Mountain Club snowplow status, and the
+  PMCPOA drain inventory.
   Fire incident locations are points; perimeter coverage is not available for
   every incident. Third-party layer info buttons open source details. Enabled
   layers with legend entries can be hidden without affecting the incident
@@ -149,6 +150,17 @@ publicly accessible Google Sheet.
   Landslide, fire perimeter, and flood layers include color legends that can
   be collapsed to save space, and ArcGIS-backed layers keep the highest
   available native resolution visible at deeper zoom levels.
+  **CHP Incidents** is off by default. When enabled, it shows the STAC catalog's
+  latest Bakersfield CHP CAD snapshot, clipped to the Frazier Mountain area,
+  and checks for updates every five minutes, even if incident-sheet refresh is
+  off. Select a marker to see the incident details, reported updates, and unit
+  updates when available. The layer's info button
+  opens STAC metadata. If the catalog snapshot is unavailable, the layer warns
+  and keeps any previously loaded points until a refresh succeeds or the layer
+  is disabled. A valid empty snapshot clears the points. This is not an incident
+  history or an authoritative road closure notice; consult
+  the [CHP traffic incident page](https://cad.chp.ca.gov/Traffic.aspx) for source
+  details.
   **Snowplow Status** uses teal green for clear streets, dark blue for plowed
   streets, and burnt orange with a thicker line for unplowed streets, which
   helps distinguish these statuses for color-blind users. Cindered streets

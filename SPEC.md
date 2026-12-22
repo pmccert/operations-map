@@ -111,8 +111,15 @@ The application operates without a dedicated backend server, resolving incident 
     locations and current-year fire perimeters from the National Interagency
     Fire Center, as well as the California Geological Survey landslide risk map.
   * Each third-party map layer shall provide access to its source or layer
-    details. Snowplow Status shall display its published STAC Item metadata in
-    the map rather than opening its GeoJSON feed.
+    details. CHP Incidents and Snowplow Status shall display their published
+    STAC Item metadata in the map rather than opening their GeoJSON feeds.
+  * CHP Incidents shall be off by default and load the Bakersfield CHP CAD
+    point snapshot for the Frazier Mountain area from the STAC catalog when
+    enabled. It shall refresh every five minutes independently of incident-sheet
+    refresh, show the reported incident details and updates when available,
+    and clear the markers for a valid empty snapshot.
+    If a refresh fails, the layer shall warn and retain any last good snapshot
+    until a successful refresh or until disabled.
   * Drains shall be off by default and load point locations from the PMCPOA
     drain inventory Google Sheet through the Sheets cache-backed point
     converter when enabled. The layer shall show water icons and a status
