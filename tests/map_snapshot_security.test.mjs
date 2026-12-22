@@ -62,6 +62,8 @@ const functions = [
   'buildDivIcon', 'popupHtml', 'buildIconPicker', 'parseGoogleSheetDetails', 'getSheetBrowserUrl', 'renderSheetCard',
   'renderSheetShortcut', 'legendStyleToggle', 'updateLegend',
   'updateMapAlerts', 'normalizeVectorLayerConfig', 'normalizeVectorLayerConfigs',
+  'detectDataSourceUrl', 'extractDriveFileId', 'serializeVectorLayers',
+  'vectorLayerDataUrl', 'fetchVectorLayerGeoJson', 'parseKmlGeoJson',
   'applyMapSnapshot', 'importMapSnapshot', 'pullSharedMapFromDrive', 'startSharedMapPolling',
   'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
   'setIconInputValidity', 'confirmIconSelection', 'selectIconTile', 'renderSeverityGradient',
@@ -103,8 +105,7 @@ function harness() {
     toCsvUrl: value => value, populateSelect: () => {}, renderCategoryStyles: () => {},
     buildSharedMapAlertMessage: () => '', updateMapSheetInformation: () => {},
     VECTOR_LAYER_POPUP_MAX_PROPERTIES: 30,
-    VECTOR_LAYER_SOURCE_LABELS: { geojson: 'GeoJSON' },
-    detectDataSourceUrl: url => ({ kind: 'geojson', url }),
+    VECTOR_LAYER_SOURCE_LABELS: { geojson: 'GeoJSON', kml: 'KML' },
     disasterModes: { defaultModeId: 'test', modes: [{ id: 'test' }] }, selectedDisasterModeId: 'test',
     getCurrentBaseLayerName: () => '', cloneJson: value => JSON.parse(JSON.stringify(value)),
     geocoderInput: new Element(), errorMsgEl: new Element(),
@@ -114,7 +115,7 @@ function harness() {
     renderAllCustomFeatures: () => {}, renderSheetsModal: () => {}, updateMatchSourceMapButton: () => {},
     applySharedLayerState: () => {}, checkLocalAddresses: async () => {},
     handleSubmit: async () => {}, setStatus: () => {}, saveCustomFeatures: () => {},
-    setVectorLayers: () => {}, serializeVectorLayers: () => [], remoteApplyInProgress: false,
+    setVectorLayers: () => {}, remoteApplyInProgress: false,
     refreshSharedMapMetadata: async () => ({ version: '2' }),
     updateSharedMapStatusLabel: () => {}, updateSharedMapAlertTimer: () => {},
     stopSharedMapPolling: () => {}, requireDriveFileId: value => value, persistSharedMapLinkInUrl: () => {},
@@ -345,6 +346,71 @@ test('vector configs, custom feature lists and severity labels remain safe data'
   c.renderSeverityGradient(container, { severityEnabled: true, color: '#ABCDEF',
     severityLevels: [{ value: payload, position: 0.5 }] }, null, { disabled: true });
   assert.equal(container.children[0].children[1].children[0].value, payload);
+});
+
+test('public .kml URLs round-trip as vector settings without embedding fetched data', () => {
+  const { context: c } = harness();
+  const url = 'https://example.test/closures.KML?rev=2#source';
+  const settings = { id: 'vector_2', name: 'Closures', url, sourceType: 'kml',
+    color: '#123456', visible: false };
+  c.vectorLayers = [{ ...settings, layer: {}, featureCount: 3 }];
+  const saved = plain(c.serializeVectorLayers());
+  assert.deepEqual(saved, [settings]);
+  assert.deepEqual(plain(c.normalizeVectorLayerConfigs(saved)), [settings]);
+  assert.equal(c.detectDataSourceUrl('https://example.test/layer?filename=closures.kml').kind, 'geojson');
+});
+
+test('KML fetch converts Placemark geometry, ignores linked layers, and keeps popup text inert', async () => {
+  const { context: c } = harness();
+  const namespaceURI = 'http://www.opengis.net/kml/2.2';
+  const element = (localName, content) => ({
+    localName, namespaceURI,
+    children: Array.isArray(content) ? content : [],
+    textContent: typeof content === 'string' ? content : ''
+  });
+  const point = element('Point', [element('coordinates', '-119.15,34.85,50')]);
+  const line = element('LineString', [element('coordinates', '-119.15,34.85 -119.14,34.86')]);
+  const boundary = (name, coordinates) => element(name, [
+    element('LinearRing', [element('coordinates', coordinates)])
+  ]);
+  const polygon = element('Polygon', [
+    boundary('outerBoundaryIs', '0,0 2,0 2,2 0,0'),
+    boundary('innerBoundaryIs', '1,0.5 1.5,0.5 1.5,1 1,0.5')
+  ]);
+  const placemark = element('Placemark', [
+    element('name', 'Closures'), element('description', payload),
+    element('MultiGeometry', [point, element('MultiGeometry', [line, polygon])])
+  ]);
+  const root = element('kml', []);
+  root.getElementsByTagNameNS = () => [placemark];
+  const document = { documentElement: root, getElementsByTagNameNS: () => [] };
+  c.DOMParser = class { parseFromString() { return document; } };
+  const url = 'https://example.test/closures.kml';
+  const requests = [];
+  c.fetch = async (request, options) => {
+    requests.push(request);
+    assert.equal(options.headers, undefined);
+    return { ok: true, text: async () => '<kml/>' };
+  };
+  const data = await c.fetchVectorLayerGeoJson({ url, sourceType: 'kml' });
+  assert.deepEqual(requests, [url]);
+  const [feature] = plain(data.features);
+  assert.deepEqual(feature.geometry, { type: 'GeometryCollection', geometries: [
+    { type: 'Point', coordinates: [-119.15, 34.85] },
+    { type: 'LineString', coordinates: [[-119.15, 34.85], [-119.14, 34.86]] },
+    { type: 'Polygon', coordinates: [
+      [[0, 0], [2, 0], [2, 2], [0, 0]], [[1, 0.5], [1.5, 0.5], [1.5, 1], [1, 0.5]]
+    ] }
+  ] });
+  assert.equal(feature.properties.description, payload);
+  assert.ok(!c.vectorFeaturePopupHtml('Closures', feature).includes('<img'));
+
+  point.children[0].textContent = ',34.85';
+  assert.throws(() => c.parseKmlGeoJson(''), /invalid coordinates/);
+  placemark.children = [element('Model', [element('href', 'https://example.test/model')])];
+  assert.throws(() => c.parseKmlGeoJson(''), /no supported points, lines, or polygons/);
+  document.getElementsByTagNameNS = () => [element('parsererror', '')];
+  assert.throws(() => c.parseKmlGeoJson(''), /valid KML document/);
 });
 
 test('file and shared loads sanitize before effects; warnings survive silent polling and clear on clean load', async () => {
