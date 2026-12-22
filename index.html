@@ -10,7 +10,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="app-version" content="6d96de3" />
+  <meta name="app-version" content="5ae1f5e" />
   <title>PMC CERT Map</title>
 
   <!-- Google Identity Services (GIS) -->
@@ -1989,6 +1989,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 
     /* ── Incident popup ──────────────────────────────────────── */
     .incident-popup { font-size: 0.88rem; line-height: 1.6; }
+    .chp-incident-popup { max-height: min(240px, 35vh); overflow-y: auto; }
     .incident-popup .badge {
       display: inline-block;
       padding: 1px 7px;
@@ -2775,8 +2776,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     </div>
     <div class="commit-info-details">
       <div>Commit: <a href="https://github.com/phargogh/pmccert-map-data-from-google-sheet/commit/11b0c42" target="_blank" rel="noopener noreferrer">11b0c42</a></div>
-      <div>Commit timestamp: <time id="commit-date">2026-12-21 20:41:54 -0800</time></div>
-      <div>Built: <time id="build-date">2026-12-22T05:08:18Z</time> (<span id="build-age">calculating age...</span>)</div>
+      <div>Commit timestamp: <time id="commit-date">2026-12-22 15:24:45 -0800</time></div>
+      <div>Built: <time id="build-date">2026-12-22T23:28:37Z</time> (<span id="build-age">calculating age...</span>)</div>
       <div>Website: <a href="https://pmccert.com" target="_blank" rel="noopener noreferrer">pmccert.com</a></div>
     </div>
     <button type="button" id="commit-info-done" class="btn-secondary">Close</button>
@@ -3967,6 +3968,151 @@ const ALL_FA_ICONS = [
     };
   }
 
+  /**
+   * Create the opt-in Bakersfield CHP CAD snapshot overlay.
+   * @pre Leaflet is loaded and the map controls are initialized before activation.
+   * @returns {object} An inactive catalog entry with its STAC Item and load warning.
+   * @sideEffects Loads and refreshes the published Point FeatureCollection while
+   * enabled. Disabling cancels refreshes and clears markers and load state.
+   * @invariant Failed refreshes leave the last valid snapshot intact and display
+   * a warning. A valid empty snapshot replaces any loaded markers.
+   */
+  function createChpIncidentsOverlay() {
+    const stacItemUrl = 'https://storage.googleapis.com/pmc-cert-stac-catalog/chp-traffic-incidents-bakersfield-region/item.json';
+    const assetUrl = new URL('incidents.geojson', stacItemUrl);
+    const refreshIntervalMs = 5 * 60 * 1000; // Match the publisher's five-minute refresh.
+    const icon = 'fa-solid fa-circle-exclamation';
+    const color = '#1d4e89';
+    const layer = L.geoJSON(null, {
+      pointToLayer: (_feature, latlng) => L.marker(latlng, {
+        icon: buildDivIcon(true, icon, color)
+      }),
+      onEachFeature: (feature, marker) => marker.bindPopup(formatChpIncidentPopup(feature.properties))
+    });
+    let request = null;
+    let timer = null;
+    let hasSnapshot = false;
+    let warning = '';
+    let notice = '';
+
+    /**
+     * Replace the overlay only after validating the whole published snapshot.
+     * @pre The overlay is enabled. A pending refresh takes precedence over this call.
+     * @post Empty collections clear the map; invalid responses keep the prior
+     * markers. A response from a disabled or re-enabled overlay is ignored.
+     * @sideEffects Fetches public GeoJSON, updates markers and legend, and reports
+     * active request failures in the layer control and console.
+     */
+    async function refresh() {
+      if (request) return;
+      const controller = new AbortController();
+      request = controller;
+      const previousWarning = warning;
+      const previousNotice = notice;
+      try {
+        const response = await fetch(assetUrl.href, { cache: 'no-store', signal: controller.signal });
+        if (request !== controller) return;
+        if (response.status === 404) throw new Error('The STAC catalog snapshot is not available yet.');
+        if (!response.ok) throw new Error(`STAC catalog request failed (${response.status}).`);
+        const data = await response.json();
+        if (request !== controller) return;
+        if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+          throw new Error('Expected a CHP incident GeoJSON FeatureCollection.');
+        }
+        for (const [index, feature] of data.features.entries()) {
+          const position = feature?.geometry?.coordinates;
+          if (feature?.type !== 'Feature' || feature.geometry?.type !== 'Point' ||
+              !Array.isArray(position) || position.length !== 2 ||
+              !position.every(Number.isFinite) || Math.abs(position[0]) > 180 ||
+              Math.abs(position[1]) > 90) {
+            throw new Error(`Invalid point geometry in CHP incident ${index + 1}.`);
+          }
+        }
+        layer.clearLayers();
+        layer.addData(data);
+        hasSnapshot = true;
+        warning = '';
+        notice = data.features.length ? '' : 'No CHP incidents in the published coverage area.';
+      } catch (error) {
+        if (request !== controller) return;
+        warning = `Could not load CHP incidents. ${error.message}` +
+          (hasSnapshot ? ' Showing the last loaded snapshot.' : '');
+        notice = warning;
+        console.error('Error loading CHP Incidents:', error);
+      } finally {
+        if (request === controller) {
+          request = null;
+          if (warning !== previousWarning) decorateThirdPartyLayerControl();
+          if (notice !== previousNotice) updateLegend();
+        }
+      }
+    }
+
+    layer.on({
+      add() {
+        notice = 'Loading CHP incidents…';
+        refresh();
+        timer = setInterval(refresh, refreshIntervalMs);
+      },
+      remove() {
+        clearInterval(timer);
+        timer = null;
+        request?.abort();
+        request = null;
+        layer.clearLayers();
+        hasSnapshot = false;
+        notice = '';
+        if (warning) {
+          warning = '';
+          decorateThirdPartyLayerControl();
+        }
+      }
+    });
+    return {
+      id: 'chp-incidents',
+      layer,
+      activated: false,
+      loadsOnAdd: true,
+      icon,
+      color,
+      stacItemUrl,
+      get loadWarning() { return { summary: warning }; },
+      legendNotice: () => notice
+    };
+  }
+
+  /**
+   * Format optional CAD incident properties as a popup with plain-text values.
+   * @param {*} properties Untrusted GeoJSON properties; missing or non-text
+   * fields and malformed update entries are omitted.
+   * @returns {string} Popup HTML containing only static markup and escaped text.
+   */
+  function formatChpIncidentPopup(properties) {
+    const text = value => typeof value === 'string' ? value.trim() : '';
+    const category = text(properties?.category);
+    const location = [text(properties?.location), text(properties?.location_description)]
+      .filter(Boolean).join(' - ');
+    const fields = [
+      ['Incident', text(properties?.incident_number)],
+      ['Category', category === 'full_closure' ? 'Full closure' : category],
+      ['Location', location]
+    ].filter(([, value]) => value).map(([label, value]) => `<br>${label}: ${escHtml(value)}`);
+    const updates = [
+      ['Incident updates', properties?.updates],
+      ['Unit updates', properties?.unit_updates]
+    ].map(([label, rows]) => {
+      if (!Array.isArray(rows)) return '';
+      const entries = rows.map(row => {
+        const message = text(row?.text);
+        const time = text(row?.time);
+        return message ? `<li>${escHtml(time ? `${time}: ${message}` : message)}</li>` : '';
+      }).join('');
+      return entries ? `<details><summary>${label}</summary><ul>${entries}</ul></details>` : '';
+    });
+    const title = text(properties?.type) || 'CHP incident';
+    return `<div class="incident-popup chp-incident-popup"><strong>${escHtml(title)}</strong>${fields.join('')}${updates.join('')}</div>`;
+  }
+
   const thirdPartyLayers = {
     'Known Fire Incidents': {
       id: 'fires',
@@ -4034,6 +4180,7 @@ const ALL_FA_ICONS = [
       color: '#c0392b',
       infoUrl: 'https://protect.genasys.com/en'
     },
+    'CHP Incidents': createChpIncidentsOverlay(),
     'Snowplow Status': createSnowplowOverlay(),
     'Drains': createDrainsOverlay()
   };
