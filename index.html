@@ -2395,14 +2395,14 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     <div class="vector-layer-section">
       <label class="field-label">Map layers from a URL</label>
       <div class="category-options-note">
-        Add a GeoJSON file (public URL, or a Google Drive file your signed-in account can open),
-        an ArcGIS feature layer, or a <code>{z}/{x}/{y}</code> tile service. GeoJSON is loaded once;
-        use Refresh to reload it. Google Sheet URLs are added as sheets above.
+        Add a public GeoJSON or <code>.kml</code> URL, a GeoJSON file on Google Drive that your
+        signed-in account can open, an ArcGIS feature layer, or a <code>{z}/{x}/{y}</code> tile
+        service. Use Refresh to reload vector data. Google Sheet URLs are added as sheets above.
       </div>
       <div id="vector-layers-container"></div>
       <div class="vector-layer-add-grid">
         <input id="vector-layer-title-input" class="text-input" type="text" placeholder="Layer title (shown in the legend)" autocomplete="off" aria-label="Layer title" />
-        <input id="vector-layer-url-input" class="text-input" type="url" placeholder="https://… GeoJSON, Google Drive file, ArcGIS layer, or tile URL" autocomplete="off" aria-label="Layer URL" />
+        <input id="vector-layer-url-input" class="text-input" type="url" placeholder="https://… GeoJSON, KML, Drive, ArcGIS, or tile URL" autocomplete="off" aria-label="Layer URL" />
       </div>
       <div id="vector-layer-detect-status" class="category-options-note" aria-live="polite"></div>
       <button type="button" id="btn-add-vector-layer" class="btn-add-sheet">
@@ -4055,6 +4055,7 @@ const ALL_FA_ICONS = [
   const VECTOR_TILE_MAX_NATIVE_ZOOM = 18; // Highest zoom most XYZ services publish; deeper zooms over-zoom these tiles.
   const VECTOR_LAYER_SOURCE_LABELS = {
     geojson: 'GeoJSON file',
+    kml: 'KML file',
     'drive-geojson': 'GeoJSON file on Google Drive',
     'arcgis-features': 'ArcGIS feature layer (loaded as GeoJSON)',
     'xyz-tiles': 'Tile service ({z}/{x}/{y})'
@@ -4065,12 +4066,13 @@ const ALL_FA_ICONS = [
    * Classify a user-supplied data URL.
    *
    * @param {string} rawUrl URL typed or pasted by the user.
-   * @returns {{kind: 'sheet'|'geojson'|'drive-geojson'|'arcgis-features'|'xyz-tiles', url: string}}
+   * @returns {{kind: 'sheet'|'geojson'|'kml'|'drive-geojson'|'arcgis-features'|'xyz-tiles', url: string}}
    *          The detected source kind and the normalized URL to store.
    * @pre `rawUrl` is a string.
    * @post Google Sheets URLs return `sheet`; Drive file links return `drive-geojson`; URL templates
    *       containing `{z}`, `{x}`, and `{y}` return `xyz-tiles`; ArcGIS `FeatureServer/<n>` or
-   *       `MapServer/<n>` layer URLs return `arcgis-features`; any other HTTP(S) URL returns `geojson`.
+   *       `MapServer/<n>` layer URLs return `arcgis-features`; remaining HTTP(S) URLs return
+   *       `kml` for a `.kml` pathname suffix and `geojson` otherwise.
    * @sideEffects None.
    * @throws {Error} If the URL is blank, malformed, or does not use HTTP(S).
    */
@@ -4100,7 +4102,7 @@ const ALL_FA_ICONS = [
     if (arcGisMatch) {
       return { kind: 'arcgis-features', url: `${parsed.origin}${arcGisMatch[1]}` };
     }
-    return { kind: 'geojson', url: value };
+    return { kind: /\.kml$/i.test(parsed.pathname) ? 'kml' : 'geojson', url: value };
   }
 
   /**
@@ -4193,7 +4195,7 @@ const ALL_FA_ICONS = [
       if (detected.kind === 'xyz-tiles') return parsed.hostname;
       const segments = parsed.pathname.split('/').filter(Boolean);
       const last = segments.length > 0 ? decodeURIComponent(segments[segments.length - 1]) : '';
-      const name = last.replace(/\.(geo)?json$/i, '');
+      const name = last.replace(/\.(?:geojson|json|kml)$/i, '');
       if (detected.kind === 'arcgis-features' && segments.length >= 3) {
         return decodeURIComponent(segments[segments.length - 3]);
       }
@@ -4273,7 +4275,7 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * Build the request URL for a vector layer's GeoJSON data.
+   * Build the request URL for a vector layer's source data.
    *
    * @param {object} entry Vector layer entry whose source type is not `xyz-tiles`.
    * @returns {string} URL to fetch.
@@ -4295,19 +4297,122 @@ const ALL_FA_ICONS = [
       });
       return `${entry.url}/query?${query.toString()}`;
     }
-    if (entry.sourceType === 'geojson') return entry.url;
-    throw new Error(`${entry.name} is a tile layer and has no GeoJSON data.`);
+    if (entry.sourceType === 'geojson' || entry.sourceType === 'kml') return entry.url;
+    throw new Error(`${entry.name} is a tile layer and has no vector data.`);
   }
 
   /**
-   * Fetch and validate a vector layer's GeoJSON.
+   * Convert KML Placemark geometry to a GeoJSON FeatureCollection.
+   *
+   * @param {string} text Untrusted KML XML, with the OGC KML namespace or no namespace.
+   * @returns {object} A non-empty FeatureCollection with 2D coordinates in longitude/latitude
+   *                   order. Names and descriptions are plain strings; styles and links are ignored.
+   * @sideEffects None. The parsed document stays detached and no referenced resources are loaded.
+   * @throws {Error} On invalid XML, invalid supported geometry, or no supported Placemark geometry.
+   */
+  function parseKmlGeoJson(text) {
+    const xml = new DOMParser().parseFromString(text, 'application/xml');
+    const root = xml.documentElement;
+    if (xml.doctype || root?.localName !== 'kml' ||
+        xml.getElementsByTagNameNS('*', 'parsererror').length ||
+        (root.namespaceURI !== null && root.namespaceURI !== 'http://www.opengis.net/kml/2.2')) {
+      throw new Error('The URL did not return a valid KML document.');
+    }
+
+    const children = (element, name) => Array.from(element?.children ?? [])
+      .filter(child => child.namespaceURI === root.namespaceURI && (!name || child.localName === name));
+    const first = (element, name) => children(element, name)[0];
+
+    /**
+     * Read KML positions from a geometry or ring; discard altitude for the 2D map.
+     * @throws {Error} If coordinates are missing, malformed, or outside geographic bounds.
+     */
+    function positions(element) {
+      const value = first(element, 'coordinates')?.textContent.trim();
+      if (!value) throw new Error('KML geometry is missing coordinates.');
+      return value.split(/\s+/).map(tuple => {
+        const parts = tuple.split(',');
+        const [longitude, latitude] = parts.map(Number);
+        // KML tuples contain longitude, latitude, and optionally altitude.
+        if (parts.length < 2 || parts.length > 3 ||
+            parts.some(part => !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(part)) ||
+            !parts.every(part => Number.isFinite(Number(part))) ||
+            Math.abs(longitude) > 180 || Math.abs(latitude) > 90) {
+          throw new Error('KML contains invalid coordinates.');
+        }
+        return [longitude, latitude];
+      });
+    }
+
+    /**
+     * Convert a supported single geometry, or return null for an unsupported element.
+     * @throws {Error} If a supported geometry lacks the positions or rings its shape requires.
+     */
+    function geometry(element) {
+      switch (element.localName) {
+        case 'Point': {
+          const coordinates = positions(element);
+          if (coordinates.length !== 1) throw new Error('A KML point must contain one position.');
+          return { type: 'Point', coordinates: coordinates[0] };
+        }
+        case 'LineString': {
+          const coordinates = positions(element);
+          if (coordinates.length < 2) throw new Error('A KML line needs at least two positions.');
+          return { type: 'LineString', coordinates };
+        }
+        case 'Polygon': {
+          const outer = first(element, 'outerBoundaryIs');
+          const coordinates = [outer, ...children(element, 'innerBoundaryIs')].map(boundary => {
+            const ring = positions(first(boundary, 'LinearRing'));
+            // A closed ring needs three vertices plus the repeated starting point.
+            if (ring.length < 4 || ring[0].some((value, i) => value !== ring.at(-1)[i])) {
+              throw new Error('KML polygon rings must be closed and have at least four positions.');
+            }
+            return ring;
+          });
+          return { type: 'Polygon', coordinates };
+        }
+        default:
+          return null;
+      }
+    }
+
+    const features = [];
+    for (const placemark of root.getElementsByTagNameNS(root.namespaceURI, 'Placemark')) {
+      const pending = children(placemark).reverse();
+      const geometries = [];
+      while (pending.length) {
+        const element = pending.pop();
+        if (element.localName === 'MultiGeometry') {
+          for (const child of children(element).reverse()) pending.push(child);
+        } else {
+          const converted = geometry(element);
+          if (converted) geometries.push(converted);
+        }
+      }
+      if (!geometries.length) continue;
+      features.push({
+        type: 'Feature',
+        properties: {
+          name: first(placemark, 'name')?.textContent ?? '',
+          description: first(placemark, 'description')?.textContent ?? ''
+        },
+        geometry: geometries.length === 1 ? geometries[0] : { type: 'GeometryCollection', geometries }
+      });
+    }
+    if (!features.length) throw new Error('KML contains no supported points, lines, or polygons.');
+    return { type: 'FeatureCollection', features };
+  }
+
+  /**
+   * Fetch vector data and validate or convert it to GeoJSON.
    *
    * @param {object} entry Vector layer entry whose source type is not `xyz-tiles`.
    * @returns {Promise<object>} A GeoJSON Feature or FeatureCollection.
    * @pre Google Drive sources require a signed-in Google account with read access to the file.
    * @post Resolves only with an object whose `type` is `Feature` or `FeatureCollection`.
    * @sideEffects Performs a network request.
-   * @throws {Error} On missing sign-in, HTTP errors, ArcGIS error payloads, or invalid GeoJSON.
+   * @throws {Error} On missing sign-in, request failures, service errors, or invalid GeoJSON/KML.
    */
   async function fetchVectorLayerGeoJson(entry) {
     const requestUrl = vectorLayerDataUrl(entry);
@@ -4320,18 +4425,25 @@ const ALL_FA_ICONS = [
       }
       requestOptions.headers = driveAuthHeaders();
     }
-    const response = await fetch(requestUrl, requestOptions);
+    let response;
+    try {
+      response = await fetch(requestUrl, requestOptions);
+    } catch (err) {
+      if (entry.sourceType !== 'kml') throw err;
+      throw new Error('Could not fetch the KML file. Check the URL and that its host allows cross-origin requests.', { cause: err });
+    }
     if (!response.ok) {
       if (entry.sourceType === 'drive-geojson' && (response.status === 401 || response.status === 403 || response.status === 404)) {
         throw new Error(`Google Drive denied access to this file (${response.status}). Check that your Google account can open it.`);
       }
       throw new Error(`Request failed (${response.status}).`);
     }
+    if (entry.sourceType === 'kml') return parseKmlGeoJson(await response.text());
     let data;
     try {
       data = await response.json();
     } catch (err) {
-      throw new Error('The URL did not return JSON. Provide a GeoJSON file, ArcGIS feature layer, or {z}/{x}/{y} tile URL.', { cause: err });
+      throw new Error('The URL did not return JSON. Provide a GeoJSON or .kml file, ArcGIS feature layer, or {z}/{x}/{y} tile URL.', { cause: err });
     }
     if (data && data.error && typeof data.error === 'object') {
       throw new Error(`Service error: ${data.error.message || 'unknown error'}`);
@@ -13965,13 +14077,13 @@ const ALL_FA_ICONS = [
   /**
    * Add the URL in the setup modal as a sheet or a vector layer, based on its detected type.
    *
-   * GeoJSON-backed sources (including Google Drive files) are fetched before the layer is
+   * Vector files and services (including Google Drive files) are fetched before the layer is
    * added, so sources that cannot be read with the current credentials are reported in the
    * dialog immediately and never appear in the legend.
    *
    * @returns {Promise<void>}
    * @pre The map is editable and the setup modal is open.
-   * @post Google Sheet URLs append a sheet card. Tile URLs, and GeoJSON sources whose data loaded,
+   * @post Google Sheet URLs append a sheet card. Tile URLs, and vector sources whose data loaded,
    *       are appended, persisted, and shown in the legend. Invalid or unreadable URLs leave
    *       state and inputs unchanged and show the reason as an error in the dialog.
    * @sideEffects Mutates sheets or vector layers, DOM, persisted state, and performs network requests.
