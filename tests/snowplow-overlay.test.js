@@ -252,5 +252,50 @@ test('layer info formats a STAC Item rather than treating the GeoJSON feed as me
   assert.equal(fields['Bounds (W, S, E, N)'], '-119.17605, 34.83211, -119.12023, 34.85786');
   assert.equal(fields['Item ID'], 'pmcpoa-snowplow-map');
   assert.equal(fields['STAC version'], '1.0.0');
+  assert.equal(metadata.producers.length, 0);
   assert.throws(() => format(collection(street('Plowed'))), /Expected STAC Item/);
+});
+
+test('layer info credits each catalog producer once, not processors or hosts', () => {
+  const declaration = html.match(/^  function formatLayerStacItem\([^]*?^  }/m)[0];
+  const format = vm.runInNewContext(`${declaration}\nformatLayerStacItem`);
+  const metadata = format({
+    type: 'Feature',
+    id: 'snowplow',
+    stac_version: '1.0.0',
+    properties: {
+      providers: [
+        { name: 'OpenStreetMap contributors', roles: ['producer'] },
+        { name: 'Kern County', roles: ['producer', 'processor'] },
+        { name: 'Pine Mountain Club Property Owners Association', roles: ['producer'] },
+        { name: ' Kern County ', roles: ['producer'] },
+        { name: 'Storage provider', roles: ['host'] },
+        { name: 'Conversion service', roles: ['processor'] }
+      ]
+    }
+  });
+  assert.equal(Object.fromEntries(metadata.fields)['Information courtesy of'],
+    'OpenStreetMap contributors, Kern County, Pine Mountain Club Property Owners Association');
+  assert.deepEqual(Array.from(metadata.producers), [
+    'OpenStreetMap contributors',
+    'Kern County',
+    'Pine Mountain Club Property Owners Association'
+  ]);
+});
+
+test('layer info omits missing or invalid producer credits and keeps names as plain text', () => {
+  const declaration = html.match(/^  function formatLayerStacItem\([^]*?^  }/m)[0];
+  const format = vm.runInNewContext(`${declaration}\nformatLayerStacItem`);
+  const item = { type: 'Feature', id: 'test', stac_version: '1.1.0', properties: {} };
+  for (const providers of [
+    undefined, null, {}, [],
+    [null, {}, { name: 'Host', roles: ['host'] },
+      { name: 'Missing roles' }, { name: 'Invalid roles', roles: 'producer' },
+      { name: ' ', roles: ['producer'] }, { name: 12, roles: ['producer'] }]
+  ]) {
+    item.properties.providers = providers;
+    assert.equal(Object.fromEntries(format(item).fields)['Information courtesy of'], undefined);
+  }
+  item.properties.providers = [{ name: '<b>CHP</b>', roles: ['producer'] }];
+  assert.equal(Object.fromEntries(format(item).fields)['Information courtesy of'], '<b>CHP</b>');
 });
