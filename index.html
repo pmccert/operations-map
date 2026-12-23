@@ -3983,11 +3983,12 @@ const ALL_FA_ICONS = [
     const refreshIntervalMs = 5 * 60 * 1000; // Match the publisher's five-minute refresh.
     const icon = 'fa-solid fa-circle-exclamation';
     const color = '#1d4e89';
+    let producerNames = [];
     const layer = L.geoJSON(null, {
       pointToLayer: (_feature, latlng) => L.marker(latlng, {
         icon: buildDivIcon(true, icon, color)
       }),
-      onEachFeature: (feature, marker) => marker.bindPopup(formatChpIncidentPopup(feature.properties))
+      onEachFeature: (feature, marker) => marker.bindPopup(formatChpIncidentPopup(feature.properties, producerNames))
     });
     let request = null;
     let timer = null;
@@ -4000,8 +4001,9 @@ const ALL_FA_ICONS = [
      * @pre The overlay is enabled. A pending refresh takes precedence over this call.
      * @post Empty collections clear the map; invalid responses keep the prior
      * markers. A response from a disabled or re-enabled overlay is ignored.
-     * @sideEffects Fetches public GeoJSON, updates markers and legend, and reports
-     * active request failures in the layer control and console.
+     * @sideEffects Fetches public GeoJSON and STAC metadata, updates markers and
+     * legend, and reports active request failures. Metadata errors appear in
+     * point popups without discarding or suppressing incident data.
      */
     async function refresh() {
       if (request) return;
@@ -4010,7 +4012,15 @@ const ALL_FA_ICONS = [
       const previousWarning = warning;
       const previousNotice = notice;
       try {
-        const response = await fetch(assetUrl.href, { cache: 'no-store', signal: controller.signal });
+        const options = { cache: 'no-store', signal: controller.signal };
+        const attributionRequest = fetch(stacItemUrl, options).then(async response => {
+          if (!response.ok) throw new Error(`STAC metadata request failed (${response.status}).`);
+          return formatLayerStacItem(await response.json()).producers;
+        }).catch(error => {
+          if (request === controller) console.error('Error loading CHP attribution:', error);
+          return null;
+        });
+        const response = await fetch(assetUrl.href, options);
         if (request !== controller) return;
         if (response.status === 404) throw new Error('The STAC catalog snapshot is not available yet.');
         if (!response.ok) throw new Error(`STAC catalog request failed (${response.status}).`);
@@ -4028,6 +4038,9 @@ const ALL_FA_ICONS = [
             throw new Error(`Invalid point geometry in CHP incident ${index + 1}.`);
           }
         }
+        const credit = await attributionRequest;
+        if (request !== controller) return;
+        producerNames = credit;
         layer.clearLayers();
         layer.addData(data);
         hasSnapshot = true;
@@ -4042,6 +4055,7 @@ const ALL_FA_ICONS = [
       } finally {
         if (request === controller) {
           request = null;
+          controller.abort();
           if (warning !== previousWarning) decorateThirdPartyLayerControl();
           if (notice !== previousNotice) updateLegend();
         }
@@ -4085,9 +4099,11 @@ const ALL_FA_ICONS = [
    * Format optional CAD incident properties as a popup with plain-text values.
    * @param {*} properties Untrusted GeoJSON properties; missing or non-text
    * fields and malformed update entries are omitted.
+   * @param {string[]|null} producerNames STAC producer names, empty when none
+   * are listed, or null if the metadata request failed.
    * @returns {string} Popup HTML containing only static markup and escaped text.
    */
-  function formatChpIncidentPopup(properties) {
+  function formatChpIncidentPopup(properties, producerNames) {
     const text = value => typeof value === 'string' ? value.trim() : '';
     const category = text(properties?.category);
     const location = [text(properties?.location), text(properties?.location_description)]
@@ -4110,7 +4126,16 @@ const ALL_FA_ICONS = [
       return entries ? `<details><summary>${label}</summary><ul>${entries}</ul></details>` : '';
     });
     const title = text(properties?.type) || 'CHP incident';
-    return `<div class="incident-popup chp-incident-popup"><strong>${escHtml(title)}</strong>${fields.join('')}${updates.join('')}</div>`;
+    const producerAliases = {
+      'California Highway Patrol': 'CHP',
+      'Pine Mountain Club Property Owners Association': 'PMCPOA'
+    };
+    const attribution = producerNames === null ? '<div>Source attribution unavailable.</div>' :
+      producerNames.length
+        ? `<div>Information courtesy of <strong>${producerNames
+          .map(name => escHtml(producerAliases[name] || name)).join(', ')}</strong></div>`
+        : '';
+    return `<div class="incident-popup chp-incident-popup"><strong>${escHtml(title)}</strong>${fields.join('')}${updates.join('')}${attribution}</div>`;
   }
 
   const thirdPartyLayers = {
