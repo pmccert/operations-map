@@ -2037,6 +2037,30 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       box-shadow: 0 1px 3px rgba(0,0,0,0.25);
     }
 
+    [data-point-cluster-hidden] { visibility: hidden; }
+    .map-point-cluster {
+      --cluster-ink: #193952;
+      width: 100%;
+      height: 100%;
+      border: 2px solid #fff;
+      border-radius: 50%;
+      background: var(--cluster-ink);
+      color: #fff;
+      font: bold 14px Arial, sans-serif;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+    }
+    .map-point-cluster-count {
+      display: inline-block;
+      padding: 1px 3px;
+      border-radius: 4px;
+      background: var(--cluster-ink);
+    }
+    .map-point-cluster:focus-visible {
+      outline: 2px solid var(--cluster-ink);
+      outline-offset: 2px;
+    }
+
     .coordinate-copy-popup {
       text-align: center;
       font-size: 0.85rem;
@@ -3428,10 +3452,410 @@ const ALL_FA_ICONS = [
   // ── Map setup ────────────────────────────────────────────────────────────────
 
   const map = L.map('map', { maxZoom: 24 }).setView([PMC_LAT, PMC_LNG], 13);
+  const schedulePointClustering = installPointClustering(map);
   const LOCATION_SEARCH_ZOOM = 20; // Zoom level used for successful address searches.
   const OPEN_STREET_MAP_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
   const OPEN_STREET_MAP_ATTRIBUTION =
     '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+
+  /**
+   * Find connected groups of overlapping point symbols in projected pixels.
+   * @param {Array<{x: number, y: number, radius: number}>} points Finite projected
+   *   centers and positive symbol radii.
+   * @returns {Array<number[]>} Groups of two or more input indexes, in input order.
+   * @sideEffects None.
+   */
+  function groupOverlappingMapPoints(points) {
+    if (points.length < 2) return [];
+    // Require one quarter of the smaller symbol's diameter to overlap.
+    const minOverlap = 0.5; // Expressed as a fraction of the smaller radius.
+    const cellSize = points.reduce((diameter, point) => Math.max(diameter, point.radius * 2), 0);
+    const parents = points.map((_point, index) => index);
+    const cells = new Map();
+    const coincident = new Map();
+
+    /**
+     * Find the component root for an input index and shorten its parent path.
+     * @pre index belongs to the current input and parents describes a forest.
+     * @returns {number} Root index.
+     * @sideEffects Compresses the lookup path without changing membership.
+     */
+    function findRoot(index) {
+      while (parents[index] !== index) {
+        parents[index] = parents[parents[index]];
+        index = parents[index];
+      }
+      return index;
+    }
+
+    points.forEach(({ x, y, radius }, index) => {
+      // Matching screen footprints have the same neighbors, even at low zoom.
+      const footprint = `${x},${y},${radius}`;
+      if (coincident.has(footprint)) {
+        parents[index] = coincident.get(footprint);
+        return;
+      }
+      coincident.set(footprint, index);
+      const col = Math.floor(x / cellSize);
+      const row = Math.floor(y / cellSize);
+      for (let dx = -1; dx <= 1; dx += 1) {
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (const otherIndex of cells.get(`${col + dx},${row + dy}`) ?? []) {
+            const root = findRoot(index);
+            const otherRoot = findRoot(otherIndex);
+            if (root === otherRoot) continue;
+            const other = points[otherIndex];
+            const reach = radius + other.radius - minOverlap * Math.min(radius, other.radius);
+            if (Math.hypot(x - other.x, y - other.y) <= reach) parents[root] = otherRoot;
+          }
+        }
+      }
+      const key = `${col},${row}`;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(index);
+    });
+
+    const groups = new Map();
+    points.forEach((_point, index) => {
+      const root = findRoot(index);
+      if (!groups.has(root)) groups.set(root, []);
+      groups.get(root).push(index);
+    });
+    return [...groups.values()].filter(group => group.length > 1);
+  }
+
+  /**
+   * Keep point symbols whose visible footprint intersects the map viewport.
+   * @param {Array<{x: number, y: number, radius: number}>} points Projected points.
+   * @param {{left: number, top: number, right: number, bottom: number}} bounds
+   *   Viewport edges in the same layer-pixel coordinate system.
+   * @returns {Array<{x: number, y: number, radius: number}>} Intersecting points.
+   * @sideEffects None.
+   */
+  function mapPointsIntersectingViewport(points, bounds) {
+    return points.filter(({ x, y, radius }) =>
+      x + radius >= bounds.left && x - radius <= bounds.right &&
+      y + radius >= bounds.top && y - radius <= bounds.bottom);
+  }
+
+  /**
+   * Get a point symbol's collision radius, excluding geometry decorations.
+   * @param {L.Layer} layer An active layer from the main map.
+   * @returns {number} The visible point's radius in pixels, or zero for other layers.
+   * @sideEffects None.
+   */
+  function mapPointSymbolRadius(layer) {
+    const { clusterPoint, icon, weight, stroke } = layer.options ?? {};
+    if (layer instanceof L.Marker &&
+        (clusterPoint === true || layer.feature?.geometry?.type === 'Point')) {
+      const size = icon?.options.iconSize;
+      if (size) {
+        const { x, y } = L.point(size);
+        return Math.max(x, y) / 2;
+      }
+      const element = layer.getElement();
+      return Math.max(element?.offsetWidth ?? 0, element?.offsetHeight ?? 0) / 2;
+    }
+    if (layer instanceof L.CircleMarker && clusterPoint === true) {
+      return layer.getRadius() + (stroke ? weight / 2 : 0);
+    }
+    return 0;
+  }
+
+  /**
+   * Make a badge background with one proportional segment per point color.
+   * @param {Array<string|undefined>} colors One displayed color per clustered point.
+   * @returns {string} A solid color or a CSS conic gradient in stable color order.
+   *   Points without a supported hex color use the neutral badge color.
+   * @sideEffects None.
+   */
+  function mapPointClusterBackground(colors) {
+    const neutral = '#193952';
+    const counts = new Map();
+    for (const value of colors) {
+      const color = normalizeHexColor(value) ?? neutral;
+      counts.set(color, (counts.get(color) ?? 0) + 1);
+    }
+    const palette = [...counts.keys()].sort();
+    if (palette.length < 2) return palette[0] ?? neutral;
+
+    let end = 0;
+    const percent = 100; // CSS percentages use 100 for one full turn.
+    const segments = palette.map(color => {
+      const start = end;
+      end += counts.get(color);
+      return `${color} ${start / colors.length * percent}% ${end / colors.length * percent}%`;
+    });
+    return `conic-gradient(${segments.join(', ')})`;
+  }
+
+  /**
+   * Install display-only clustering for visible point layers on the supplied map.
+   * @pre The Leaflet map is initialized before its data layers are added.
+   * @post Only point symbols participate; layer ownership and source coordinates
+   *   are unchanged even while symbols are spread apart.
+   * @returns {Function} Schedules a redraw when marker styles change in place.
+   * @sideEffects Listens for layer, movement, and input events and manages cluster
+   *   buttons, connector lines, and temporary styles on original point elements.
+   */
+  function installPointClustering(pointMap) {
+    const points = new Set();
+    const buttons = new Map();
+    let displays = new Map();
+    const connectors = L.layerGroup().addTo(pointMap);
+    const buttonSize = 44; // Minimum cluster button and fan-out spacing in pixels.
+    let expandedKey = null;
+    let focusPoint = false;
+    let focusCluster = null;
+    let framePending = false;
+
+    /**
+     * Apply the current presentation to a point and any visible tooltip.
+     * @pre The layer is a registered point.
+     * @sideEffects Changes the rendered position/visibility without moving the layer.
+     */
+    function paintPoint(layer, previousOffset) {
+      const { hidden = false, offset } = displays.get(layer) ?? {};
+      const translate = offset ? `${offset.x}px ${offset.y}px` : '';
+      for (const element of [layer.getElement(), layer.getTooltip()?.getElement()]) {
+        if (!element) continue;
+        element.toggleAttribute('data-point-cluster-hidden', hidden);
+        element.style.translate = translate;
+      }
+      if (hidden) {
+        layer.closePopup();
+      } else if (offset || previousOffset) {
+        anchorPopup(layer, offset);
+      }
+    }
+
+    /**
+     * Keep an open popup anchored to the point's display position.
+     * @pre The layer is an active point; offset is a layer-pixel displacement or absent.
+     * @sideEffects May reposition the popup, without changing the feature coordinates.
+     */
+    function anchorPopup(layer, offset) {
+      if (!layer.isPopupOpen()) return;
+      const popup = layer.getPopup();
+      const latlng = offset
+        ? pointMap.layerPointToLatLng(pointMap.latLngToLayerPoint(layer.getLatLng()).add(offset))
+        : layer.getLatLng();
+      if (!popup.getLatLng().equals(latlng)) popup.setLatLng(latlng);
+    }
+
+    /**
+     * Apply the current point presentation to a newly opened tooltip.
+     * @pre The event was fired by a registered point layer.
+     * @sideEffects Synchronizes the tooltip's visibility and displacement.
+     */
+    function paintTooltip({ target }) {
+      paintPoint(target);
+    }
+
+    /**
+     * Activate an SVG point using its normal Leaflet click handler.
+     * @pre The listener is attached to a registered SVG point element.
+     * @sideEffects Emits a point click on Enter or Space.
+     */
+    function activateSvgPoint(event) {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const layer = this;
+      event.preventDefault();
+      layer.fire('click', { latlng: layer.getLatLng(), originalEvent: event }, true);
+    }
+
+    /**
+     * Lay out an expanded group in a centered grid around its cluster.
+     * @param {Array<object>} members Projected points with their source layers.
+     * @param {L.Point} center Cluster position in layer pixels.
+     * @sideEffects Sets point display offsets and draws temporary connectors.
+     */
+    function spreadPoints(members, center) {
+      const symbolGap = 8; // Minimum gap in pixels for wide symbols.
+      const spacing = members.reduce((size, point) => Math.max(size, point.radius * 2 + symbolGap), buttonSize);
+      const columns = Math.ceil(Math.sqrt(members.length));
+      const rows = Math.ceil(members.length / columns);
+      const view = pointMap.getSize();
+      const origin = pointMap.containerPointToLayerPoint([0, 0]);
+      const marginX = Math.min(view.x / 2, columns * spacing / 2);
+      const marginY = Math.min(view.y / 2, rows * spacing / 2);
+      const x = Math.max(origin.x + marginX, Math.min(center.x, origin.x + view.x - marginX));
+      const y = Math.max(origin.y + marginY, Math.min(center.y, origin.y + view.y - marginY));
+      members.forEach((point, index) => {
+        const row = Math.floor(index / columns);
+        const rowLength = Math.min(columns, members.length - row * columns);
+        const target = L.point(
+          x + (index % columns - (rowLength - 1) / 2) * spacing,
+          y + (row - (rows - 1) / 2) * spacing
+        );
+        displays.set(point.layer, { offset: target.subtract(point) });
+        L.polyline([point.layer.getLatLng(), pointMap.layerPointToLatLng(target)], {
+          color: '#193952',
+          weight: 2, // Thin connectors leave the point symbols as the focus.
+          interactive: false
+        }).addTo(connectors);
+      });
+    }
+
+    /**
+     * Build the keyboard- and touch-activatable marker for a cluster.
+     * @param {string} key Stable key for the group's layer membership.
+     * @param {number} count Number of active point layers in the group.
+     * @param {L.LatLng} latlng Cluster position.
+     * @returns {{marker: L.Marker, button: HTMLButtonElement}} Detached marker and button.
+     * @sideEffects Binds the button's activation handler.
+     */
+    function createButton(key, count, latlng) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'map-point-cluster';
+      const countLabel = document.createElement('span');
+      countLabel.className = 'map-point-cluster-count';
+      countLabel.textContent = String(count);
+      button.append(countLabel);
+      button.setAttribute('aria-label', `Expand ${count} overlapping map points`);
+      L.DomEvent.disableClickPropagation(button);
+      button.addEventListener('click', event => {
+        pointMap.closePopup();
+        expandedKey = key;
+        focusPoint = event.detail === 0;
+        schedule();
+      });
+      const width = Math.max(buttonSize, String(count).length * 9 + 12); // Allow 9 pixels per digit plus horizontal padding.
+      const marker = L.marker(latlng, {
+        keyboard: false, // The native button supplies a single keyboard focus stop.
+        icon: L.divIcon({ html: button, className: '', iconSize: [width, buttonSize] })
+      });
+      return { marker, button };
+    }
+
+    /**
+     * Reconcile cluster buttons and point presentation with current map layers.
+     * @pre Leaflet has updated the layer DOM for all changes in the current frame.
+     * @sideEffects Updates buttons, connector lines, and point display styles.
+     */
+    function render() {
+      framePending = false;
+      const candidates = [];
+      for (const layer of points) {
+        const radius = mapPointSymbolRadius(layer);
+        if (!radius) continue;
+        const { x, y } = pointMap.latLngToLayerPoint(layer.getLatLng());
+        candidates.push({ layer, x, y, radius });
+      }
+      const origin = pointMap.containerPointToLayerPoint([0, 0]);
+      const size = pointMap.getSize();
+      const projected = mapPointsIntersectingViewport(candidates, {
+        left: origin.x,
+        top: origin.y,
+        right: origin.x + size.x,
+        bottom: origin.y + size.y
+      });
+      connectors.clearLayers();
+      const previousDisplays = displays;
+      displays = new Map();
+      const nextKeys = new Set();
+      let firstExpandedElement;
+      for (const indexes of groupOverlappingMapPoints(projected)) {
+        const members = indexes.map(index => projected[index]);
+        const key = members.map(({ layer }) => L.stamp(layer)).sort().join(',');
+        nextKeys.add(key);
+        const center = L.point(
+          members.reduce((sum, point) => sum + point.x, 0) / members.length,
+          members.reduce((sum, point) => sum + point.y, 0) / members.length
+        );
+        if (key === expandedKey) {
+          buttons.get(key)?.marker.remove();
+          spreadPoints(members, center);
+          firstExpandedElement = members.map(({ layer }) => layer.getElement())
+            .find(element => element?.hasAttribute('tabindex'));
+          continue;
+        }
+        const latlng = pointMap.layerPointToLatLng(center);
+        if (!buttons.has(key)) buttons.set(key, createButton(key, members.length, latlng));
+        const { marker, button } = buttons.get(key);
+        button.style.background = mapPointClusterBackground(members.map(({ layer }) => {
+          const { icon, fill, fillColor, color } = layer.options;
+          return icon?.options.pointColor ?? ((fill && fillColor) || color);
+        }));
+        marker.setLatLng(latlng).addTo(pointMap);
+        members.forEach(({ layer }) => displays.set(layer, { hidden: true }));
+      }
+      for (const [key, { marker }] of buttons) {
+        if (nextKeys.has(key)) continue;
+        marker.remove();
+        buttons.delete(key);
+      }
+      if (!nextKeys.has(expandedKey)) expandedKey = null;
+      points.forEach(layer => paintPoint(layer, previousDisplays.get(layer)?.offset));
+      if (focusPoint) (firstExpandedElement ?? pointMap.getContainer()).focus({ preventScroll: true });
+      if (focusCluster) buttons.get(focusCluster)?.button.focus({ preventScroll: true });
+      focusPoint = false;
+      focusCluster = null;
+    }
+
+    /**
+     * Batch point updates to a single render per browser frame.
+     * @sideEffects Schedules a render if one is not already pending.
+     */
+    function schedule() {
+      if (framePending) return;
+      framePending = true;
+      window.requestAnimationFrame(render);
+    }
+
+    /**
+     * Dismiss the expanded layout without changing the map's view.
+     * @sideEffects Clears the expansion and schedules the collapsed display.
+     */
+    function collapse() {
+      expandedKey = null;
+      schedule();
+    }
+
+    pointMap.on('layeradd', ({ layer }) => {
+      if (!mapPointSymbolRadius(layer)) return;
+      points.add(layer);
+      if (layer instanceof L.CircleMarker) {
+        const element = layer.getElement();
+        element.setAttribute('tabindex', '0');
+        element.setAttribute('role', 'button');
+        const name = layer.feature?.properties?.name;
+        element.setAttribute('aria-label', typeof name === 'string' && name.trim() ? name : 'Open map point');
+        L.DomEvent.on(element, 'keydown', activateSvgPoint, layer);
+      }
+      layer.on('move', schedule);
+      layer.on('tooltipopen', paintTooltip);
+      schedule();
+    });
+    pointMap.on('layerremove', ({ layer }) => {
+      if (!points.delete(layer)) return;
+      if (layer instanceof L.CircleMarker) L.DomEvent.off(layer.getElement(), 'keydown', activateSvgPoint, layer);
+      layer.off('move', schedule);
+      layer.off('tooltipopen', paintTooltip);
+      displays.delete(layer);
+      schedule();
+    });
+    pointMap.on('popupopen', ({ popup }) => {
+      for (const [layer, { offset }] of displays) {
+        if (offset && layer.getPopup() === popup) {
+          anchorPopup(layer, offset);
+          break;
+        }
+      }
+    });
+    pointMap.on('click', ({ originalEvent }) => {
+      if (expandedKey && !originalEvent?.target?.closest?.('.leaflet-interactive, .leaflet-marker-icon')) collapse();
+    });
+    pointMap.on('zoomstart', collapse);
+    pointMap.on('moveend zoomend resize', schedule);
+    pointMap.getContainer().addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !expandedKey) return;
+      focusCluster = expandedKey;
+      collapse();
+    });
+    return schedule;
+  }
 
   /**
    * Create a tile layer that over-zooms the provider's highest-resolution
@@ -3528,6 +3952,7 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
    */
   function createFireIncidentsLayer() {
+    const pointColor = '#d35400';
     return L.geoJSON(null, {
       style: {
         color: '#c0392b',
@@ -3537,9 +3962,11 @@ const ALL_FA_ICONS = [
       },
       pointToLayer: function (_feature, latlng) {
         return L.marker(latlng, {
+          clusterPoint: true,
           icon: L.divIcon({
             className: '',
-            html: '<div class="incident-marker-icon" style="background:#d35400;"><i class="fa-solid fa-fire"></i></div>',
+            pointColor,
+            html: `<div class="incident-marker-icon" style="background:${pointColor};"><i class="fa-solid fa-fire"></i></div>`,
             iconSize: [32, 32],
             iconAnchor: [16, 16]
           })
@@ -3827,6 +4254,7 @@ const ALL_FA_ICONS = [
 
     const layer = L.geoJSON(null, {
       pointToLayer: (feature, latlng) => L.marker(latlng, {
+        clusterPoint: true,
         icon: buildDivIcon(true, icon, statusColors.get(drainProperty(feature, 'status').toLowerCase()) ?? color),
         title: drainProperty(feature, 'name') || 'Drain'
       }),
@@ -4437,7 +4865,7 @@ const ALL_FA_ICONS = [
         style: () => vectorLayerStyle(entry.color),
         pointToLayer: (_feature, latlng) => L.circleMarker(latlng, Object.assign(
           vectorLayerStyle(entry.color),
-          { radius: VECTOR_LAYER_POINT_RADIUS }
+          { radius: VECTOR_LAYER_POINT_RADIUS, clusterPoint: true }
         )),
         onEachFeature: (feature, featureLayer) => {
           featureLayer.bindPopup(() => vectorFeaturePopupHtml(entry.name, feature));
@@ -4742,6 +5170,7 @@ const ALL_FA_ICONS = [
     entry.color = normalized;
     if (typeof entry.layer.setStyle === 'function' && entry.sourceType !== 'xyz-tiles') {
       entry.layer.setStyle(vectorLayerStyle(normalized));
+      schedulePointClustering();
     }
     return true;
   }
@@ -10520,12 +10949,13 @@ const ALL_FA_ICONS = [
    */
   function buildDivIcon(isOpen, iconFa, color, closedColor = '#7F8C8D') {
     const closedClass = isOpen ? '' : ' closed';
-    const bgStyle = isOpen
-      ? `background-color: ${normalizeHexColor(color) || COLOR_PALETTE[0]};`
-      : `background-color: ${normalizeHexColor(closedColor) || '#7F8C8D'};`;
+    const pointColor = isOpen
+      ? normalizeHexColor(color) || COLOR_PALETTE[0]
+      : normalizeHexColor(closedColor) || '#7F8C8D';
     return L.divIcon({
       className: '',
-      html: `<div class="incident-marker-icon${closedClass}" style="${escHtml(bgStyle)}"><i class="${escHtml(iconFa)}"></i></div>`,
+      pointColor,
+      html: `<div class="incident-marker-icon${closedClass}" style="background-color: ${escHtml(pointColor)};"><i class="${escHtml(iconFa)}"></i></div>`,
       iconSize: [32, 32],
       iconAnchor: [16, 16],
       popupAnchor: [0, -18]
@@ -10624,17 +11054,10 @@ const ALL_FA_ICONS = [
   function renderCustomFeature(feature) {
     const icon = feature.icon || { fa: 'fa-solid fa-location-dot', label: 'Pin' };
     const isClosedPoint = feature.type === 'point' && feature.closed === true;
-    const iconClass = isClosedPoint ? 'incident-marker-icon closed' : 'incident-marker-icon';
     const featureColor = normalizeHexColor(feature.color) || '#2C7BB6';
-    const iconBackground = isClosedPoint ? '#7f8c8d' : featureColor;
     const iconLayer = L.marker(feature.type === 'point' ? feature.coordinates : feature.coordinates[0], {
-      icon: L.divIcon({
-        className: '',
-        html: `<div class="${iconClass}" style="background-color:${escHtml(iconBackground)}"><i class="${escHtml(icon.fa)}"></i></div>`,
-        iconSize: [32, 32],
-        iconAnchor: [16, 16],
-        popupAnchor: [0, -18]
-      })
+      clusterPoint: feature.type === 'point',
+      icon: buildDivIcon(!isClosedPoint, icon.fa, featureColor)
     });
     const style = {
       color: featureColor,
@@ -11211,6 +11634,7 @@ const ALL_FA_ICONS = [
         }
       } else if (geo) {
         const marker = L.marker([lat, lon], {
+          clusterPoint: true,
           icon: buildDivIcon(isOpen, incidentStyle.icon.fa, markerColor, sheet.closedColor)
         });
         if (fieldTeamMode) {
@@ -12686,6 +13110,7 @@ const ALL_FA_ICONS = [
       marker.setIcon(buildDivIcon(marker._isOpen, style.icon.fa, style.color, sheet.closedColor));
       if (marker._incident) marker.setPopupContent(popupHtml(marker._incident, sheet));
     });
+    schedulePointClustering();
   }
 
   /**

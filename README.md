@@ -94,6 +94,11 @@ publicly accessible Google Sheet.
   still shown as unassigned. Multiple team names in a cell can be separated by
   commas, semicolons, pipes, or line breaks.
 * **Every row is a distinct incident** — each data row is plotted as its own marker.
+  When visible points overlap at the current zoom, one marker shows how many are
+  grouped. Each color segment shows the share of points with that marker color.
+  Click or tap the count (or focus it and press Enter) to spread the points apart
+  without zooming. This works across sheet pins, hand-drawn points, and visible
+  point overlays. Lines, polygons, and their icons are not grouped.
 * **Open / Closed status & Legend** — incidents matching a sheet's configured
   closed status values are rendered faded in that sheet's chosen closed colour
   (grey by default); open incidents display in the sheet's chosen colour. An interactive
