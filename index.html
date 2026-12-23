@@ -4966,9 +4966,11 @@ const ALL_FA_ICONS = [
   /**
    * Extract plain-text metadata for the layer info dialog from a STAC Item.
    * @param {*} item Decoded JSON from the configured STAC endpoint.
-   * @returns {{title: string, description: string, fields: Array}} Display text and labeled values.
+   * @returns {{title: string, description: string, fields: Array, producers: string[]}}
+   * Display text and labeled values, including source producer names.
    * @throws {Error} If the response is not a STAC Item with displayable identification.
-   * Optional dates and bounds are included only when valid.
+   * Optional producer names, dates, and bounds are included only when valid.
+   * Producer credits preserve catalog order, omit duplicates, and remain plain text.
    * @sideEffects None.
    */
   function formatLayerStacItem(item) {
@@ -4981,6 +4983,13 @@ const ALL_FA_ICONS = [
       throw new Error('Expected STAC Item metadata.');
     }
     const fields = [];
+    const producers = Array.isArray(properties.providers)
+      ? [...new Set(properties.providers
+        .filter(provider => Array.isArray(provider?.roles) && provider.roles.includes('producer'))
+        .map(provider => text(provider.name)).filter(Boolean))]
+      : [];
+    const producerCredit = producers.join(', ');
+    if (producerCredit) fields.push(['Information courtesy of', producerCredit]);
     for (const [label, value] of [['Updated', properties.updated], ['Item date', properties.datetime]]) {
       const timestamp = Date.parse(text(value));
       if (!Number.isFinite(timestamp)) continue;
@@ -4995,7 +5004,12 @@ const ALL_FA_ICONS = [
       fields.push(['Bounds (W, S, E, N)', item.bbox.map(value => value.toFixed(5)).join(', ')]);
     }
     fields.push(['Item ID', id], ['STAC version', version]);
-    return { title: text(properties.title) || id, description: text(properties.description), fields };
+    return {
+      title: text(properties.title) || id,
+      description: text(properties.description),
+      fields,
+      producers
+    };
   }
 
   /**
