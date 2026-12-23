@@ -4,7 +4,11 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const declarations = ['groupOverlappingMapPoints', 'mapPointSymbolRadius']
+const declarations = [
+  'groupOverlappingMapPoints',
+  'mapPointsIntersectingViewport',
+  'mapPointSymbolRadius'
+]
   .map(name => html.match(new RegExp(`^  function ${name}\\([^]*?^  }`, 'm'))[0]);
 const point = (x, y, radius = 16) => ({ x, y, radius });
 
@@ -24,6 +28,20 @@ test('finds transitive overlaps across grid cells and accounts for smaller symbo
   assert.deepEqual(JSON.parse(JSON.stringify(group(points))), [[0, 1, 2, 3]]);
 });
 
+test('excludes offscreen points before grouping overlap chains', () => {
+  const { group, visible } = vm.runInNewContext(`
+    ${declarations[0]}
+    ${declarations[1]}
+    const points = [10, -14, -38, -62, -86].map(x => ({ x, y: 50, radius: 16 }));
+    const visible = mapPointsIntersectingViewport(points, {
+      left: 0, top: 0, right: 100, bottom: 100
+    });
+    ({ group: groupOverlappingMapPoints, visible });
+  `);
+  assert.deepEqual(JSON.parse(JSON.stringify(visible)), [point(10, 50), point(-14, 50)]);
+  assert.deepEqual(JSON.parse(JSON.stringify(group(visible))), [[0, 1]]);
+});
+
 test('clusters explicit pins and visible vector points but not line or polygon icons', () => {
   class Marker {
     constructor(options, geometry) {
@@ -36,7 +54,7 @@ test('clusters explicit pins and visible vector points but not line or polygon i
     getRadius() { return this.options.radius; }
   }
   const L = { Marker, CircleMarker, point: ([x, y]) => ({ x, y }) };
-  const bounds = vm.runInNewContext(`${declarations[1]}\nmapPointSymbolRadius`, { L });
+  const bounds = vm.runInNewContext(`${declarations[2]}\nmapPointSymbolRadius`, { L });
   assert.equal(bounds(new Marker({ clusterPoint: true })), 16);
   assert.equal(bounds(new Marker({}, 'Point')), 16);
   assert.equal(bounds(new CircleMarker({ clusterPoint: true, radius: 5, stroke: true, weight: 2 })), 6);

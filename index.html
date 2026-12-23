@@ -3525,6 +3525,20 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Keep point symbols whose visible footprint intersects the map viewport.
+   * @param {Array<{x: number, y: number, radius: number}>} points Projected points.
+   * @param {{left: number, top: number, right: number, bottom: number}} bounds
+   *   Viewport edges in the same layer-pixel coordinate system.
+   * @returns {Array<{x: number, y: number, radius: number}>} Intersecting points.
+   * @sideEffects None.
+   */
+  function mapPointsIntersectingViewport(points, bounds) {
+    return points.filter(({ x, y, radius }) =>
+      x + radius >= bounds.left && x - radius <= bounds.right &&
+      y + radius >= bounds.top && y - radius <= bounds.bottom);
+  }
+
+  /**
    * Get a point symbol's collision radius, excluding geometry decorations.
    * @param {L.Layer} layer An active layer from the main map.
    * @returns {number} The visible point's radius in pixels, or zero for other layers.
@@ -3722,13 +3736,21 @@ const ALL_FA_ICONS = [
      */
     function render() {
       framePending = false;
-      const projected = [];
+      const candidates = [];
       for (const layer of points) {
         const radius = mapPointSymbolRadius(layer);
         if (!radius) continue;
         const { x, y } = pointMap.latLngToLayerPoint(layer.getLatLng());
-        projected.push({ layer, x, y, radius });
+        candidates.push({ layer, x, y, radius });
       }
+      const origin = pointMap.containerPointToLayerPoint([0, 0]);
+      const size = pointMap.getSize();
+      const projected = mapPointsIntersectingViewport(candidates, {
+        left: origin.x,
+        top: origin.y,
+        right: origin.x + size.x,
+        bottom: origin.y + size.y
+      });
       connectors.clearLayers();
       const previousDisplays = displays;
       displays = new Map();
@@ -3826,7 +3848,7 @@ const ALL_FA_ICONS = [
       if (expandedKey && !originalEvent?.target?.closest?.('.leaflet-interactive, .leaflet-marker-icon')) collapse();
     });
     pointMap.on('zoomstart', collapse);
-    pointMap.on('zoomend resize', schedule);
+    pointMap.on('moveend zoomend resize', schedule);
     pointMap.getContainer().addEventListener('keydown', event => {
       if (event.key !== 'Escape' || !expandedKey) return;
       focusCluster = expandedKey;
