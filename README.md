@@ -16,8 +16,9 @@ publicly accessible Google Sheet.
   open that sheet in a new tab without leaving the map.
 * **Startup disaster modes** — begin with a **Blank Map** or choose a predefined
   disaster preset such as **Earthquake**, **Evacuation**, or **Winter Storm**.
-  Applying **Winter Storm** enables **Snowplow Status** as the only third-party
-  layer. A normal reload keeps your saved layer choices.
+  Applying one of the disaster presets enables **CHP Incidents** by default;
+  **Winter Storm** also enables **Snowplow Status**. **Blank Map** starts with
+  CHP Incidents disabled. A normal reload keeps your saved layer choices.
   `assets/disaster-modes.json` is the single source of truth for these presets
   and can prefill sheet names, URLs, icons, category values and colours, and
   other startup settings.
@@ -155,10 +156,11 @@ publicly accessible Google Sheet.
   Landslide, fire perimeter, and flood layers include color legends that can
   be collapsed to save space, and ArcGIS-backed layers keep the highest
   available native resolution visible at deeper zoom levels.
-  **CHP Incidents** is off by default. When enabled, it shows the STAC catalog's
-  latest Bakersfield CHP CAD snapshot, clipped to the Frazier Mountain area,
-  and checks for updates every five minutes, even if incident-sheet refresh is
-  off. Select a marker to see the incident details, reported updates, and unit
+  **CHP Incidents** is enabled by default for startup disaster modes. It shows
+  the STAC catalog's latest Bakersfield CHP CAD snapshot, clipped to the
+  Frazier Mountain area, and checks for updates every five minutes, even if
+  incident-sheet refresh is off. Select a marker to see the incident details,
+  reported updates, and unit
   updates when available, plus a bold producer credit using point-popup aliases.
   The layer's info button shows full producer names from the STAC Item.
   If the catalog snapshot is unavailable, the layer warns

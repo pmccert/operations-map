@@ -140,10 +140,15 @@ function sheet(overrides = {}) {
 /** Remove VM prototypes for assertions on JSON data. */
 function plain(value) { return JSON.parse(JSON.stringify(value)); }
 
-test('winter storm starts by default with Snowplow Status and bypasses setup', () => {
+test('startup disaster modes enable CHP by default and winter storm also enables Snowplow', () => {
   assert.equal(disasterModes.defaultModeId, 'winter-storm');
+  const blankMap = disasterModes.modes.find(mode => mode.id === 'blank-map');
+  assert.deepEqual(blankMap.preset.enabledThirdPartyLayers || [], []);
+  for (const mode of disasterModes.modes.filter(mode => mode.id !== 'blank-map')) {
+    assert.ok(mode.preset.enabledThirdPartyLayers.includes('CHP Incidents'));
+  }
   const winterStorm = disasterModes.modes.find(mode => mode.id === 'winter-storm');
-  assert.deepEqual(winterStorm.preset.enabledThirdPartyLayers, ['Snowplow Status']);
+  assert.deepEqual(winterStorm.preset.enabledThirdPartyLayers, ['CHP Incidents', 'Snowplow Status']);
   assert.match(html,
     /startupModeFromUrlIsValid \|\|\r?\n\s*!hasSavedSheetsState \|\|\r?\n\s*Boolean\(savedAppState/);
 });
