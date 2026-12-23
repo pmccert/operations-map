@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const declarations = ['createChpIncidentsOverlay', 'formatChpIncidentPopup', 'escHtml']
+const declarations = ['createChpIncidentsOverlay', 'formatChpIncidentPopup', 'formatLayerStacItem', 'escHtml']
   .map(name => html.match(new RegExp(`^  function ${name}\\([^]*?^  }`, 'm'))[0]);
 const point = (coordinates, properties = {}) => ({
   type: 'Feature', geometry: { type: 'Point', coordinates }, properties
@@ -14,9 +14,13 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 
 /**
  * Run the actual overlay with controlled fetches, refresh timers, and markers.
+ * @param {object} [metadataResponse] STAC response returned on each refresh.
  * @returns {object} The overlay config and observable request and render state.
  */
-function harness() {
+function harness(metadataResponse = {
+  ok: true,
+  json: async () => ({ type: 'Feature', id: 'chp', stac_version: '1.1.0', properties: {} })
+}) {
   const requests = [];
   const timers = new Map();
   const markers = [];
@@ -25,7 +29,7 @@ function harness() {
   const context = {
     AbortController, URL,
     console: { error() {} },
-    fetch: (url, { signal }) => new Promise(resolve => {
+    fetch: (url, { signal }) => url.endsWith('/item.json') ? Promise.resolve(metadataResponse) : new Promise(resolve => {
       requests.push({
         url, signal,
         respond: (body, status = 200) =>
@@ -142,4 +146,41 @@ test('CHP cancels refresh on disable and ignores a late response from a previous
   events.remove();
   assert.equal(markers.length, 0);
   assert.equal(timers.size, 0);
+});
+
+test('CHP point popups bold escaped producer aliases without changing STAC names', async () => {
+  const { events, requests, markers } = harness({
+    ok: true,
+    json: async () => ({
+      type: 'Feature', id: 'chp', stac_version: '1.1.0',
+      properties: {
+        providers: [
+          { name: 'California Highway Patrol', roles: ['producer'] },
+          { name: 'Pine Mountain Club Property Owners Association', roles: ['producer'] },
+          { name: '<img src=x>', roles: ['producer'] },
+          { name: '__proto__', roles: ['producer'] },
+          { name: 'constructor', roles: ['producer'] }
+        ]
+      }
+    })
+  });
+  events.add();
+  requests[0].respond(collection(point([-119.16, 34.85])));
+  await flush();
+  assert.match(markers[0].popup,
+    /Information courtesy of <strong>CHP, PMCPOA, &lt;img src=x&gt;, __proto__, constructor<\/strong>/);
+});
+
+test('CHP point popup attribution bolds original provider names when no alias exists', () => {
+  const format = vm.runInNewContext(`${declarations[1]}\n${declarations[3]}\nformatChpIncidentPopup`);
+  const popup = format({}, ['OpenStreetMap contributors']);
+  assert.match(popup, /Information courtesy of <strong>OpenStreetMap contributors<\/strong>/);
+});
+
+test('CHP point popups remain usable if catalog metadata is unavailable', async () => {
+  const { events, requests, markers } = harness({ ok: false, status: 503 });
+  events.add();
+  requests[0].respond(collection(point([-119.16, 34.85], { location: 'I-5' })));
+  await flush();
+  assert.match(markers[0].popup, /Location: I-5.*Source attribution unavailable/);
 });
