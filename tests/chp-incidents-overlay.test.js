@@ -157,7 +157,9 @@ test('CHP point popups bold escaped producer aliases without changing STAC names
         providers: [
           { name: 'California Highway Patrol', roles: ['producer'] },
           { name: 'Pine Mountain Club Property Owners Association', roles: ['producer'] },
-          { name: '<img src=x>', roles: ['producer'] }
+          { name: '<img src=x>', roles: ['producer'] },
+          { name: '__proto__', roles: ['producer'] },
+          { name: 'constructor', roles: ['producer'] }
         ]
       }
     })
@@ -166,7 +168,7 @@ test('CHP point popups bold escaped producer aliases without changing STAC names
   requests[0].respond(collection(point([-119.16, 34.85])));
   await flush();
   assert.match(markers[0].popup,
-    /Information courtesy of <strong>CHP, PMCPOA, &lt;img src=x&gt;<\/strong>/);
+    /Information courtesy of <strong>CHP, PMCPOA, &lt;img src=x&gt;, __proto__, constructor<\/strong>/);
 });
 
 test('CHP point popup attribution bolds original provider names when no alias exists', () => {

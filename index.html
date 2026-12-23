@@ -4132,8 +4132,9 @@ const ALL_FA_ICONS = [
     };
     const attribution = producerNames === null ? '<div>Source attribution unavailable.</div>' :
       producerNames.length
-        ? `<div>Information courtesy of <strong>${producerNames
-          .map(name => escHtml(producerAliases[name] || name)).join(', ')}</strong></div>`
+        ? `<div>Information courtesy of <strong>${producerNames.map(name => escHtml(
+          Object.hasOwn(producerAliases, name) ? producerAliases[name] : name
+        )).join(', ')}</strong></div>`
         : '';
     return `<div class="incident-popup chp-incident-popup"><strong>${escHtml(title)}</strong>${fields.join('')}${updates.join('')}${attribution}</div>`;
   }
