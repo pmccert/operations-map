@@ -4430,12 +4430,19 @@ const ALL_FA_ICONS = [
     const stacItemUrl = 'https://storage.googleapis.com/pmc-cert-stac-catalog/chp-traffic-incidents-bakersfield-region/item.json';
     const assetUrl = new URL('incidents.geojson', stacItemUrl);
     const refreshIntervalMs = 5 * 60 * 1000; // Match the publisher's five-minute refresh.
-    const icon = 'fa-solid fa-circle-exclamation';
     const color = '#1d4e89';
+    const markerIcon = L.icon({
+      iconUrl: 'assets/chp-incident-pin.svg',
+      iconSize: [26, 32], // Pin width and height in pixels.
+      iconAnchor: [13, 32], // Bottom-center tip marks the incident coordinate.
+      popupAnchor: [0, -32], // Open the popup above the pin.
+      pointColor: color
+    });
     let producerNames = [];
     const layer = L.geoJSON(null, {
       pointToLayer: (_feature, latlng) => L.marker(latlng, {
-        icon: buildDivIcon(true, icon, color)
+        icon: markerIcon,
+        alt: 'CHP incident'
       }),
       onEachFeature: (feature, marker) => marker.bindPopup(formatChpIncidentPopup(feature.properties, producerNames))
     });
@@ -4536,7 +4543,7 @@ const ALL_FA_ICONS = [
       layer,
       activated: false,
       loadsOnAdd: true,
-      icon,
+      icon: 'fa-solid fa-circle-exclamation',
       color,
       stacItemUrl,
       get loadWarning() { return { summary: warning }; },

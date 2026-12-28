@@ -159,9 +159,9 @@ publicly accessible Google Sheet.
   **CHP Incidents** is enabled by default for startup disaster modes. It shows
   the STAC catalog's latest Bakersfield CHP CAD snapshot, clipped to the
   Frazier Mountain area, and checks for updates every five minutes, even if
-  incident-sheet refresh is off. Select a marker to see the incident details,
-  reported updates, and unit
-  updates when available, plus a bold producer credit using point-popup aliases.
+  incident-sheet refresh is off. Select a navy-and-gold CHP pin to see the
+  incident details, reported updates, and unit updates when available, plus a
+  bold producer credit using point-popup aliases.
   The layer's info button shows full producer names from the STAC Item.
   If the catalog snapshot is unavailable, the layer warns
   and keeps any previously loaded points until a refresh succeeds or the layer
