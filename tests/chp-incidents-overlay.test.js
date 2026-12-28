@@ -44,8 +44,8 @@ function harness(metadataResponse = {
     clearInterval(id) { timers.delete(id); },
     decorateThirdPartyLayerControl() { warnings.push(config.loadWarning.summary); },
     updateLegend() { notices.push(config.legendNotice()); },
-    buildDivIcon: (_open, icon, color) => ({ icon, color }),
     L: {
+      icon: options => ({ options }),
       marker: (latlng, options) => ({
         latlng, options,
         bindPopup(popup) { this.popup = popup; }
@@ -94,6 +94,15 @@ test('CHP loads the catalog-linked asset only when enabled and renders CAD detai
   })));
   await flush();
   assert.deepEqual(markers[0].latlng, [34.85, -119.16]);
+  const { icon, alt } = markers[0].options;
+  const { iconUrl, iconSize: [width, height], iconAnchor, popupAnchor, pointColor } = icon.options;
+  assert.equal(alt, 'CHP incident');
+  assert.equal(iconUrl, 'assets/chp-incident-pin.svg');
+  assert.ok(readFileSync(new URL(`../${iconUrl}`, import.meta.url), 'utf8').startsWith('<svg '));
+  assert.deepEqual([...iconAnchor], [width / 2, height]);
+  assert.deepEqual([...popupAnchor], [0, -height]);
+  assert.equal(pointColor, config.color);
+  assert.equal(config.icon, 'fa-solid fa-circle-exclamation');
   assert.match(markers[0].popup, /Traffic &lt;hazard&gt;/);
   assert.match(markers[0].popup, /Incident: 00123.*Category: Full closure.*Location: I-5 - Northbound/);
   assert.match(markers[0].popup, /Incident updates.*10:24: Road &lt;closed&gt;/);
