@@ -7,7 +7,8 @@ const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const declarations = [
   'groupOverlappingMapPoints',
   'mapPointsIntersectingViewport',
-  'mapPointSymbolRadius'
+  'mapPointSymbolRadius',
+  'projectMapPointSymbol'
 ]
   .map(name => html.match(new RegExp(`^  function ${name}\\([^]*?^  }`, 'm'))[0]);
 const point = (x, y, radius = 16) => ({ x, y, radius });
@@ -40,6 +41,20 @@ test('excludes offscreen points before grouping overlap chains', () => {
   `);
   assert.deepEqual(JSON.parse(JSON.stringify(visible)), [point(10, 50), point(-14, 50)]);
   assert.deepEqual(JSON.parse(JSON.stringify(group(visible))), [[0, 1]]);
+});
+
+test('groups the visible body of a tip-anchored pin even when its tip is offscreen', () => {
+  const L = { point: ([x, y]) => ({ x, y }) };
+  const { group, visible, project } = vm.runInNewContext(
+    `${declarations.join('\n')}\n({ group: groupOverlappingMapPoints, visible: mapPointsIntersectingViewport, project: projectMapPointSymbol })`,
+    { L }
+  );
+  const icon = { options: { iconSize: [26, 32], iconAnchor: [13, 32] } };
+  const anchor = { x: 50, y: 124 };
+  const pin = project({ options: { icon } }, anchor, 16);
+  const points = visible([point(50, 86), pin], { left: 0, top: 0, right: 100, bottom: 100 });
+  assert.equal(pin.anchor, anchor);
+  assert.deepEqual(JSON.parse(JSON.stringify(group(points))), [[0, 1]]);
 });
 
 test('clusters explicit pins and visible vector points but not line or polygon icons', () => {
