@@ -10,7 +10,9 @@
   const startingZoom = 13; // Town and surrounding streets.
   const map = L.map('snowplow-map').setView(center, startingZoom);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' +
+      ' | <a href="https://pinemountainclub.org">PMCPOA</a>' +
+      ' | <a href="https://pmccert.com">PMC CERT</a>',
     maxNativeZoom: 19, // Highest native OpenStreetMap tile zoom.
     maxZoom: 20 // Allow one extra level of road detail through over-zoom.
   }).addTo(map);
