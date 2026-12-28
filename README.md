@@ -99,8 +99,9 @@ publicly accessible Google Sheet.
   [Snowplow Status map](public/snowplow/) (`/public/snowplow/`) is read-only
   and needs no sign-in. It shows the same street styles, legend, and details as
   the main map's snowplow overlay without showing incidents or other overlays.
-  It fits the view to the mapped streets on the first load with street geometry,
-  then checks the feed every minute without resetting the view.
+  It fits the view to the mapped streets when they first load, unless you've
+  already moved the map. It checks the feed every minute without resetting the
+  view.
   If a refresh fails, it keeps any displayed streets and marks them as stale.
   An unmarked road is not necessarily clear.
 * **Every row is a distinct incident** — each data row is plotted as its own marker.

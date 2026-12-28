@@ -27,15 +27,16 @@
     maxZoom: 20 // Allow one extra level of road detail through over-zoom.
   }).addTo(map);
 
-  let fittedStreetBounds = false;
+  let needsInitialFit = true;
+  map.once('movestart', () => { needsInitialFit = false; });
   const overlay = snowplow.create(map, () => {
     status.textContent = overlay.loadWarning.summary || overlay.legendNotice() || 'Street status loaded.';
-    if (!fittedStreetBounds) {
+    if (needsInitialFit) {
       const bounds = overlay.layer.getBounds();
       if (bounds.isValid()) {
         const padding = [16, 16]; // Pixels of space around the mapped streets.
+        needsInitialFit = false;
         map.fitBounds(bounds, { padding, animate: false });
-        fittedStreetBounds = true;
       }
     }
   });
