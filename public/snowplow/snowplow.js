@@ -17,7 +17,7 @@
   }
 
   const center = [34.857, -119.155]; // Pine Mountain Club, in latitude/longitude.
-  const startingZoom = 13; // Town and surrounding streets.
+  const startingZoom = 13; // Town overview until the feed supplies mapped streets.
   const map = L.map('snowplow-map').setView(center, startingZoom);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' +
@@ -27,8 +27,18 @@
     maxZoom: 20 // Allow one extra level of road detail through over-zoom.
   }).addTo(map);
 
+  let needsInitialFit = true;
+  map.once('movestart', () => { needsInitialFit = false; });
   const overlay = snowplow.create(map, () => {
     status.textContent = overlay.loadWarning.summary || overlay.legendNotice() || 'Street status loaded.';
+    if (needsInitialFit) {
+      const bounds = overlay.layer.getBounds();
+      if (bounds.isValid()) {
+        const padding = [16, 16]; // Pixels of space around the mapped streets.
+        needsInitialFit = false;
+        map.fitBounds(bounds, { padding, animate: false });
+      }
+    }
   });
   overlay.layer.addTo(map);
 })();
