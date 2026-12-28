@@ -109,6 +109,15 @@
   }
 
   /**
+   * Return fresh copies of the built-in legend styles and prepare their SVG filters.
+   * @pre The document body exists; Leaflet is not required.
+   */
+  function legendItems() {
+    installOutlineFilters();
+    return Array.from(STYLES.values(), style => ({ ...style, lineSwatch: true }));
+  }
+
+  /**
    * Create an inactive Leaflet snowplow layer and its legend and warning state.
    * @pre Leaflet, the map, and the document body exist. The page's status UI is ready before activation.
    * @param {object} map The Leaflet map the layer will be added to.
@@ -116,7 +125,7 @@
    * @sideEffects Installs SVG filters. Layer add/remove starts/stops feed polling and aborts obsolete requests.
    */
   function create(map, onUpdate) {
-    installOutlineFilters();
+    const styles = legendItems();
     const options = {
       style: feature => ({
         weight: ROAD_WEIGHT,
@@ -228,7 +237,7 @@
       icon: 'fa-solid fa-snowplow',
       color: statusStyle('plowed').color,
       stacItemUrl: 'https://storage.googleapis.com/pmc-cert-stac-catalog/pmcpoa-snowplow-map/item.json',
-      legendItems: Array.from(STYLES.values(), style => ({ ...style, lineSwatch: true })),
+      legendItems: styles,
       get loadWarning() {
         const count = unmappedStreets.length;
         const geometryWarning = count
@@ -241,5 +250,5 @@
     };
   }
 
-  window.SnowplowOverlay = { create, legendSwatch };
+  window.SnowplowOverlay = { create, legendItems, legendSwatch };
 })();

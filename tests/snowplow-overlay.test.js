@@ -23,7 +23,7 @@ function collection(...features) {
  * Run the real catalog entry with fake transport, timers, and Leaflet layers.
  * @returns {object} Observable layer, scheduled callbacks, and deferred responses.
  */
-function harness({ publicPage = false } = {}) {
+function harness({ publicPage = false, leafletUnavailable = false } = {}) {
   const requests = [];
   const timers = new Map();
   const errors = [];
@@ -82,6 +82,7 @@ function harness({ publicPage = false } = {}) {
     }
   });
   context.window = context;
+  if (leafletUnavailable) delete context.L;
   vm.runInContext(sharedScript, context);
   if (publicPage) {
     vm.runInContext(publicScript, context);
@@ -260,6 +261,14 @@ test('public map polls every minute and keeps the road-style legend visible acro
   assert.equal(status.textContent, 'No streets reported.');
   assert.equal(layer.getLayers().length, 0);
   assert.deepEqual(legend.map(item => item.children[0]), labels);
+});
+
+test('public map shows the road-style legend when Leaflet fails to load', () => {
+  const { legend, status, requests } = harness({ publicPage: true, leafletUnavailable: true });
+  assert.equal(legend.length, 6);
+  assert.match(legend[4].innerHTML, /snowplow-road-outline/);
+  assert.match(status.textContent, /Could not start the snowplow map/);
+  assert.equal(requests.length, 0);
 });
 
 test('a late response from a disabled activation cannot overwrite the new one', async () => {

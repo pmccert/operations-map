@@ -1,6 +1,16 @@
 (() => {
+  const snowplow = window.SnowplowOverlay;
+  if (snowplow) {
+    const legend = document.getElementById('snowplow-legend');
+    for (const style of snowplow.legendItems()) {
+      const item = document.createElement('li');
+      item.innerHTML = snowplow.legendSwatch(style);
+      item.append(style.label);
+      legend.append(item);
+    }
+  }
   const status = document.getElementById('snowplow-status');
-  if (!window.L || !window.SnowplowOverlay) {
+  if (!window.L || !snowplow) {
     status.textContent = 'Could not start the snowplow map. Reload the page to try again.';
     console.error('The snowplow map requires Leaflet and the snowplow overlay.');
     return;
@@ -17,15 +27,8 @@
     maxZoom: 20 // Allow one extra level of road detail through over-zoom.
   }).addTo(map);
 
-  const overlay = window.SnowplowOverlay.create(map, () => {
+  const overlay = snowplow.create(map, () => {
     status.textContent = overlay.loadWarning.summary || overlay.legendNotice() || 'Street status loaded.';
   });
-  const legend = document.getElementById('snowplow-legend');
-  for (const style of overlay.legendItems) {
-    const item = document.createElement('li');
-    item.innerHTML = window.SnowplowOverlay.legendSwatch(style);
-    item.append(style.label);
-    legend.append(item);
-  }
   overlay.layer.addTo(map);
 })();
