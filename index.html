@@ -3563,6 +3563,25 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Project a point symbol around its visual center for collision and viewport tests.
+   * @param {L.Layer} layer A visible point layer with a nonzero collision radius.
+   * @param {L.Point} anchor Its geographic coordinate projected into layer pixels.
+   * @param {number} radius The symbol's collision radius in pixels.
+   * @returns {{layer: L.Layer, anchor: L.Point, x: number, y: number, radius: number}}
+   *   The projected symbol and its unchanged geographic anchor.
+   * @sideEffects None.
+   */
+  function projectMapPointSymbol(layer, anchor, radius) {
+    const { iconSize, iconAnchor } = layer.options?.icon?.options ?? {};
+    if (iconSize && iconAnchor) {
+      const size = L.point(iconSize);
+      const offset = L.point(iconAnchor);
+      return { layer, anchor, x: anchor.x + size.x / 2 - offset.x, y: anchor.y + size.y / 2 - offset.y, radius };
+    }
+    return { layer, anchor, x: anchor.x, y: anchor.y, radius };
+  }
+
+  /**
    * Make a badge background with one proportional segment per point color.
    * @param {Array<string|undefined>} colors One displayed color per clustered point.
    * @returns {string} A solid color or a CSS conic gradient in stable color order.
@@ -3688,8 +3707,10 @@ const ALL_FA_ICONS = [
           x + (index % columns - (rowLength - 1) / 2) * spacing,
           y + (row - (rows - 1) / 2) * spacing
         );
-        displays.set(point.layer, { offset: target.subtract(point) });
-        L.polyline([point.layer.getLatLng(), pointMap.layerPointToLatLng(target)], {
+        const offset = target.subtract(point);
+        displays.set(point.layer, { offset });
+        const displacedAnchor = pointMap.layerPointToLatLng(point.anchor.add(offset));
+        L.polyline([point.layer.getLatLng(), displacedAnchor], {
           color: '#193952',
           weight: 2, // Thin connectors leave the point symbols as the focus.
           interactive: false
@@ -3740,8 +3761,8 @@ const ALL_FA_ICONS = [
       for (const layer of points) {
         const radius = mapPointSymbolRadius(layer);
         if (!radius) continue;
-        const { x, y } = pointMap.latLngToLayerPoint(layer.getLatLng());
-        candidates.push({ layer, x, y, radius });
+        const anchor = pointMap.latLngToLayerPoint(layer.getLatLng());
+        candidates.push(projectMapPointSymbol(layer, anchor, radius));
       }
       const origin = pointMap.containerPointToLayerPoint([0, 0]);
       const size = pointMap.getSize();
