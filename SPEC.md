@@ -153,8 +153,14 @@ The application operates without a dedicated backend server, resolving incident 
     loaded roads visible. Load errors and missing street geometry shall replace
     the layer menu's info icon with an orange warning triangle that opens the
     STAC Item metadata and warning details, including whether the data is
-    stale. Warnings shall not appear in the legend. If a warning is present
-    and no roads are mapped, Snowplow Status shall stay out of the legend.
+    stale. On the main map, warnings shall not appear in the legend. If a
+    warning is present and no roads are mapped, Snowplow Status shall stay
+    out of the main map legend.
+  * The main map's Map Actions menu shall link to `/public/`, an index of
+    public maps. `/public/snowplow/` shall show only the basemap and the
+    read-only Snowplow Status overlay, without sign-in or setup. It shall load
+    the same feed on opening, refresh every minute, and keep the shared
+    road-style legend visible regardless of feed status.
 
 * **FR-3.5: User-Added Map Layers from a URL**
   * The setup dialog shall accept a layer title and URL, detect whether the URL
