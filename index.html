@@ -12,6 +12,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="app-version" content="11b0c42" />
   <title>PMC CERT Map</title>
+  <link rel="stylesheet" href="assets/snowplow-overlay.css" />
 
   <!-- Google Identity Services (GIS) -->
   <script id="google-gis-client" src="https://accounts.google.com/gsi/client" async defer></script>
@@ -2299,12 +2300,6 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       flex: 1;
       min-width: 0;
     }
-    .snowplow-road-outline {
-      filter: url(#snowplow-road-outline-filter);
-    }
-    .map-legend .legend-line-swatch .snowplow-road-outline {
-      filter: url(#snowplow-legend-outline-filter);
-    }
     .map-legend .legend-line-swatch {
       flex-shrink: 0;
     }
@@ -2361,26 +2356,6 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   </style>
 </head>
 <body>
-  <svg width="0" height="0" style="position: absolute;" aria-hidden="true" focusable="false">
-    <defs>
-      <!--
-        Bounding-box units would give perfectly horizontal or vertical roads a
-        zero-size filter region.  The map region is synced to Leaflet's SVG
-        viewBox, which moves into large negative coordinates as the map pans.
-      -->
-      <filter id="snowplow-road-outline-filter" filterUnits="userSpaceOnUse"
-        x="0" y="0" width="0" height="0">
-        <feMorphology in="SourceAlpha" operator="erode" radius="1.5" result="center" />
-        <feComposite in="SourceGraphic" in2="center" operator="out" />
-      </filter>
-      <!-- Matches the 28x12 legend line swatch. -->
-      <filter id="snowplow-legend-outline-filter" filterUnits="userSpaceOnUse"
-        x="0" y="0" width="28" height="12">
-        <feMorphology in="SourceAlpha" operator="erode" radius="1.5" result="center" />
-        <feComposite in="SourceGraphic" in2="center" operator="out" />
-      </filter>
-    </defs>
-  </svg>
 
 <!-- ── Sheet URL + configuration modal ─────────────────────────── -->
 <div id="sheet-modal" class="modal-overlay hidden">
@@ -2712,6 +2687,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     <div class="toolbar-menu-content">
       <button type="button" class="toolbar-btn" id="btn-change-sheet" title="Change / Manage Sheets"><i class="fa-solid fa-layer-group"></i> Manage Sheets</button>
       <a href="fieldteam/" class="toolbar-btn" title="Open the mobile field-team incident page"><i class="fa-solid fa-people-group" aria-hidden="true"></i> Field Team View</a>
+      <a href="public/" class="toolbar-btn"><i class="fa-solid fa-map" aria-hidden="true"></i> Public Maps</a>
       <button class="toolbar-btn" id="btn-clear-features" title="Remove all custom features from the map"><i class="fa-solid fa-trash-can"></i> Clear Custom Features</button>
       <button class="toolbar-btn" id="btn-custom-features"><i class="fa-solid fa-draw-polygon"></i> Custom Features</button>
       <button class="toolbar-btn" id="btn-refresh-all" title="Refresh all sheets now"><i class="fa-solid fa-rotate"></i> Refresh All</button>
@@ -2886,6 +2862,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 ></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/flatgeobuf@4.4.0/dist/flatgeobuf-geojson.min.js" crossorigin="anonymous"></script>
+<script src="assets/snowplow-overlay.js"></script>
 
 <script>
 (function () {
@@ -4034,213 +4011,6 @@ const ALL_FA_ICONS = [
     });
   }
 
-  const SNOWPLOW_LAYER_URL = 'https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-streetname-geojson/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As?location_column=Street';
-  const SNOWPLOW_REFRESH_INTERVAL_MS = 60000; // Refresh the visible snowplow overlay once per minute.
-  const SNOWPLOW_ROAD_WEIGHT = 4; // Stroke width in pixels for solid and dotted roads.
-  const SNOWPLOW_UNPLOWED_ROAD_WEIGHT = 6; // Wider stroke in pixels to distinguish Unplowed roads without color.
-  const SNOWPLOW_STATUS_STYLES = new Map([
-    ['clear', { label: 'Clear', color: '#009e73' }],
-    ['plowed', { label: 'Plowed', color: '#0050c8' }],
-    ['unplowed', { label: 'Unplowed', color: '#c04000', weight: SNOWPLOW_UNPLOWED_ROAD_WEIGHT }],
-    ['cindered', { label: 'Cindered', color: '#0050c8', dashArray: '1 8' }],
-    // The casing needs a wider stroke so the SVG filter can cut out its center.
-    ['not serviceable', { label: 'Not serviceable', color: '#000000', weight: 7, className: 'snowplow-road-outline' }],
-    ['unknown', { label: 'Unknown status', color: '#808080', weight: 2, dashArray: '12 6' }]
-  ]);
-
-  /**
-   * Resolve a feed status to its road style and display label.
-   * @param {*} status Value of the optional GeoJSON `Status` property.
-   * @returns {object} A catalog style; blank and unrecognized values use Unknown.
-   * @sideEffects None.
-   */
-  function snowplowStatusStyle(status) {
-    const key = typeof status === 'string' ? status.trim().toLowerCase() : '';
-    return SNOWPLOW_STATUS_STYLES.get(key) || SNOWPLOW_STATUS_STYLES.get('unknown');
-  }
-
-  /**
-   * Validate the snowplow feed's named street features before replacing displayed roads.
-   * @param {*} data Decoded response from the street GeoJSON service.
-   * @returns {object} The input FeatureCollection; null geometries are allowed for unmapped streets.
-   * @throws {Error} If the collection or a named feature is invalid, or non-null geometry is not a valid WGS84 line.
-   * @sideEffects None.
-   */
-  function validateSnowplowGeoJson(data) {
-    if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
-      throw new Error('Expected a street GeoJSON FeatureCollection.');
-    }
-    data.features.forEach((feature, index) => {
-      const geometry = feature?.geometry;
-      const lines = geometry?.type === 'LineString' ? [geometry.coordinates]
-        : geometry?.type === 'MultiLineString' ? geometry.coordinates : null;
-      const validLines = Array.isArray(lines) && lines.length &&
-        lines.every(line => Array.isArray(line) && line.length >= 2 &&
-          line.every(position => Array.isArray(position) && position.length >= 2 &&
-            position.every(Number.isFinite) && Math.abs(position[0]) <= 180 && Math.abs(position[1]) <= 90));
-      if (feature?.type !== 'Feature' || typeof feature.properties?.Street !== 'string' ||
-          !feature.properties.Street.trim() || (geometry !== null && !validLines)) {
-        throw new Error(`Invalid street or line geometry in snowplow feature ${index + 1}.`);
-      }
-    });
-    return data;
-  }
-
-  /**
-   * Create the opt-in snowplow catalog entry and its visibility-bound refresh.
-   * @pre Leaflet is loaded. The legend and layers control are initialized before the layer is added.
-   * @returns {object} An inactive layer config with the latest warning summary,
-   * unmapped street names in feed order, and legend visibility.
-   * @sideEffects Creates an empty Leaflet layer. Its add/remove events start/stop
-   * network and timer work, retain the last good visible data on failure, and
-   * prevent a request from a prior activation from updating the current layer.
-   */
-  function createSnowplowOverlay() {
-    const options = {
-      style: feature => ({
-        weight: SNOWPLOW_ROAD_WEIGHT,
-        lineCap: 'round',
-        ...snowplowStatusStyle(feature.properties.Status)
-      }),
-      onEachFeature: (feature, featureLayer) => {
-        const { Street, Status, Plowed, Time } = feature.properties;
-        const detailsHtml = [
-          ['Status', snowplowStatusStyle(Status).label],
-          ['Date plowed', feature.properties['Date plowed'] ?? Plowed],
-          ['Date cindered', feature.properties['Date Cindered']],
-          ['Time updated', feature.properties['Time updated'] ?? Time]
-        ]
-          .filter(([, value]) => typeof value === 'string' && value.trim())
-          .map(([label, value]) =>
-            `<br><strong>${escHtml(label)}:</strong> ${escHtml(value.trim())}`)
-          .join('');
-        featureLayer.bindPopup(
-          `<div class="incident-popup"><strong>${escHtml(Street.trim())}</strong>${detailsHtml}</div>`
-        );
-      }
-    };
-    const layer = L.geoJSON(null, options);
-    let timer = null;
-    let request = null;
-    let hasMappedRoads = false;
-    let notice = '';
-    let loadError = '';
-    let unmappedStreets = [];
-    let renderer = null;
-
-    /**
-     * Cover the map's current SVG drawing area with the outline filter region.
-     * @post The Not serviceable filter region equals the overlay SVG viewBox;
-     * nothing changes before Leaflet has created that SVG.
-     * @sideEffects Updates the outline filter's region attributes.
-     */
-    function syncOutlineFilter() {
-      const viewBox = map.getPane('overlayPane').querySelector('svg')?.viewBox.baseVal;
-      const filter = document.getElementById('snowplow-road-outline-filter');
-      if (!viewBox || !filter) return;
-      ['x', 'y', 'width', 'height'].forEach(name => filter.setAttribute(name, String(viewBox[name])));
-    }
-
-    /**
-     * Fetch and apply one update only if this activation still owns the request.
-     * @pre Called while the layer is enabled.
-     * @post Updates roads and the list of streets missing geometry, or reports
-     * the failed update without dropping the previous roads or list.
-     * An in-flight refresh is not repeated.
-     * @sideEffects Fetches the feed and updates the roads, legend, and layer info button.
-     */
-    async function refresh() {
-      if (request) return;
-      const controller = new AbortController();
-      request = controller;
-      const hadMappedRoads = hasMappedRoads;
-      let nextNotice = '';
-      let nextError = '';
-      let nextUnmappedStreets = unmappedStreets;
-      try {
-        const response = await fetch(SNOWPLOW_LAYER_URL, { cache: 'no-store', signal: controller.signal });
-        if (!response.ok) throw new Error(`Request failed (${response.status}).`);
-        const data = validateSnowplowGeoJson(await response.json());
-        if (request !== controller) return;
-        const features = [];
-        const missingStreets = [];
-        for (const feature of data.features) {
-          if (feature.geometry === null) missingStreets.push(feature.properties.Street.trim());
-          else features.push(feature);
-        }
-        const updated = L.geoJSON({ ...data, features }, options);
-        layer.clearLayers();
-        updated.getLayers().forEach(road => {
-          updated.removeLayer(road);
-          layer.addLayer(road);
-        });
-        hasMappedRoads = features.length > 0;
-        nextUnmappedStreets = missingStreets;
-        nextNotice = data.features.length ? '' : 'No streets reported.';
-      } catch (err) {
-        if (request !== controller) return;
-        console.error('Error refreshing Snowplow Status:', err);
-        const summary = hasMappedRoads
-          ? 'Street status refresh failed; the map is showing stale data.'
-          : 'Could not load street status.';
-        nextError = `${summary} ${err?.message || String(err)}`;
-      } finally {
-        if (request === controller) request = null;
-      }
-      const warningChanged = loadError !== nextError || unmappedStreets.length !== nextUnmappedStreets.length;
-      unmappedStreets = nextUnmappedStreets;
-      if (notice !== nextNotice || warningChanged || hadMappedRoads !== hasMappedRoads) {
-        notice = nextNotice;
-        loadError = nextError;
-        if (warningChanged) decorateThirdPartyLayerControl();
-        updateLegend();
-      }
-    }
-
-    layer.on({
-      add() {
-        renderer = map.getRenderer(layer);
-        renderer.on('update', syncOutlineFilter);
-        syncOutlineFilter();
-        notice = 'Loading street status…';
-        refresh();
-        timer = setInterval(refresh, SNOWPLOW_REFRESH_INTERVAL_MS);
-      },
-      remove() {
-        renderer?.off('update', syncOutlineFilter);
-        renderer = null;
-        clearInterval(timer);
-        timer = null;
-        request?.abort();
-        request = null;
-        hasMappedRoads = false;
-        notice = '';
-        loadError = '';
-        unmappedStreets = [];
-        layer.clearLayers();
-      }
-    });
-    return {
-      id: 'snowplow-status',
-      layer,
-      activated: false,
-      loadsOnAdd: true,
-      icon: 'fa-solid fa-snowplow',
-      color: snowplowStatusStyle('plowed').color,
-      stacItemUrl: 'https://storage.googleapis.com/pmc-cert-stac-catalog/pmcpoa-snowplow-map/item.json',
-      legendItems: Array.from(SNOWPLOW_STATUS_STYLES.values(), style => ({ ...style, lineSwatch: true })),
-      get loadWarning() {
-        const count = unmappedStreets.length;
-        const geometryWarning = count
-          ? `Street geometry unavailable for ${count} ${count === 1 ? 'street' : 'streets'}.`
-          : '';
-        return { summary: [loadError, geometryWarning].filter(Boolean).join(' '), unmappedStreets };
-      },
-      get showInLegend() { return hasMappedRoads || (!loadError && !unmappedStreets.length); },
-      legendNotice: () => notice
-    };
-  }
-
   /**
    * Create the opt-in drain inventory overlay.
    * @pre Leaflet is loaded and the map controls are initialized before activation.
@@ -4663,7 +4433,10 @@ const ALL_FA_ICONS = [
       infoUrl: 'https://protect.genasys.com/en'
     },
     'CHP Incidents': createChpIncidentsOverlay(),
-    'Snowplow Status': createSnowplowOverlay(),
+    'Snowplow Status': window.SnowplowOverlay.create(map, warningChanged => {
+      if (warningChanged) decorateThirdPartyLayerControl();
+      updateLegend();
+    }),
     'Drains': createDrainsOverlay()
   };
   const thirdPartyOverlayLayers = Object.fromEntries(
@@ -9424,20 +9197,6 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * Render a decorative line sample using the same stroke as the snowplow roads.
-   * @param {object} style A trusted entry from `SNOWPLOW_STATUS_STYLES`.
-   * @returns {string} SVG markup; the adjacent legend label names the status.
-   * @sideEffects None.
-   */
-  function snowplowLegendSwatch(style) {
-    return `<svg class="legend-line-swatch" width="28" height="12" aria-hidden="true" focusable="false">
-      <line x1="4" y1="6" x2="24" y2="6" stroke="${sanitizeLegendColor(style.color)}"
-        stroke-width="${style.weight ?? SNOWPLOW_ROAD_WEIGHT}" stroke-linecap="round"
-        stroke-dasharray="${escHtml(style.dashArray || 'none')}" class="${escHtml(style.className || '')}" />
-    </svg>`;
-  }
-
-  /**
    * Render the external sheet shortcut for a layer with a Google Sheets source.
    * @returns {string} Escaped link markup, or an empty string for unsupported URLs.
    */
@@ -9566,7 +9325,7 @@ const ALL_FA_ICONS = [
       const rampId = `legend-ramp-${config.id}`;
       const rampIsHidden = hiddenThirdPartyRamps.has(config.id);
       const rampItemsHtml = legendItems.map(item => {
-        const swatch = item.lineSwatch ? snowplowLegendSwatch(item) :
+        const swatch = item.lineSwatch ? window.SnowplowOverlay.legendSwatch(item) :
           `<span class="legend-color-swatch" style="background-color: ${sanitizeLegendColor(item.color)};"></span>`;
         return `<li class="legend-subitem">${swatch}<span>${escHtml(item.label)}</span></li>`;
       }).join('');

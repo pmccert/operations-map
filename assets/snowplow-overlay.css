@@ -1,0 +1,7 @@
+.snowplow-road-outline {
+  filter: url(#snowplow-road-outline-filter);
+}
+
+.legend-line-swatch .snowplow-road-outline {
+  filter: url(#snowplow-legend-outline-filter);
+}

@@ -94,6 +94,14 @@ publicly accessible Google Sheet.
   **Assigned Team**, or **Field Team**; if the header is missing, incidents are
   still shown as unassigned. Multiple team names in a cell can be separated by
   commas, semicolons, pipes, or line breaks.
+* **Public maps** — Choose **Map Actions → Public Maps** or open the
+  [public maps index](public/) (`/public/`). The
+  [Snowplow Status map](public/snowplow/) (`/public/snowplow/`) is read-only
+  and needs no sign-in. It shows the same street styles, legend, and details as
+  the main map's snowplow overlay without showing incidents or other overlays.
+  It loads the public snowplow feed on opening and checks it every minute.
+  If a refresh fails, it keeps any displayed streets and marks them as stale.
+  An unmarked road is not necessarily clear.
 * **Every row is a distinct incident** — each data row is plotted as its own marker.
   When visible points overlap at the current zoom, one marker shows how many are
   grouped. Each color segment shows the share of points with that marker color.

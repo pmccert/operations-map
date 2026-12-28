@@ -1,0 +1,96 @@
+body {
+  margin: 0;
+  background: #f8fafc;
+  color: #1e293b;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+a {
+  color: #1d4ed8;
+}
+
+a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+.public-index {
+  max-width: 42rem;
+  margin: auto;
+  padding: clamp(1rem, 5vw, 3rem);
+}
+
+.public-index h1 {
+  margin-block: 1rem 0.25rem;
+}
+
+.public-map-list {
+  margin-block: 1.5rem 0;
+  padding: 0;
+  list-style: none;
+  border-block: 1px solid #cbd5e1;
+}
+
+.public-map-list li {
+  padding: 0.875rem 0;
+}
+
+.public-map-list a {
+  font-weight: 650;
+}
+
+.public-map {
+  display: grid;
+  grid-template-rows: auto minmax(14rem, 1fr) auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.public-map-header,
+.public-map-key {
+  background: #fff;
+  padding: 0.625rem clamp(0.75rem, 3vw, 1.5rem);
+}
+
+.public-map-header h1 {
+  font-size: clamp(1.125rem, 3vw, 1.5rem);
+}
+
+.public-map-header a,
+.public-map-key p {
+  font-size: 0.875rem;
+}
+
+#snowplow-map {
+  background: #e2e8f0;
+}
+
+.public-map-key {
+  border-top: 1px solid #cbd5e1;
+}
+
+.public-map-key h2 {
+  font-size: 1rem;
+}
+
+.public-map-key ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.public-map-key li {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}

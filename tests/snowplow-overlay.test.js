@@ -4,9 +4,8 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const styles = html.slice(html.indexOf('  const SNOWPLOW_LAYER_URL'), html.indexOf('  /**\n   * Resolve a feed status'));
-const declarations = ['snowplowStatusStyle', 'validateSnowplowGeoJson', 'createSnowplowOverlay', 'escHtml']
-  .map(name => html.match(new RegExp(`^  function ${name}\\([^]*?^  }`, 'm'))[0]);
+const sharedScript = readFileSync(new URL('../assets/snowplow-overlay.js', import.meta.url), 'utf8');
+const publicScript = readFileSync(new URL('../public/snowplow/snowplow.js', import.meta.url), 'utf8');
 
 function street(status, name = 'Fixture Road') {
   return {
@@ -24,11 +23,19 @@ function collection(...features) {
  * Run the real catalog entry with fake transport, timers, and Leaflet layers.
  * @returns {object} Observable layer, scheduled callbacks, and deferred responses.
  */
-function harness() {
+function harness({ publicPage = false, leafletUnavailable = false } = {}) {
   const requests = [];
   const timers = new Map();
   const errors = [];
   const legend = [];
+  const legendElement = { append: item => legend.push(item) };
+  const status = { textContent: 'Loading street status…' };
+  const map = {
+    setView() { return this; },
+    getRenderer: () => ({ on() {}, off() {} }),
+    getPane: () => ({ querySelector: () => null })
+  };
+  let activeLayer;
   const context = vm.createContext({
     AbortController,
     console: { error: (...args) => errors.push(args) },
@@ -44,14 +51,16 @@ function harness() {
       return id;
     },
     clearInterval: id => timers.delete(id),
-    decorateThirdPartyLayerControl() {},
-    updateLegend() { legend.push(config.showInLegend); },
-    document: { getElementById: () => null },
-    map: {
-      getRenderer: () => ({ on() {}, off() {} }),
-      getPane: () => ({ querySelector: () => null })
+    document: {
+      body: { insertAdjacentHTML() {} },
+      getElementById: id => ({ 'snowplow-status': status, 'snowplow-legend': legendElement })[id] ?? null,
+      createElement(tag) {
+        return { tag, children: [], append(...children) { this.children.push(...children); } };
+      }
     },
     L: {
+      map: () => map,
+      tileLayer: () => ({ addTo() {} }),
       geoJSON(data, options) {
         let roads = (data?.features || []).map(feature => {
           const road = {
@@ -62,6 +71,7 @@ function harness() {
           return road;
         });
         return {
+          addTo() { activeLayer = this; this.events.add(); },
           on(events) { this.events = events; },
           getLayers: () => roads.slice(),
           clearLayers: () => { roads = []; },
@@ -71,7 +81,14 @@ function harness() {
       }
     }
   });
-  const config = vm.runInContext(`${styles}\n${declarations.join('\n')}\ncreateSnowplowOverlay()`, context);
+  context.window = context;
+  if (leafletUnavailable) delete context.L;
+  vm.runInContext(sharedScript, context);
+  if (publicPage) {
+    vm.runInContext(publicScript, context);
+    return { layer: activeLayer, requests, timers, legend, status };
+  }
+  const config = context.SnowplowOverlay.create(map, () => legend.push(config.showInLegend));
   return { config, layer: config.layer, requests, timers, errors, legend };
 }
 
@@ -112,10 +129,13 @@ test('snowplow feed renders all mapped statuses and the legend uses the same sty
   assert.equal(roads[5].style.weight, 2);
   assert.equal(roads[5].style.dashArray, '12 6');
   assert.deepEqual(roads.map(road => road.style.color), Array.from(config.legendItems, item => item.color));
-  assert.match(roads[0].popup, /&lt;Fixture &amp; Road&gt;.*<br><strong>Status:<\/strong> Clear/);
-  assert.match(roads[0].popup, /<br><strong>Date plowed:<\/strong> 2\/18\/2026/);
-  assert.match(roads[0].popup, /<br><strong>Date cindered:<\/strong> N\/A<br><strong>Time updated:<\/strong> 15:30/);
-  assert.match(roads[1].popup, /<br><strong>Status:<\/strong> Plowed<\/div>$/);
+  const popupText = road => road.popup.children.flatMap(child =>
+    typeof child === 'string' ? [child] : child.tag === 'strong' ? [child.textContent] : []);
+  assert.deepEqual(popupText(roads[0]), [
+    '<Fixture & Road>', 'Status:', ' Clear', 'Date plowed:', ' 2/18/2026',
+    'Date cindered:', ' N/A', 'Time updated:', ' 15:30'
+  ]);
+  assert.deepEqual(popupText(roads[1]), ['<Fixture & Road>', 'Status:', ' Plowed']);
   assert.equal(config.legendNotice(), '');
   assert.equal(config.loadWarning.summary, 'Street geometry unavailable for 1 street.');
   assert.deepEqual(Array.from(config.loadWarning.unmappedStreets), ['<No Line & Road>']);
@@ -210,6 +230,45 @@ test('snowplow refresh runs while visible, keeps stale roads on failure, and rec
   layer.events.remove();
   assert.equal(timers.size, 0);
   assert.equal(layer.getLayers().length, 0);
+});
+
+test('public map polls every minute and keeps the road-style legend visible across feed states', async () => {
+  const { layer, requests, timers, legend, status } = harness({ publicPage: true });
+  const { callback, interval } = [...timers.values()][0];
+  assert.equal(timers.size, 1);
+  assert.equal(interval, 60000);
+  assert.equal(requests.length, 1);
+  assert.match(status.textContent, /Loading street status/);
+  const labels = ['Clear', 'Plowed', 'Unplowed', 'Cindered', 'Not serviceable', 'Unknown status'];
+  assert.deepEqual(legend.map(item => item.children[0]), labels);
+  assert.match(legend[3].innerHTML, /stroke-dasharray="1 8"/);
+
+  requests[0].respond(collection(street('Clear')));
+  await flush();
+  assert.equal(layer.getLayers().length, 1);
+  assert.equal(status.textContent, 'Street status loaded.');
+
+  const failed = callback();
+  requests[1].respond(null, 503);
+  await failed;
+  assert.match(status.textContent, /stale data/);
+  assert.equal(layer.getLayers().length, 1);
+  assert.deepEqual(legend.map(item => item.children[0]), labels);
+
+  const recovered = callback();
+  requests[2].respond(collection());
+  await recovered;
+  assert.equal(status.textContent, 'No streets reported.');
+  assert.equal(layer.getLayers().length, 0);
+  assert.deepEqual(legend.map(item => item.children[0]), labels);
+});
+
+test('public map shows the road-style legend when Leaflet fails to load', () => {
+  const { legend, status, requests } = harness({ publicPage: true, leafletUnavailable: true });
+  assert.equal(legend.length, 6);
+  assert.match(legend[4].innerHTML, /snowplow-road-outline/);
+  assert.match(status.textContent, /Could not start the snowplow map/);
+  assert.equal(requests.length, 0);
 });
 
 test('a late response from a disabled activation cannot overwrite the new one', async () => {
