@@ -90,6 +90,7 @@ function harness({ fieldTeamMode = false } = {}) {
     normalizePollIntervalMs: ms => ms,
     statusBar: getNode('status-bar'),
     fieldTeamMode,
+    presetEditorMode: false,
     fieldTeamStatus: getNode('fieldteam-status'),
     fieldTeamNotice: getNode('fieldteam-notice'),
     fieldTeamRefreshButton: element(),
@@ -158,6 +159,7 @@ function harness({ fieldTeamMode = false } = {}) {
     sheetModalSessionToken: 0,
     savedVectorLayersSnapshot: null,
     savedModalStateSnapshot: null,
+    stagedDefaults: null,
     savedSheetsSnapshot: null,
     sheetModal: element(),
     renderSheetsModal() { context.updateSheetFreshnessUI(); },
@@ -167,7 +169,7 @@ function harness({ fieldTeamMode = false } = {}) {
   const names = [
     'sheetRefreshSource', 'removeObsoleteSheetMarkers', 'reconcileSheetRefreshStates',
     'sheetFreshnessMessage', 'updateSheetFreshnessUI', 'refreshSheetData',
-    'plotSheetRows', 'fetchAndPlotSheet', 'fetchAndPlot', 'startPolling',
+    'plotSheetRows', 'fetchAndPlotSheet', 'fetchAndPlot', 'pollSheetsUnlessEditingSetup', 'startPolling',
     'updatePollInterval', 'setStatus', 'cancelSheetModal', 'clearMarkers',
     'summarizeMapSheetData', 'updateMapSheetInformation'
   ];
@@ -440,6 +442,28 @@ test('polling restarts preserve unchanged sources; removal and replacement disca
   assert.equal(a.lastRows, undefined);
   assert.equal(h.app.sheetRefreshStates.has('b'), false);
   assert.equal(h.app.sheetRefreshStates.get('a').lastSuccessAt, null);
+});
+
+test('polling skips draft setup sheets so cancelling keeps the saved markers', async () => {
+  const h = harness();
+  h.addSheet('a');
+  h.responses.set('a', rows('Saved incident'));
+  await h.app.startPolling();
+  const [poll] = [...h.timers.values()].filter(timer => timer.interval === 30000);
+  h.app.savedSheetsSnapshot = JSON.parse(JSON.stringify(h.app.sheets));
+  h.app.sheetModal.classList.remove('hidden');
+  h.app.sheets = [{ ...h.app.sheets[0], id: 'draft', rawUrl: 'https://example.test/draft.csv' }];
+  h.responses.set('draft', rows('Draft incident'));
+
+  const result = await poll.callback();
+
+  assert.equal(result.skipped, true);
+  assert.deepEqual(h.calls, ['a']);
+  assert.equal(h.app.incidentMarkers.a__0.popup, 'Saved incident');
+  await h.app.cancelSheetModal();
+  assert.equal(h.app.incidentMarkers.a__0.popup, 'Saved incident');
+  await poll.callback();
+  assert.deepEqual(h.calls, ['a', 'a']);
 });
 
 test('cancelling Manage Sheets does not rewind data or freshness', async () => {

@@ -78,6 +78,16 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     body.field-team-mode .leaflet-draw {
       display: none !important;
     }
+    body.preset-editor-mode #toolbar,
+    body.preset-editor-mode #app-update-alert,
+    body.preset-editor-mode #map-defaults-notice,
+    body.preset-editor-mode #shared-map-mode-banner,
+    body.preset-editor-mode .disaster-mode-section,
+    body.preset-editor-mode .vector-layer-section,
+    body.preset-editor-mode .leaflet-control-layers,
+    body.preset-editor-mode .leaflet-draw {
+      display: none !important;
+    }
     .fieldteam-header {
       display: flex;
       align-items: center;
@@ -1589,6 +1599,22 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       font-weight: 600;
     }
     #app-update-alert button:hover { background: #765500; }
+    #map-defaults-notice {
+      position: fixed;
+      inset: auto 12px 24px;
+      width: fit-content;
+      max-width: min(540px, calc(100vw - 24px));
+      margin-inline: auto;
+      z-index: 1100;
+      padding: 10px 14px;
+      background: #fff;
+      color: #243447;
+      border: 1px solid #b7c6d5;
+      border-radius: 5px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+      font-size: 0.875rem;
+    }
+    #map-defaults-notice p { margin: 0 0 8px; }
 
     /* ── Commit info dialog ───────────────────────────────────── */
     .commit-info-modal-box, .layer-metadata-modal-box {
@@ -2747,6 +2773,11 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   <span>A newer version of the map is available. Reload to use it.</span>
   <button type="button" id="app-update-reload"><i class="fa-solid fa-rotate"></i> Reload</button>
 </div>
+<section id="map-defaults-notice" class="hidden" aria-label="Map defaults">
+  <p id="map-defaults-message" role="status"></p>
+  <button type="button" id="map-defaults-review" class="btn-primary hidden">Review update</button>
+  <button type="button" id="map-defaults-keep" class="btn-secondary">Dismiss</button>
+</section>
 
 <!-- PMC CERT logo and map information (lower left) -->
 <div id="map-information-control">
@@ -2863,6 +2894,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/flatgeobuf@4.4.0/dist/flatgeobuf-geojson.min.js" crossorigin="anonymous"></script>
 <script src="assets/snowplow-overlay.js"></script>
+<script src="assets/google-oauth-config.js"></script>
 
 <script>
 (function () {
@@ -2882,6 +2914,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   // Check for a newer deployed app every five minutes.
   const APP_UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
   const DISASTER_MODES_URL = 'assets/disaster-modes.json';
+  const MAP_DEFAULTS_CHECK_INTERVAL_MS = 60000; // Check once a minute while the map is open.
   const DRIVE_JSON_MIME_TYPE = 'application/json';
   const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
   const DRIVE_READONLY_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
@@ -2897,6 +2930,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   const startupModeIdFromUrl = hasStartupModeParam ? urlParams.get('startupmode') : null;
   let startupModeFromUrlIsValid = false;
   if (fieldTeamMode) document.body.classList.add('field-team-mode');
+  // The admin page embeds the map with ?preseteditor=1 to reuse Manage Sheets without saving map state.
+  const presetEditorMode = !fieldTeamMode && window.parent !== window && urlParams.get('preseteditor') === '1';
+  if (presetEditorMode) document.body.classList.add('preset-editor-mode');
   let fieldTeamSheetId = null;
   let fieldTeamAssignmentColumn = -1;
   let fieldTeamAssignmentColumnChecked = false;
@@ -2997,7 +3033,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
   }
 
-  const savedAppState = fieldTeamMode ? null : readAppState();
+  const savedAppState = fieldTeamMode || presetEditorMode ? null : readAppState();
   let savedGeocoderUrl = '';
   let savedGeocoderOverridden = false;
   let disasterModes = { version: 1, defaultModeId: '', modes: [] };
@@ -3010,6 +3046,11 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       : '';
   let pendingDisasterRuntime = {};
   let savedModalStateSnapshot = null;
+  let checkedDefaultsKey = '';
+  let currentDefaultsCatalog = null;
+  let startDefaultsWatcher = null;
+  let defaultsOffer = null;
+  let stagedDefaults = null;
 
   // Available incident icons: { fa: FA classes, label }
   const ICON_OPTIONS = [
@@ -3112,6 +3153,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
    * Normalize category styles shared by imported, saved, and preset sheets.
    * @pre value may be any JSON value; path is an application-generated sheet field path.
    * @post Returns categories with safe icons/colors, trimmed values and valid color mappings.
+   *       A nonblank `colorMappingColumnHeader` is kept so the mapping column can be found by name.
    *       Non-array input yields []; unusable category/mapping values remain omitted.
    * @sideEffects May add style diagnostics to warnings and log them; does not mutate input.
    */
@@ -3127,6 +3169,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
           color,
           visible: option.visible !== false,
           colorMappingColumn: Number.isInteger(option.colorMappingColumn) ? option.colorMappingColumn : null,
+          ...(typeof option.colorMappingColumnHeader === 'string' && option.colorMappingColumnHeader.trim()
+            ? { colorMappingColumnHeader: option.colorMappingColumnHeader.trim() }
+            : {}),
           colorMappings: Array.isArray(option.colorMappings)
             ? option.colorMappings.filter(mapping => mapping && typeof mapping.value === 'string')
               .map((mapping, mappingIndex) => {
@@ -6371,9 +6416,11 @@ const ALL_FA_ICONS = [
    * @pre Storage or external data may be unavailable; the fallback path remains valid.
    * @post Returns validated state or completes the operation while preserving graceful fallback behavior.
    * @sideEffects May read or write browser storage, update status, and log diagnostics.
+   *   Does nothing in preset-editor mode so the editor preview never changes the user's saved map.
    * @throws {Error} Throws/rejects only for invalid required data or unrecoverable I/O; recoverable failures are diagnosed.
    */
   function saveCustomFeatures() {
+    if (presetEditorMode) return;
     try {
       localStorage.setItem('pmc_custom_features', JSON.stringify(customFeatures));
     } catch (err) {
@@ -6392,7 +6439,6 @@ const ALL_FA_ICONS = [
   let googleAccessToken = null;
   let googleTokenExpiry = 0;
   let googleUserEmail = null;
-  const GOOGLE_OAUTH_CLIENT_ID = '737731486205-pnrigt0btu2aeqam7ulqghl37apbph3l.apps.googleusercontent.com';
   let tokenClient = null;
   let googleIdentityServicesReadyPromise = null;
 
@@ -6541,7 +6587,7 @@ const ALL_FA_ICONS = [
     }
     try {
       tokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: GOOGLE_OAUTH_CLIENT_ID,
+        client_id: window.pmcGoogleOAuthClientId,
         scope: OAUTH_SCOPES,
         callback: (resp) => {
           if (resp.error) {
@@ -6780,7 +6826,7 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
    */
   function persistAppState() {
-    if (fieldTeamMode) return;
+    if (fieldTeamMode || presetEditorMode) return;
     writeAppState({
       disasterModeId: selectedDisasterModeId,
       sheets: sheets.map(sheet => ({
@@ -11178,8 +11224,10 @@ const ALL_FA_ICONS = [
    *
    * @pre `sheet` has column mappings and optional header-name selectors; `headerRow` is an array of header values.
    * @post Updates `sheet.headers` and `sheet.columnMapping` using unique configured header matches, preserved mappings, or auto-detection, in that order.
+   *       Category options with a `colorMappingColumnHeader` get `colorMappingColumn` set to that header's unique
+   *       index, or null when it is missing or ambiguous, so color mappings never read a different column.
    * @invariant Explicitly cleared optional mappings remain cleared unless a configured header selector resolves them.
-   * @sideEffects Updates the supplied sheet's headers and column mappings.
+   * @sideEffects Updates the supplied sheet's headers, column mappings, and category color-mapping columns.
    */
   function resolveSheetColumnMapping(sheet, headerRow) {
     const headers = cleanHeaders(headerRow);
@@ -11255,6 +11303,13 @@ const ALL_FA_ICONS = [
         ? preservedSeverity
         : detectedColumnMapping.severity
     };
+    for (const option of [...(sheet.categoryOptions || []), ...(sheet.customCategoryOptions || [])]) {
+      const mappingHeader = normalizeHeader(option && option.colorMappingColumnHeader);
+      if (!mappingHeader) continue;
+      option.colorMappingColumn = countHeaderMatches(headers, mappingHeader) === 1
+        ? headers.findIndex(header => normalizeHeader(header) === mappingHeader)
+        : null;
+    }
     return headers;
   }
 
@@ -12376,7 +12431,8 @@ const ALL_FA_ICONS = [
    *
    * @param {boolean} [resetSheetData=false] Discard the prior dataset when loading a map snapshot.
    * @pre The map and its configured sheets are initialized.
-   * @post Resolves to the result of the initial sheet fetch; subsequent fetches run at the configured polling interval.
+   * @post Resolves to the result of the initial sheet fetch; subsequent fetches run at the configured polling interval
+   *       while map setup is closed.
    * @sideEffects Resets snapshot data when requested; otherwise retains unchanged sources.
    * Reconciles removed/replaced sources and replaces the polling timer.
    * @throws This function reports initial fetch failures in its result rather than rejecting.
@@ -12389,7 +12445,7 @@ const ALL_FA_ICONS = [
     const initialFetch = fetchAndPlot();
     if (pollTimer !== null) clearInterval(pollTimer);
     if (pollIntervalMs > 0) {
-      pollTimer = setInterval(fetchAndPlot, pollIntervalMs);
+      pollTimer = setInterval(pollSheetsUnlessEditingSetup, pollIntervalMs);
     }
     return initialFetch;
   }
@@ -12409,7 +12465,7 @@ const ALL_FA_ICONS = [
       pollTimer = null;
     }
     if (pollIntervalMs > 0 && hasLoadedMap) {
-      pollTimer = setInterval(fetchAndPlot, pollIntervalMs);
+      pollTimer = setInterval(pollSheetsUnlessEditingSetup, pollIntervalMs);
     }
   }
 
@@ -12441,6 +12497,9 @@ const ALL_FA_ICONS = [
    *
    * @pre `value` is a raw or previously normalized preset sheet, or is absent.
    * @post Returns a runtime sheet with trimmed header selectors; malformed optional values use defaults.
+   *       A `null` selector for an optional column (status, label, category, severity) means the column is
+   *       disabled: it is kept as `null` and that column mapping starts as null, so header reads keep it off.
+   *       Provided headers are resolved against selectors before the sheet is used.
    *       Sheet-sourced presets keep predefined categories as custom options, not active styles.
    * @sideEffects Allocates a sheet id and records invalid style fields in the warnings Set.
    * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
@@ -12456,10 +12515,14 @@ const ALL_FA_ICONS = [
     restored.columnHeaders = value && value.columnHeaders && typeof value.columnHeaders === 'object'
       ? Object.fromEntries(
         ['address', 'status', 'label', 'category', 'severity']
-          .filter(field => typeof value.columnHeaders[field] === 'string' && value.columnHeaders[field].trim())
-          .map(field => [field, value.columnHeaders[field].trim()])
+          .filter(field => (typeof value.columnHeaders[field] === 'string' && value.columnHeaders[field].trim()) ||
+            (field !== 'address' && value.columnHeaders[field] === null))
+          .map(field => [field, value.columnHeaders[field] === null ? null : value.columnHeaders[field].trim()])
       )
       : {};
+    for (const [field, header] of Object.entries(restored.columnHeaders)) {
+      if (header === null) restored.columnMapping[field] = null;
+    }
     restored.closedStatusValues = normalizeClosedStatusValues(value && value.closedStatusValues);
     restored.closedColor = normalizeStyleColor(value ? value.closedColor : undefined, '#7F8C8D', `sheets[${index}].closedColor`, warnings);
     restored.categoryEnabled = typeof (value && value.categoryEnabled) === 'boolean'
@@ -12487,6 +12550,7 @@ const ALL_FA_ICONS = [
         .map(level => ({ value: level.value.trim(), position: Number.isFinite(Number(level.position)) ? Math.max(0, Math.min(1, Number(level.position))) : 0.5 }))
         .filter(level => level.value);
     }
+    if (restored.headers) resolveSheetColumnMapping(restored, restored.headers);
     restored.csvUrl = toCsvUrl(restored.rawUrl);
     return restored;
   }
@@ -13682,6 +13746,14 @@ const ALL_FA_ICONS = [
       if (!activeCategoryColorMappingSheet || !activeCategoryColorMappingOption) return;
       const column = parseInt(categoryColorMappingColumn.value, 10);
       activeCategoryColorMappingOption.colorMappingColumn = column >= 0 ? column : null;
+      const columnHeader = column >= 0 && Array.isArray(activeCategoryColorMappingSheet.headers)
+        ? String(activeCategoryColorMappingSheet.headers[column] || '').trim()
+        : '';
+      if (columnHeader) {
+        activeCategoryColorMappingOption.colorMappingColumnHeader = columnHeader;
+      } else {
+        delete activeCategoryColorMappingOption.colorMappingColumnHeader;
+      }
       activeCategoryColorMappingOption.colorMappings = [];
       refreshSheetMarkerStyles(activeCategoryColorMappingSheet);
       refreshCategoryColorMappingValues(activeCategoryColorMappingSheet, activeCategoryColorMappingOption);
@@ -13788,6 +13860,7 @@ const ALL_FA_ICONS = [
       button.appendChild(titleSpan);
       button.appendChild(descriptionSpan);
       button.addEventListener('click', function () {
+        stagedDefaults = null;
         applyDisasterModeSelection(mode.id);
       });
       disasterModePicker.appendChild(button);
@@ -13836,7 +13909,26 @@ const ALL_FA_ICONS = [
     if (!response.ok) {
       throw new Error(`HTTP ${response.status} loading ${DISASTER_MODES_URL}`);
     }
-    disasterModes = normalizeDisasterModesData(await response.json());
+    const baseline = await response.json();
+    let catalog = baseline;
+    try {
+      const defaults = await import('./assets/map-defaults.mjs');
+      const config = await defaults.readDefaultsConfig();
+      if (config) {
+        const layerNames = { baseLayers: Object.keys(baseLayers), overlays: Object.keys(thirdPartyLayers) };
+        try {
+          catalog = await defaults.readPublishedCatalog(config, baseline, layerNames);
+        } catch (error) {
+          showDefaultsNotice(`Published map defaults are unavailable. Using bundled presets. ${error.message}`);
+        }
+        currentDefaultsCatalog = catalog;
+        checkedDefaultsKey = defaults.contentKey(catalog);
+        if (!presetEditorMode) startDefaultsWatcher = () => watchMapDefaults(defaults, config, baseline, layerNames);
+      }
+    } catch (error) {
+      showDefaultsNotice(`Could not check for published map defaults. Using bundled presets. ${error.message}`);
+    }
+    disasterModes = normalizeDisasterModesData(catalog);
     disasterModesLoadError = '';
     const startupModeFromUrl = hasStartupModeParam
       ? disasterModes.modes.find(mode => mode.id === startupModeIdFromUrl)
@@ -13860,6 +13952,197 @@ const ALL_FA_ICONS = [
       startupModeFromUrlIsValid ? {} : buildRuntimeConfigFromSavedState(savedAppState)
     );
     renderDisasterModePicker();
+  }
+
+  /** Shows an independent defaults status and only enables review for a current offer. */
+  function showDefaultsNotice(message, canReview = false) {
+    document.getElementById('map-defaults-message').textContent = message;
+    document.getElementById('map-defaults-review').classList.toggle('hidden', !canReview);
+    document.getElementById('map-defaults-keep').textContent = canReview ? 'Keep current map' : 'Dismiss';
+    document.getElementById('map-defaults-notice').classList.toggle('hidden', !message);
+  }
+
+  /**
+   * Monitors the canonical catalog without overlapping requests. Successful updates refresh
+   * future setup choices; only an updated, selected local preset produces a review action.
+   * Neither refresh failures nor catalog changes mutate the live map.
+   * `layerNames` lists the map's basemap and overlay names; catalogs naming other layers are ignored.
+   */
+  function watchMapDefaults(defaults, config, baseline, layerNames) {
+    let inFlight = false;
+    async function check() {
+      if (inFlight || document.hidden) return;
+      inFlight = true;
+      try {
+        const next = await defaults.readPublishedCatalog(config, baseline, layerNames);
+        const key = defaults.contentKey(next);
+        if (key === checkedDefaultsKey) return;
+        const modeId = savedModalStateSnapshot?.selectedDisasterModeId ?? selectedDisasterModeId;
+        const previousPreset = defaultsOffer?.modeId === modeId
+          ? defaultsOffer.previousPreset
+          : currentDefaultsCatalog.modes.find(mode => mode.id === modeId)?.preset;
+        const nextMode = next.modes.find(mode => mode.id === modeId);
+        disasterModes = normalizeDisasterModesData(next);
+        currentDefaultsCatalog = next;
+        checkedDefaultsKey = key;
+        renderDisasterModePicker();
+        defaultsOffer = null;
+        if (fieldTeamMode) {
+          showDefaultsNotice('New map defaults are available. Reload this page to use them.');
+        } else if (!mapIsReadOnly && !sharedMapState.fileId && nextMode &&
+                   defaults.contentKey(previousPreset) !== defaults.contentKey(nextMode.preset)) {
+          defaultsOffer = { key, modeId, previousPreset, nextMode };
+          showDefaultsNotice(`New defaults are available for ${nextMode.label}.`, true);
+        } else {
+          showDefaultsNotice('');
+        }
+      } catch (error) {
+        console.warn('Could not refresh published map defaults:', error);
+      } finally {
+        inFlight = false;
+      }
+    }
+    window.addEventListener('focus', check);
+    window.setInterval(check, MAP_DEFAULTS_CHECK_INTERVAL_MS);
+  }
+
+  /**
+   * Converts a runtime sheet into the published preset sheet shape.
+   *
+   * @pre `sheet` is a runtime sheet created by createSheet/normalizePresetSheet.
+   * @post Returns plain JSON with column choices stored by header name, so presets survive
+   *       column reordering. When the sheet's headers have not been read (for example, an
+   *       unreadable private sheet), column indexes are only placeholders, so the configured
+   *       header names are kept unchanged. Once headers are known, optional columns set to none are
+   *       omitted, except status and label, which are exported as `null` because they otherwise
+   *       default to placeholder columns; a selected column whose header is blank keeps its configured name.
+   *       Category color-mapping columns also gain `colorMappingColumnHeader` when their header is known;
+   *       the numeric `colorMappingColumn` is kept for older readers.
+   *       Runtime sheet IDs are omitted so each map allocates its own unique IDs.
+   *       Sheet-sourced category styles are exported as the preset's predefined styles.
+   * @sideEffects None.
+   */
+  function exportPresetSheet(sheet) {
+    const columnHeaders = {};
+    const headersKnown = Array.isArray(sheet.headers);
+    for (const field of ['address', 'status', 'label', 'category', 'severity']) {
+      const index = sheet.columnMapping[field];
+      const configured = typeof sheet.columnHeaders?.[field] === 'string' ? sheet.columnHeaders[field].trim() : '';
+      const header = headersKnown && Number.isInteger(index) ? sheet.headers[index] : undefined;
+      if (typeof header === 'string' && header.trim()) {
+        columnHeaders[field] = header.trim();
+      } else if (configured && (!headersKnown || index !== null)) {
+        columnHeaders[field] = configured;
+      } else if (index === null && (field === 'status' || field === 'label')) {
+        // Status and label default to placeholder columns, so "None" must be stored explicitly.
+        columnHeaders[field] = null;
+      }
+    }
+    const categoryOptions = (sheet.categorySource === 'sheet'
+      ? sheet.customCategoryOptions || []
+      : sheet.categoryOptions || []).map(option => {
+      const index = option.colorMappingColumn;
+      const header = headersKnown && Number.isInteger(index) ? String(sheet.headers[index] || '').trim() : '';
+      return header ? { ...option, colorMappingColumnHeader: header } : option;
+    });
+    return cloneJson({
+      name: sheet.name,
+      rawUrl: sheet.rawUrl || '',
+      columnHeaders,
+      closedStatusValues: sheet.closedStatusValues,
+      closedColor: sheet.closedColor,
+      icon: sheet.icon,
+      color: sheet.color,
+      categoryEnabled: sheet.categoryEnabled === true,
+      categorySource: normalizeCategorySource(sheet.categorySource),
+      categoryOptions,
+      severityEnabled: sheet.severityEnabled === true,
+      severityLevels: sheet.severityLevels || []
+    });
+  }
+
+  /**
+   * Loads a preset into the embedded editor map and plots its sheets.
+   *
+   * @pre Preset editor mode is active, startup initialization finished, and `preset` matches the
+   *      disaster-mode preset schema.
+   * @post Sheets, geocoder settings, and the preset's map runtime replace the editor map's state.
+   *       Resolves to handleSubmit's result; failures are shown in the Manage Sheets dialog.
+   * @sideEffects Replaces editor map sheets and layers; never writes saved map state.
+   */
+  function loadPresetForEditing(preset) {
+    if (!presetEditorMode) throw new Error('Preset editing is only available in the admin editor.');
+    sheets = preset.sheets.map((sheet, index) => normalizePresetSheet(sheet, index));
+    pendingDisasterRuntime = cloneJson(buildRuntimeConfigFromPreset(preset));
+    savedGeocoderUrl = preset.geocoder && typeof preset.geocoder.url === 'string' ? preset.geocoder.url : '';
+    savedGeocoderOverridden = Boolean(preset.geocoder && preset.geocoder.useLocalFile === false);
+    isOverridden = savedGeocoderOverridden;
+    geocoderInput.value = savedGeocoderOverridden ? savedGeocoderUrl : '';
+    geocoderIndex = null;
+    renderSheetsModal();
+    updateGeocoderUi();
+    clearError();
+    return handleSubmit({ presetEditorLoad: true, resetSheetData: true });
+  }
+
+  /**
+   * Publishes the preset editor API to the same-origin admin page.
+   *
+   * @pre Preset editor mode is active and startup initialization finished.
+   * @post `window.pmcPresetEditor` exposes the map's basemap and overlay names plus preset
+   *       load/export/preview operations, and `pmc-preset-editor-ready` is dispatched.
+   * @sideEffects Defines a frozen window property and dispatches a window event.
+   */
+  function exposePresetEditor() {
+    window.pmcPresetEditor = Object.freeze({
+      baseLayerNames: Object.freeze(Object.keys(baseLayers)),
+      thirdPartyLayerNames: Object.freeze(Object.keys(thirdPartyLayers)),
+      loadPreset: loadPresetForEditing,
+      exportPreset: () => ({
+        sheets: sheets.map(exportPresetSheet),
+        geocoder: {
+          url: savedGeocoderOverridden ? savedGeocoderUrl : '',
+          useLocalFile: !savedGeocoderOverridden
+        }
+      }),
+      previewRuntime(runtimeConfig) {
+        pendingDisasterRuntime = Object.assign(cloneJson(pendingDisasterRuntime), cloneJson(runtimeConfig));
+        applyDisasterRuntimeConfig(runtimeConfig);
+      },
+      openSheets: openSheetModal
+    });
+    window.dispatchEvent(new Event('pmc-preset-editor-ready'));
+  }
+
+  /** Previews the exact offered preset and stages it in setup only after explicit confirmation. */
+  function reviewMapDefaults() {
+    const offer = defaultsOffer;
+    if (!offer || mapIsReadOnly || sharedMapState.fileId) {
+      showDefaultsNotice('This map cannot apply a published preset.');
+      return;
+    }
+    if (!sheetModal.classList.contains('hidden')) {
+      showDefaultsNotice('Close map setup before reviewing the updated preset.', true);
+      return;
+    }
+    if (offer.modeId !== selectedDisasterModeId) {
+      defaultsOffer = null;
+      showDefaultsNotice('The selected preset changed. The latest defaults are available in map setup.');
+      return;
+    }
+    const preset = offer.nextMode.preset;
+    const changes = [
+      `Sheet setup: ${preset.sheets.map(sheet => sheet.name).join(', ') || 'no sheets'}`,
+      `Geocoder: ${preset.geocoder?.useLocalFile === false ? preset.geocoder.url : 'bundled address lookup'}`
+    ];
+    if (preset.baseLayer) changes.push(`Base map: ${preset.baseLayer}`);
+    if (preset.enabledThirdPartyLayers) changes.push(`Overlays: ${preset.enabledThirdPartyLayers.join(', ') || 'none'}`);
+    if (preset.mapView) changes.push(`Map view: ${preset.mapView.lat}, ${preset.mapView.lng} (zoom ${preset.mapView.zoom})`);
+    if (!window.confirm(`Review updated ${offer.nextMode.label} defaults:\n\n${changes.join('\n')}\n\nContinue to map setup to review and save these settings?`)) return;
+    openSheetModal();
+    stagedDefaults = offer;
+    applyDisasterModeSelection(offer.modeId);
+    showDefaultsNotice('');
   }
 
   /**
@@ -14725,6 +15008,15 @@ const ALL_FA_ICONS = [
       showError('Disaster modes are still loading. Please wait a moment and try again.');
       return { success: false };
     }
+    if (allowReadOnly) stagedDefaults = null;
+    const defaultsToApply = stagedDefaults;
+    if (defaultsToApply && (defaultsToApply.key !== checkedDefaultsKey || sharedMapState.fileId)) {
+      showError('The offered map defaults are no longer current. Close setup and review the latest update.');
+      return { success: false };
+    }
+    if (defaultsToApply && submitBtn.disabled) {
+      return { success: false, message: 'Map setup is already loading.' };
+    }
     clearError();
     submitBtn.disabled = true;
     submitBtn.textContent = 'Loading…';
@@ -14750,10 +15042,9 @@ const ALL_FA_ICONS = [
       }
     }
 
+    let nextGeocoderIndex = geocoderIndex;
     if (configuredSheets.length > 0) {
       const customGeocoderUrl = geocoderInput.value.trim();
-      savedGeocoderUrl = customGeocoderUrl;
-      savedGeocoderOverridden = isOverridden;
       let geocoderUrl = customGeocoderUrl;
       if (!geocoderUrl) {
         if (hasLocalAddresses) {
@@ -14769,7 +15060,7 @@ const ALL_FA_ICONS = [
       submitBtn.textContent = 'Loading geocoder…';
 
       try {
-        if (!geocoderIndex) {
+        if (!geocoderIndex || defaultsToApply) {
           let addressesObj;
           if (geocoderUrl === 'addresses.json' && localAddressesData) {
             addressesObj = localAddressesData;
@@ -14778,8 +15069,8 @@ const ALL_FA_ICONS = [
             if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching addresses.json`);
             addressesObj = await resp.json();
           }
-          geocoderIndex = buildGeocoderIndex(addressesObj);
-          console.log(`Geocoder loaded: ${geocoderIndex.size} unique streets.`);
+          nextGeocoderIndex = buildGeocoderIndex(addressesObj);
+          console.log(`Geocoder loaded: ${nextGeocoderIndex.size} unique streets.`);
         }
       } catch (err) {
         showError(`Could not load geocoder: ${err.message}`);
@@ -14788,8 +15079,21 @@ const ALL_FA_ICONS = [
         return { success: false };
       }
     }
-
+    // Header detection and geocoder loading can outlast an offer, so recheck before applying it.
+    if (defaultsToApply && (stagedDefaults !== defaultsToApply ||
+        defaultsToApply.key !== checkedDefaultsKey || sharedMapState.fileId)) {
+      showError('The offered map defaults are no longer current. Close setup and review the latest update.');
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Save & Load Map';
+      return { success: false };
+    }
     submitBtn.disabled = false;
+    geocoderIndex = nextGeocoderIndex;
+    // The preset editor exports the accepted geocoder even when the preset has no sheets.
+    if (configuredSheets.length > 0 || presetEditorMode) {
+      savedGeocoderUrl = geocoderInput.value.trim();
+      savedGeocoderOverridden = isOverridden;
+    }
     hasLoadedMap = true;
     applyDisasterRuntimeConfig(pendingDisasterRuntime);
     savedSheetsSnapshot = JSON.parse(JSON.stringify(sheets));
@@ -14801,7 +15105,7 @@ const ALL_FA_ICONS = [
       pendingDisasterRuntime: cloneJson(pendingDisasterRuntime)
     };
     persistAppState();
-    if (!options.skipSharedWrite) syncSharedMapAfterLocalChange('submit');
+    if (!options.skipSharedWrite && !defaultsToApply) syncSharedMapAfterLocalChange('submit');
     submitBtn.textContent = 'Save & Load Map';
     sheetCancelBtn.classList.remove('hidden');
     if (sheetCloseBtn) sheetCloseBtn.classList.remove('hidden');
@@ -14814,6 +15118,13 @@ const ALL_FA_ICONS = [
     if (!result.success) {
       sheetModal.classList.remove('hidden');
       showError(result.message);
+    } else if (defaultsToApply && stagedDefaults === defaultsToApply) {
+      stagedDefaults = null;
+      if (defaultsOffer === defaultsToApply) defaultsOffer = null;
+    }
+    // The configuration is applied even when preview loading fails, so the editor still receives it.
+    if (presetEditorMode && options.presetEditorLoad !== true) {
+      window.dispatchEvent(new Event('pmc-preset-sheets-saved'));
     }
     return result;
   }
@@ -14855,6 +15166,19 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Runs one timer-driven refresh unless map setup holds an unsaved sheet draft.
+   *
+   * @pre `sheetModal` is initialized; while it is visible, `sheets` may be a draft.
+   * @post Returns the `fetchAndPlot` result, or a skipped success without reconciling or fetching drafts.
+   * @sideEffects Same as `fetchAndPlot` when setup is closed; none while setup is open.
+   * @throws This function reports fetch failures in its result rather than rejecting.
+   */
+  function pollSheetsUnlessEditingSetup() {
+    if (!sheetModal.classList.contains('hidden')) return Promise.resolve({ success: true, skipped: true });
+    return fetchAndPlot();
+  }
+
+  /**
    * cancel sheet modal.
    *
    * @pre Arguments satisfy the documented shape and current application invariants hold.
@@ -14864,6 +15188,10 @@ const ALL_FA_ICONS = [
    * @throws {Error} Unexpected restoration failures reject; refresh failures use the existing status UI.
    */
   function cancelSheetModal() {
+    if (stagedDefaults && defaultsOffer === stagedDefaults) {
+      showDefaultsNotice(`New defaults are available for ${stagedDefaults.nextMode.label}.`, true);
+    }
+    stagedDefaults = null;
     sheetModalSessionToken += 1;
     const sheetsToReplot = [];
     if (savedVectorLayersSnapshot) {
@@ -14912,6 +15240,11 @@ const ALL_FA_ICONS = [
   }
 
   submitBtn.addEventListener('click', handleSubmit);
+  document.getElementById('map-defaults-review').addEventListener('click', reviewMapDefaults);
+  document.getElementById('map-defaults-keep').addEventListener('click', () => {
+    defaultsOffer = null;
+    showDefaultsNotice('');
+  });
   sheetCancelBtn.addEventListener('click', cancelSheetModal);
   if (sheetCloseBtn) {
     sheetCloseBtn.addEventListener('click', cancelSheetModal);
@@ -14938,17 +15271,17 @@ const ALL_FA_ICONS = [
   let shouldAutoLoadMapState = false;
   const startupInitializationPromise = loadDisasterModes()
     .then(function () {
-      shouldAutoLoadMapState = !openedFromSharedMapUrl && (startupModeFromUrlIsValid ||
+      shouldAutoLoadMapState = !presetEditorMode && !openedFromSharedMapUrl && (startupModeFromUrlIsValid ||
         !hasSavedSheetsState ||
         Boolean(savedAppState && (sheets.length === 0 || sheets.some(sheet => sheet.rawUrl))));
-      if (fieldTeamMode) {
+      if (fieldTeamMode || presetEditorMode) {
         renderDisasterModePicker();
       } else if (startupModeFromUrlIsValid || !hasSavedSheetsState) {
         applyDisasterModeSelection(selectedDisasterModeId);
       } else {
         renderDisasterModePicker();
       }
-      if (!fieldTeamMode && !shouldAutoLoadMapState && !openedFromSharedMapUrl) {
+      if (!fieldTeamMode && !presetEditorMode && !shouldAutoLoadMapState && !openedFromSharedMapUrl) {
         openSheetModal();
       }
     })
@@ -14956,6 +15289,7 @@ const ALL_FA_ICONS = [
     .then(async function () {
       disasterModesLoadPending = false;
       if (fieldTeamMode) return initializeFieldTeamPage(localAddressesData);
+      if (presetEditorMode) return exposePresetEditor();
       if (shouldAutoLoadMapState) {
         const result = await handleSubmit();
         if (!result.success) {
@@ -14975,6 +15309,7 @@ const ALL_FA_ICONS = [
     })
     .finally(function () {
       disasterModesLoadPending = false;
+      if (startDefaultsWatcher) startDefaultsWatcher();
     });
 
   // ── Toolbar: Manage Sheets ────────────────────────────────────
@@ -15248,7 +15583,7 @@ const ALL_FA_ICONS = [
     customFeatures.push(feature);
     openCustomFeatureEditor(feature.id, layer);
   });
-  if (!fieldTeamMode) {
+  if (!fieldTeamMode && !presetEditorMode) {
     loadCustomFeatures();
     renderAllCustomFeatures();
   }

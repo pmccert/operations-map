@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { validateCatalog } from '../assets/map-defaults.mjs';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const disasterModes = JSON.parse(readFileSync(new URL('../assets/disaster-modes.json', import.meta.url), 'utf8'));
@@ -68,7 +69,7 @@ const functions = [
   'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
   'setIconInputValidity', 'confirmIconSelection', 'selectIconTile', 'renderSeverityGradient',
   'mixHexColors', 'mapStyleWarningMessage', 'connectSharedMapFile', 'applyDisasterModeSelection',
-  'setSheetCategorySource'
+  'setSheetCategorySource', 'exportPresetSheet', 'cleanHeaders', 'autoDetectColumns', 'resolveSheetColumnMapping'
 ];
 
 /**
@@ -487,4 +488,74 @@ test('preset warnings are scoped to selection, retained through normalization, a
   c.applyDisasterModeSelection('clean');
   assert.equal(c.mapStyleWarnings.size, 0);
   assert.equal(c.sheets[0].color, '#AABBCC');
+});
+
+test('sheets edited through Manage Sheets export as valid presets that round-trip unchanged', () => {
+  const { context: c } = harness();
+  const exportMode = mode => ({
+    ...mode,
+    preset: { ...mode.preset, sheets: plain(mode.preset.sheets.map((value, index) =>
+      c.exportPresetSheet(c.normalizePresetSheet(value, index)))) }
+  });
+  const exported = { ...disasterModes, modes: disasterModes.modes.map(exportMode) };
+  assert.doesNotThrow(() => validateCatalog(exported, disasterModes));
+  assert.deepEqual({ ...exported, modes: exported.modes.map(exportMode) }, exported);
+  for (const [modeIndex, mode] of disasterModes.modes.entries()) {
+    for (const [index, original] of mode.preset.sheets.entries()) {
+      const result = exported.modes[modeIndex].preset.sheets[index];
+      assert.deepEqual(result.columnHeaders, original.columnHeaders, original.name);
+      assert.deepEqual(result.categoryOptions.map(option => option.value),
+        original.categoryOptions.map(option => option.value), original.name);
+    }
+  }
+
+  const edited = c.normalizePresetSheet({ name: 'Incidents', columnHeaders: { address: 'Location', label: 'Description' } }, 0);
+  edited.headers = ['Notes', 'Location', 'Status'];
+  edited.columnMapping = { address: 1, status: 2, label: null, category: null, severity: null };
+  assert.deepEqual(plain(c.exportPresetSheet(edited).columnHeaders), { address: 'Location', status: 'Status', label: null });
+});
+
+test('exported presets keep None columns, omit runtime IDs, and find color-mapping columns by name', () => {
+  const { context: c } = harness();
+  const edited = c.normalizePresetSheet({ name: 'Incidents', categoryEnabled: true, categoryOptions: [{ value: 'Fire' }] }, 0);
+  edited.headers = ['Location', 'Status', 'Notes', 'Type', 'Crew'];
+  edited.columnMapping = { address: 0, status: null, label: null, category: 3, severity: null };
+  edited.categoryOptions[0].colorMappingColumn = 4;
+  const exported = plain(c.exportPresetSheet(edited));
+  assert.equal(exported.id, undefined);
+  assert.deepEqual(exported.columnHeaders, { address: 'Location', status: null, label: null, category: 'Type' });
+  assert.equal(exported.categoryOptions[0].colorMappingColumnHeader, 'Crew');
+  assert.doesNotThrow(() => validateCatalog({ ...disasterModes, modes: disasterModes.modes.map(mode => ({
+    ...mode, preset: { ...mode.preset, sheets: [exported] }
+  })) }, disasterModes));
+
+  const loaded = c.normalizePresetSheet(exported, 0);
+  assert.equal(loaded.columnMapping.status, null);
+  assert.equal(loaded.columnMapping.label, null);
+  c.resolveSheetColumnMapping(loaded, ['Crew', 'Type', 'Status', 'Notes', 'Location']);
+  assert.deepEqual(plain(loaded.columnMapping), { address: 4, status: null, label: null, category: 1, severity: null });
+  assert.equal(loaded.categoryOptions[0].colorMappingColumn, 0);
+  c.resolveSheetColumnMapping(loaded, ['Location', 'Type']);
+  assert.equal(loaded.categoryOptions[0].colorMappingColumn, null, 'a missing mapping column is not guessed');
+});
+
+test('preset headers resolve configured columns immediately and preserve disabled columns on reorder', () => {
+  const { context: c } = harness();
+  const preset = {
+    name: 'Incidents',
+    headers: ['Notes', 'Type', 'Location', 'Crew', 'Status'],
+    columnHeaders: { address: 'Location', status: null, label: 'Notes', category: 'Type', severity: null },
+    categoryOptions: [{ value: 'Fire', colorMappingColumnHeader: 'Crew' }]
+  };
+  const loaded = c.normalizePresetSheet(preset, 0);
+  assert.deepEqual(plain(loaded.columnMapping), { address: 2, status: null, label: 0, category: 1, severity: null });
+  assert.equal(loaded.categoryOptions[0].colorMappingColumn, 3);
+
+  c.resolveSheetColumnMapping(loaded, ['Status', 'Location', 'Crew', 'Notes', 'Type']);
+  assert.deepEqual(plain(loaded.columnMapping), { address: 1, status: null, label: 3, category: 4, severity: null });
+  assert.equal(loaded.categoryOptions[0].colorMappingColumn, 2);
+
+  const withoutHeaders = c.normalizePresetSheet({ name: 'Legacy', columnHeaders: { status: null } }, 0);
+  assert.equal(withoutHeaders.headers, null);
+  assert.deepEqual(plain(withoutHeaders.columnMapping), { address: 0, status: null, label: 2, category: null, severity: null });
 });
