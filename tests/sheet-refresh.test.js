@@ -90,6 +90,7 @@ function harness({ fieldTeamMode = false } = {}) {
     normalizePollIntervalMs: ms => ms,
     statusBar: getNode('status-bar'),
     fieldTeamMode,
+    presetEditorMode: false,
     fieldTeamStatus: getNode('fieldteam-status'),
     fieldTeamNotice: getNode('fieldteam-notice'),
     fieldTeamRefreshButton: element(),

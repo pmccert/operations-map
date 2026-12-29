@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { validateCatalog } from '../assets/map-defaults.mjs';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const disasterModes = JSON.parse(readFileSync(new URL('../assets/disaster-modes.json', import.meta.url), 'utf8'));
@@ -68,7 +69,7 @@ const functions = [
   'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
   'setIconInputValidity', 'confirmIconSelection', 'selectIconTile', 'renderSeverityGradient',
   'mixHexColors', 'mapStyleWarningMessage', 'connectSharedMapFile', 'applyDisasterModeSelection',
-  'setSheetCategorySource'
+  'setSheetCategorySource', 'exportPresetSheet'
 ];
 
 /**
@@ -487,4 +488,29 @@ test('preset warnings are scoped to selection, retained through normalization, a
   c.applyDisasterModeSelection('clean');
   assert.equal(c.mapStyleWarnings.size, 0);
   assert.equal(c.sheets[0].color, '#AABBCC');
+});
+
+test('sheets edited through Manage Sheets export as valid presets that round-trip unchanged', () => {
+  const { context: c } = harness();
+  const exportMode = mode => ({
+    ...mode,
+    preset: { ...mode.preset, sheets: plain(mode.preset.sheets.map((value, index) =>
+      c.exportPresetSheet(c.normalizePresetSheet(value, index)))) }
+  });
+  const exported = { ...disasterModes, modes: disasterModes.modes.map(exportMode) };
+  assert.doesNotThrow(() => validateCatalog(exported, disasterModes));
+  assert.deepEqual({ ...exported, modes: exported.modes.map(exportMode) }, exported);
+  for (const [modeIndex, mode] of disasterModes.modes.entries()) {
+    for (const [index, original] of mode.preset.sheets.entries()) {
+      const result = exported.modes[modeIndex].preset.sheets[index];
+      assert.deepEqual(result.columnHeaders, original.columnHeaders, original.name);
+      assert.deepEqual(result.categoryOptions.map(option => option.value),
+        original.categoryOptions.map(option => option.value), original.name);
+    }
+  }
+
+  const edited = c.normalizePresetSheet({ name: 'Incidents', columnHeaders: { address: 'Location', label: 'Description' } }, 0);
+  edited.headers = ['Notes', 'Location', 'Status'];
+  edited.columnMapping = { address: 1, status: 2, label: null, category: null, severity: null };
+  assert.deepEqual(plain(c.exportPresetSheet(edited).columnHeaders), { address: 'Location', status: 'Status' });
 });
