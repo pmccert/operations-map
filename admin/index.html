@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Map defaults admin | PMC CERT</title>
+  <link rel="stylesheet" href="admin.css">
+  <script src="../assets/google-oauth-config.js" defer></script>
+  <script src="https://accounts.google.com/gsi/client" defer></script>
+  <script src="admin.mjs" type="module"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <a href="../">Back to operations map</a>
+      <h1>Map defaults</h1>
+      <p>Startup presets for all map users. Changes here do not edit any live map.</p>
+    </header>
+    <section aria-label="CERT shared-folder access">
+      <p id="access-status" role="status">Checking deployment configuration…</p>
+      <button type="button" id="sign-in" disabled>Sign in with Google</button>
+      <button type="button" id="sign-out" hidden>Sign out</button>
+    </section>
+    <section id="editor" aria-labelledby="editor-title" hidden>
+      <h2 id="editor-title">Startup presets</h2>
+      <div class="selectors">
+        <label>Default startup mode <select id="default-mode"></select></label>
+        <label>Preset to edit <select id="edit-mode"></select></label>
+      </div>
+
+      <h3 id="sheets-title">Sheets</h3>
+      <p id="sheets-help">Use <strong>Edit sheets</strong> to change sheets, columns, icons, colors, and categories with the same Manage Sheets dialog as the map. Choose <strong>Save &amp; Load Map</strong> in that dialog to add your changes to this draft.</p>
+      <ul id="sheet-list" aria-labelledby="sheets-title"></ul>
+      <button type="button" id="edit-sheets" disabled>Edit sheets</button>
+      <p id="editor-map-status" role="status">Loading the preset editor map…</p>
+      <iframe id="editor-map" title="Preset editor map" hidden></iframe>
+
+      <h3>Map display</h3>
+      <div class="display-grid">
+        <label>Default basemap
+          <select id="base-layer"></select>
+        </label>
+        <fieldset>
+          <legend>Default overlays</legend>
+          <label class="inline"><input type="radio" name="overlay-choice" id="overlays-keep" value="keep"> Keep each user's current overlays</label>
+          <label class="inline"><input type="radio" name="overlay-choice" id="overlays-set" value="set"> Turn on only these overlays:</label>
+          <div id="overlay-list"></div>
+        </fieldset>
+      </div>
+      <p class="note">These settings apply when this preset is chosen. Published sheet URLs are visible to signed-out map users; do not include credentials.</p>
+
+      <p id="draft-status" role="status"></p>
+      <div class="actions">
+        <button type="button" id="review-draft">Review draft</button>
+        <button type="button" id="publish" disabled aria-describedby="publish-status">Publish defaults</button>
+      </div>
+      <p id="publish-status">Publishing is disabled until concurrent saves can be verified for the CERT defaults file.</p>
+      <div id="review" hidden>
+        <h3>Draft changes</h3>
+        <ul id="review-list"></ul>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

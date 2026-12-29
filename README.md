@@ -388,8 +388,26 @@ sheet, and all row field values.
 
 ## Published map defaults
 
-A deployment can publish map defaults from a JSON file in the CERT shared
-folder. To configure them:
+The optional `/admin` console is at the site's `admin/` path (for example,
+`/operations-map/admin/` on a project site). It requires Google sign-in and
+verified access to the configured CERT shared folder. A link to the public
+defaults file alone does not grant console access. Drive readers can inspect
+defaults; Drive editors can prepare and review a draft without changing any map.
+**Publishing from the console is disabled** until the Drive upload endpoint
+can be shown to reject stale writes atomically on a disposable test file.
+
+In the console, pick a preset, then:
+
+- **Edit sheets** opens the map's own **Manage Sheets** dialog on an embedded
+  preview map. **Save & Load Map** in that dialog adds the sheets, columns,
+  icons, colors, categories, severity levels, and geocoder to the draft. The
+  preview map never changes your saved map. Columns are stored by header name.
+- **Default basemap** and **Default overlays** set the basemap and the
+  third-party layers turned on when that preset is chosen. Choose the "keep"
+  options to leave each user's current choice unchanged.
+- **Review draft** validates the whole catalog and lists the changes per preset.
+
+To configure reading and draft review:
 
 1. Place a JSON file matching the schema below directly in the CERT shared
    folder. Start with `assets/disaster-modes.json` and keep the shipped mode IDs
@@ -398,12 +416,23 @@ folder. To configure them:
    `assets/map-defaults-config.json`. Include the file's `resourceKey` if needed.
    Leave `folderId` and `fileId` empty to disable remote defaults.
 3. Grant **only the defaults file** anyone-with-link reader access. Do not make
-   the CERT folder or source sheets public. Do not put incident rows, map
-   snapshots, or credentials in the catalog. URLs in the file are publicly
-   visible; publishing those URLs does not change permission on their sources.
+   the CERT folder or source sheets public; anyone who can open the folder can
+   open the console. Do not put incident rows, map snapshots, or credentials in
+   the catalog. URLs in the file are publicly visible; publishing those URLs does
+   not change permission on their sources.
 4. If needed, configure `browserApiKey` with a browser key restricted to the
-   deployed site's origins and the Google Drive API. Verify a signed-out map
-   load from the actual deployment origin before relying on remote defaults.
+   deployed site's origins and the Google Drive API. Verify direct `/admin`
+   navigation and a signed-out map load from the actual deployment origin before
+   relying on remote defaults.
+
+Before enabling future console publishing, use a disposable JSON file in the
+same CERT folder. From the deployed origin, verify that two editor sessions can
+read the same revision validator and submit distinct writes against it. Exactly
+one write must succeed; the stale write must fail its precondition, and a fresh
+signed-out read must return only the winning content. Repeat with a direct Drive
+edit between loading a draft and publishing it. If the upload endpoint cannot
+enforce the precondition, leave publishing disabled. A pre-save read of Drive's
+`version` field alone does not prevent two writers from overwriting each other.
 
 Open maps check for changes every minute and when the tab regains focus.
 **Review update** previews the settings for the current preset before opening map
