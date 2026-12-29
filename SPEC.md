@@ -323,6 +323,9 @@ The application operates without a dedicated backend server, resolving incident 
   * Shall deduplicate identical addresses (retaining the first occurrence).
   * Shall output a JSON file mapping addresses to `{ "lat": <float>, "lon": <float> }`.
 
+* **FR-9.4: Street Centerpoints**
+  * Shall query named `highway` ways (excluding footways, paths, and other non-streets) and add one entry per street name, located on the street nearest its length-weighted centroid.
+
 ---
 
 ## 4. Data Specifications & Schemas

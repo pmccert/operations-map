@@ -4,11 +4,14 @@ fetch_addresses.py
 ==================
 Query the OpenStreetMap Overpass API for house addresses within a geographic
 boundary and write a JSON file that maps each address to its lat/lon pair.
+Each named street also gets an entry, keyed by its name alone, holding a
+centerpoint that lies on the street.
 
 Output format
 -------------
 {
   "1234 Nesthorn Drive": {"lat": 34.857, "lon": -119.155},
+  "Nesthorn Drive": {"lat": 34.858, "lon": -119.156},
   ...
 }
 
@@ -31,6 +34,7 @@ Only the Python standard library is required.  No third-party packages needed.
 
 import argparse
 import json
+import math
 import sys
 import time
 import urllib.error
@@ -45,12 +49,15 @@ USER_AGENT = (
 REQUEST_TIMEOUT = 120   # seconds
 RETRY_WAIT = 5          # seconds between retries on rate-limit (HTTP 429)
 MAX_RETRIES = 3
+# Named highway=* values that are not streets
+NON_STREET_HIGHWAYS = "footway|path|bridleway|cycleway|steps|proposed|construction|platform"
+COORDINATE_DECIMALS = 7  # OSM's native coordinate precision (about 1 cm)
 
 
 # ── Overpass query helpers ────────────────────────────────────────────────────
 
 def _build_bbox_query(south: float, west: float, north: float, east: float) -> str:
-    """Return an Overpass QL query for addresses within a bounding box."""
+    """Return an Overpass QL query for addresses and streets within a bounding box."""
     bbox = f"{south},{west},{north},{east}"
     return f"""
 [out:json][timeout:60];
@@ -60,12 +67,14 @@ def _build_bbox_query(south: float, west: float, north: float, east: float) -> s
   relation["addr:housenumber"]["addr:street"]({bbox});
 );
 out center;
+way["highway"]["name"]["highway"!~"^({NON_STREET_HIGHWAYS})$"]({bbox});
+out geom;
 """.strip()
 
 
 def _build_poly_query(poly_coords: list[tuple[float, float]]) -> str:
     """
-    Return an Overpass QL query for addresses within a polygon.
+    Return an Overpass QL query for addresses and streets within a polygon.
     `poly_coords` is a list of (lat, lon) pairs forming the polygon boundary.
     """
     coord_str = " ".join(f"{lat} {lon}" for lat, lon in poly_coords)
@@ -77,6 +86,8 @@ def _build_poly_query(poly_coords: list[tuple[float, float]]) -> str:
   relation["addr:housenumber"]["addr:street"](poly:"{coord_str}");
 );
 out center;
+way["highway"]["name"]["highway"!~"^({NON_STREET_HIGHWAYS})$"](poly:"{coord_str}");
+out geom;
 """.strip()
 
 
@@ -151,6 +162,59 @@ def extract_addresses(overpass_data: dict) -> dict[str, dict]:
         if address not in addresses:
             addresses[address] = {"lat": lat, "lon": lon}
     return addresses
+
+
+# ── Street centerpoints ───────────────────────────────────────────────────────
+
+def _street_center(segments: list[tuple[dict, dict]]) -> dict:
+    """
+    Return the {"lat", "lon"} point on a street nearest its length-weighted
+    centroid, so that curved streets never yield an off-road center.
+
+    `segments` is a non-empty list of (start, end) {"lat", "lon"} point pairs.
+    Distances use a local flat-earth projection, adequate at street scale.
+    """
+    lon_scale = math.cos(math.radians(segments[0][0]["lat"]))
+    lines = [
+        tuple((p["lon"] * lon_scale, p["lat"]) for p in segment)
+        for segment in segments
+    ]
+    lengths = [math.dist(a, b) for a, b in lines]
+    total = sum(lengths)
+    if total == 0:
+        x, y = lines[0][0]
+    else:
+        x = sum((a[0] + b[0]) / 2 * n for (a, b), n in zip(lines, lengths)) / total
+        y = sum((a[1] + b[1]) / 2 * n for (a, b), n in zip(lines, lengths)) / total
+
+    def nearest(line):
+        (ax, ay), (bx, by) = line
+        dx, dy = bx - ax, by - ay
+        squared = dx * dx + dy * dy
+        t = 0 if squared == 0 else max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / squared))
+        return ax + t * dx, ay + t * dy
+
+    lon, lat = min((nearest(line) for line in lines), key=lambda p: math.dist(p, (x, y)))
+    return {
+        "lat": round(lat, COORDINATE_DECIMALS),
+        "lon": round(lon / lon_scale, COORDINATE_DECIMALS),
+    }
+
+
+def extract_streets(overpass_data: dict) -> dict[str, dict]:
+    """
+    Return a dict mapping street names to centerpoints, built from highway ways
+    that carry `geometry`.  Ways sharing a name are treated as one street.
+    """
+    segments: dict[str, list] = {}
+    for element in overpass_data.get("elements", []):
+        tags = element.get("tags", {})
+        name = tags.get("name", "").strip()
+        points = [p for p in element.get("geometry") or [] if p]
+        if "highway" not in tags or not name or len(points) < 2:
+            continue
+        segments.setdefault(name, []).extend(zip(points, points[1:]))
+    return {name: _street_center(parts) for name, parts in sorted(segments.items())}
 
 
 # ── Boundary input parsing ────────────────────────────────────────────────────
@@ -315,6 +379,9 @@ def main():
     # Extract and deduplicate addresses
     addresses = extract_addresses(data)
     print(f"Found {len(addresses)} unique addresses.")
+    streets = extract_streets(data)
+    print(f"Found {len(streets)} named streets.")
+    addresses = {**streets, **addresses}
 
     # Write output
     with open(args.output, "w", encoding="utf-8") as fh:

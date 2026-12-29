@@ -243,6 +243,9 @@ python scripts/fetch_addresses.py \
   -o addresses.json
 ```
 
+The file also holds one entry per named street, keyed by the name alone, with a
+centerpoint on that street.
+
 Then host `addresses.json` somewhere accessible to your browser — alongside
 `index.html` on GitHub Pages is the simplest option.
 
