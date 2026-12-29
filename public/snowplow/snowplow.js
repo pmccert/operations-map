@@ -1,5 +1,6 @@
 (() => {
   const snowplow = window.SnowplowOverlay;
+  const chp = window.ChpIncidentsOverlay;
   if (snowplow) {
     const legend = document.getElementById('snowplow-legend');
     for (const style of snowplow.legendItems()) {
@@ -9,10 +10,21 @@
       legend.append(item);
     }
   }
+  if (chp) {
+    const legend = document.getElementById('snowplow-legend');
+    const item = document.createElement('li');
+    const pin = document.createElement('img');
+    pin.src = '../../assets/chp-incident-pin.svg';
+    pin.alt = '';
+    pin.width = 13;
+    pin.height = 16;
+    item.append(pin, 'CHP incident');
+    legend.append(item);
+  }
   const status = document.getElementById('snowplow-status');
-  if (!window.L || !snowplow) {
+  if (!window.L || !snowplow || !chp) {
     status.textContent = 'Could not start the snowplow map. Reload the page to try again.';
-    console.error('The snowplow map requires Leaflet and the snowplow overlay.');
+    console.error('The snowplow map requires Leaflet, the snowplow overlay, and the CHP overlay.');
     return;
   }
 
@@ -22,15 +34,31 @@
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' +
       ' | <a href="https://pinemountainclub.org">PMCPOA</a>' +
-      ' | <a href="https://pmccert.com">PMC CERT</a>',
+      ' | <a href="https://pmccert.com">PMC CERT</a>' +
+      ' | <a href="https://cad.chp.ca.gov/">CHP</a>',
     maxNativeZoom: 19, // Highest native OpenStreetMap tile zoom.
     maxZoom: 20 // Allow one extra level of road detail through over-zoom.
   }).addTo(map);
 
   let needsInitialFit = true;
   map.once('movestart', () => { needsInitialFit = false; });
-  const overlay = snowplow.create(map, () => {
-    status.textContent = overlay.loadWarning.summary || overlay.legendNotice() || 'Street status loaded.';
+  let overlay = null;
+  let chpOverlay = null;
+  /**
+   * Combine snowplow and CHP warnings and notices for the public status line.
+   * @pre Both overlay configs have been created.
+   * @post Sets the status element to all active warnings and nonblank feed notices.
+   * @sideEffects Updates the public status DOM text.
+   */
+  function updateStatus() {
+    const messages = [
+      overlay.loadWarning.summary,
+      chpOverlay?.loadWarning.summary,
+      overlay.legendNotice(),
+      chpOverlay?.legendNotice()
+    ].filter(Boolean);
+    status.textContent = [...new Set(messages)].join(' ') ||
+      'Street status and CHP incidents loaded.';
     if (needsInitialFit) {
       const bounds = overlay.layer.getBounds();
       if (bounds.isValid()) {
@@ -39,6 +67,9 @@
         map.fitBounds(bounds, { padding, animate: false });
       }
     }
-  });
+  }
+  overlay = snowplow.create(map, updateStatus);
   overlay.layer.addTo(map);
+  chpOverlay = chp.create(map, updateStatus);
+  chpOverlay.layer.addTo(map);
 })();

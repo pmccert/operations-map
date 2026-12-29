@@ -19,6 +19,7 @@ FORM: A read-only Operate surface for anonymous visitors on mobile and desktop.
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script defer src="../../assets/snowplow-overlay.js"></script>
+  <script defer src="../../assets/chp-incidents-overlay.js"></script>
   <script defer src="snowplow.js"></script>
 </head>
 <body>
@@ -32,7 +33,7 @@ FORM: A read-only Operate surface for anonymous visitors on mobile and desktop.
       <h2 id="snowplow-legend-title">Road status legend</h2>
       <ul id="snowplow-legend" role="list"></ul>
       <p id="snowplow-status" role="status">Loading street status&hellip;</p>
-      <p>The map checks for updates every minute. An unmarked road is not necessarily clear.</p>
+      <p>Street status checks every minute; CHP incidents check every five minutes. An unmarked road is not necessarily clear.</p>
       <noscript><p>Enable JavaScript to view street status.</p></noscript>
     </section>
   </main>

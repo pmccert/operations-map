@@ -99,7 +99,9 @@ publicly accessible Google Sheet.
   [public maps index](public/) (`/public/`). The
   [Snowplow Status map](public/snowplow/) (`/public/snowplow/`) is read-only
   and needs no sign-in. It shows the same street styles, legend, and details as
-  the main map's snowplow overlay without showing incidents or other overlays.
+  the main map's snowplow overlay plus live Bakersfield CHP traffic incidents.
+  CHP markers refresh every five minutes and preserve the last valid snapshot
+  if a refresh fails.
   It fits the view to the mapped streets when they first load, unless you've
   already moved the map. It checks the feed every minute without resetting the
   view.
