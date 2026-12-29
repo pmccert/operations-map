@@ -151,6 +151,7 @@
     let active = false;
     let activationId = 0;
     let refreshId = 0;
+    let attributionRequest = null;
 
     /**
      * Refresh one snapshot while preserving the prior snapshot on failure.
@@ -167,13 +168,19 @@
       const previousWarning = warning;
       const previousNotice = notice;
       try {
-        const options = { cache: 'no-store', signal: controller.signal };
-        const attributionRequest = fetch(STAC_ITEM_URL, options).then(async response => {
+        const dataOptions = { cache: 'no-store', signal: controller.signal };
+        const attributionController = new AbortController();
+        attributionRequest?.abort();
+        attributionRequest = attributionController;
+        const attributionPromise = fetch(STAC_ITEM_URL, {
+          cache: 'no-store',
+          signal: attributionController.signal
+        }).then(async response => {
           if (!response.ok) throw new Error('STAC metadata unavailable.');
           return producerNames(await response.json());
         }).catch(() => null);
         const refreshActivationId = activationId;
-        const response = await fetch(ASSET_URL, options);
+        const response = await fetch(ASSET_URL, dataOptions);
         if (request !== controller) return;
         if (response.status === 404) throw new Error('The STAC catalog snapshot is not available yet.');
         if (!response.ok) throw new Error(`STAC catalog request failed (${response.status}).`);
@@ -185,7 +192,8 @@
         hasSnapshot = true;
         warning = '';
         notice = data.features.length ? '' : 'No CHP incidents in the published coverage area.';
-        attributionRequest.then(names => {
+        attributionPromise.then(names => {
+          if (attributionRequest === attributionController) attributionRequest = null;
           if (!active || activationId !== refreshActivationId || refreshId !== currentRefreshId) return;
           producerNamesLoaded = names;
           layer.eachLayer(marker => {
@@ -222,6 +230,8 @@
         timer = null;
         request?.abort();
         request = null;
+        attributionRequest?.abort();
+        attributionRequest = null;
         layer.clearLayers();
         hasSnapshot = false;
         warning = '';

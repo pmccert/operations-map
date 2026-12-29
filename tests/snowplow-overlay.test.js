@@ -302,6 +302,23 @@ test('public map polls every minute and keeps the road-style legend visible acro
   assert.deepEqual(legend.slice(0, 6).map(item => item.children[0]), labels);
 });
 
+test('public map combines street and CHP warnings in status text', async () => {
+  const { requests, timers, status } = harness({ publicPage: true });
+  const { callback } = [...timers.values()].find(timer => timer.interval === 60000);
+
+  requests[0].respond(collection(street('Clear')));
+  await flush();
+  const failed = callback();
+  requests[1].respond(null, 503);
+  await failed;
+  assert.match(status.textContent, /Could not load street status|stale data/);
+
+  const chpTimer = [...timers.values()].find(timer => timer.interval === 300000);
+  const chpFailed = chpTimer.callback();
+  await chpFailed;
+  assert.match(status.textContent, /Could not load street status|stale data/);
+});
+
 test('public map shows the road-style legend when Leaflet fails to load', () => {
   const { legend, status, requests } = harness({ publicPage: true, leafletUnavailable: true });
   assert.equal(legend.length, 7);

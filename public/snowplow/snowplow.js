@@ -43,7 +43,13 @@
   let needsInitialFit = true;
   map.once('movestart', () => { needsInitialFit = false; });
   let chpOverlay = null;
-  const overlay = snowplow.create(map, () => {
+  /**
+   * Combine snowplow and CHP warnings and notices for the public status line.
+   * @pre Both overlay configs have been created.
+   * @post Sets the status element to all active warnings or the most relevant loaded notice.
+   * @sideEffects Updates the public status DOM text.
+   */
+  function updateStatus() {
     const summaries = [
       overlay.loadWarning.summary,
       chpOverlay?.loadWarning.summary
@@ -60,14 +66,9 @@
         map.fitBounds(bounds, { padding, animate: false });
       }
     }
-  });
+  }
+  const overlay = snowplow.create(map, updateStatus);
   overlay.layer.addTo(map);
-  chpOverlay = chp.create(map, () => {
-    status.textContent = chpOverlay.loadWarning.summary ||
-      overlay.loadWarning.summary ||
-      chpOverlay.legendNotice() ||
-      overlay.legendNotice() ||
-      'Street status and CHP incidents loaded.';
-  });
+  chpOverlay = chp.create(map, updateStatus);
   chpOverlay.layer.addTo(map);
 })();
