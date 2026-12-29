@@ -10,7 +10,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="app-version" content="ef3a7ec" />
+  <meta name="app-version" content="94c2a93" />
   <title>PMC CERT Map</title>
   <link rel="stylesheet" href="assets/snowplow-overlay.css" />
 
@@ -2807,8 +2807,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     </div>
     <div class="commit-info-details">
       <div>Commit: <a href="https://github.com/phargogh/pmccert-map-data-from-google-sheet/commit/11b0c42" target="_blank" rel="noopener noreferrer">11b0c42</a></div>
-      <div>Commit timestamp: <time id="commit-date">2026-12-28 20:54:11 -0800</time></div>
-      <div>Built: <time id="build-date">2026-12-29T18:42:04Z</time> (<span id="build-age">calculating age...</span>)</div>
+      <div>Commit timestamp: <time id="commit-date">2026-12-29 13:25:25 -0800</time></div>
+      <div>Built: <time id="build-date">2026-12-29T21:26:09Z</time> (<span id="build-age">calculating age...</span>)</div>
       <div>Website: <a href="https://pmccert.com" target="_blank" rel="noopener noreferrer">pmccert.com</a></div>
     </div>
     <button type="button" id="commit-info-done" class="btn-secondary">Close</button>
@@ -10240,15 +10240,20 @@ const ALL_FA_ICONS = [
    * build geocoder index.
    *
    * @pre Input has the documented primitive, array, or object shape; malformed optional values are handled explicitly.
-   * @post Returns a normalized, escaped, or validated value without mutating unrelated application state.
+   * @post Returns numbered addresses by normalised street and number; unnumbered keys are
+   *   street centerpoints, held in the returned map's `streets` property.
    * @sideEffects Normally has no side effects beyond allocation of the returned value.
    * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
    */
   function buildGeocoderIndex(addressesObj) {
     const idx = new Map();
+    idx.streets = new Map();
     for (const [address, coords] of Object.entries(addressesObj)) {
       const parsed = parseAddress(address);
-      if (!parsed) continue;
+      if (!parsed) {
+        idx.streets.set(normaliseStreet(address), { lat: coords.lat, lon: coords.lon, canonical: address });
+        continue;
+      }
       const norm = normaliseStreet(parsed.street);
       if (!idx.has(norm)) idx.set(norm, new Map());
       idx.get(norm).set(parsed.number, { lat: coords.lat, lon: coords.lon, canonical: address });
@@ -10448,6 +10453,35 @@ const ALL_FA_ICONS = [
     }
 
     return null;
+  }
+
+  /**
+   * Looks up the centerpoint of a street named without a house number.
+   *
+   * @param {string} name Street name, e.g. "Azalea Drive" or "Azalea Dr".
+   * @pre `geocoderIndex` is null or was built by `buildGeocoderIndex`.
+   * @post Returns the exact, else closest fuzzy, street centerpoint; null for numbered
+   *   addresses, unknown streets, or when no index is loaded. No state is changed.
+   */
+  function geocodeStreet(name) {
+    if (!geocoderIndex || parseAddress(name)) return null;
+
+    const normInput = normaliseStreet(name);
+    const exact = geocoderIndex.streets.get(normInput);
+    if (exact) return { ...exact, canonical: `${exact.canonical} (street center)`, matchType: 'street' };
+
+    if (normInput.length < 5) return null;
+
+    let bestDist = Math.max(1, Math.floor(normInput.length / 5)) + 1;
+    let best = null;
+    for (const [normKnown, entry] of geocoderIndex.streets) {
+      const d = levenshtein(normInput, normKnown);
+      if (d < bestDist) {
+        bestDist = d;
+        best = entry;
+      }
+    }
+    return best && { ...best, canonical: `${best.canonical} (street center)`, matchType: 'street' };
   }
 
   // ── Google Geocoding fallback ────────────────────────────────────────────────
@@ -14956,7 +14990,7 @@ const ALL_FA_ICONS = [
     locationSearchForm.setAttribute('aria-busy', 'true');
     locationSearchStatus.textContent = 'Searching…';
     try {
-      const location = geocode(address) || await googleGeocode(address, {});
+      const location = geocode(address) || geocodeStreet(address) || await googleGeocode(address, {});
       if (!location ||
           !Number.isFinite(location.lat) ||
           !Number.isFinite(location.lon) ||

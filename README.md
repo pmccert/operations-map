@@ -46,8 +46,9 @@ publicly accessible Google Sheet.
   such as `849V...+...`, are decoded directly; shortened codes are resolved
   relative to Pine Mountain Club.
 * **Location search** — search for an address from the map toolbar to center and
-  zoom the map to its location. Unmatched addresses are reported without
-  changing the current map view.
+  zoom the map to its location. Searching for a street name alone (e.g.
+  `Azalea Drive`) centers the map on that street's centerpoint. Unmatched
+  addresses are reported without changing the current map view.
 * **Fuzzy street matching & Google Geocoding fallback** — minor typos and common
   abbreviations (`Dr` → `Drive`, `Ave` → `Avenue`, etc.) in the incident address
   are tolerated. If an address cannot be found in `addresses.json`, the app falls
@@ -98,7 +99,9 @@ publicly accessible Google Sheet.
   [public maps index](public/) (`/public/`). The
   [Snowplow Status map](public/snowplow/) (`/public/snowplow/`) is read-only
   and needs no sign-in. It shows the same street styles, legend, and details as
-  the main map's snowplow overlay without showing incidents or other overlays.
+  the main map's snowplow overlay plus live Bakersfield CHP traffic incidents.
+  CHP markers refresh every five minutes and preserve the last valid snapshot
+  if a refresh fails.
   It fits the view to the mapped streets when they first load, unless you've
   already moved the map. It checks the feed every minute without resetting the
   view.
@@ -242,6 +245,9 @@ python scripts/fetch_addresses.py \
   --bbox 34.83,-119.20,34.88,-119.10 \
   -o addresses.json
 ```
+
+The file also holds one entry per named street, keyed by the name alone, with a
+centerpoint on that street (used by location search).
 
 Then host `addresses.json` somewhere accessible to your browser — alongside
 `index.html` on GitHub Pages is the simplest option.
