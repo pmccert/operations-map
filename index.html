@@ -10268,6 +10268,45 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Finds the bounded edit distance from input to any prefix of a known street.
+   *
+   * @param {string} input The partial or misspelled street text.
+   * @param {string} known The normalized indexed street.
+   * @param {number} maxEdits Largest edit distance worth considering.
+   * @pre Both strings are normalized and maxEdits is a non-negative integer.
+   * @post Returns the smallest distance to a prefix whose length differs from input
+   *   by at most maxEdits, or maxEdits + 1 when no such prefix is within the bound.
+   * @sideEffects None.
+   * @throws {Error} Never throws for valid string arguments and a non-negative integer bound.
+   */
+  function boundedStreetPrefixDistance(input, known, maxEdits) {
+    const maxPrefixLength = Math.min(known.length, input.length + maxEdits);
+    const minPrefixLength = Math.max(0, input.length - maxEdits);
+    let previous = Array.from({ length: maxPrefixLength + 1 }, (_, index) => index);
+
+    for (let inputIndex = 1; inputIndex <= input.length; inputIndex++) {
+      const current = new Array(maxPrefixLength + 1);
+      current[0] = inputIndex;
+      for (let knownIndex = 1; knownIndex <= maxPrefixLength; knownIndex++) {
+        current[knownIndex] = input[inputIndex - 1] === known[knownIndex - 1]
+          ? previous[knownIndex - 1]
+          : 1 + Math.min(
+            previous[knownIndex - 1],
+            previous[knownIndex],
+            current[knownIndex - 1],
+          );
+      }
+      previous = current;
+    }
+
+    let bestDistance = maxEdits + 1;
+    for (let prefixLength = minPrefixLength; prefixLength <= maxPrefixLength; prefixLength++) {
+      bestDistance = Math.min(bestDistance, previous[prefixLength]);
+    }
+    return bestDistance;
+  }
+
+  /**
    * build geocoder index.
    *
    * @pre Input has the documented primitive, array, or object shape; malformed optional values are handled explicitly.
@@ -10532,7 +10571,23 @@ const ALL_FA_ICONS = [
     if (!Number.isInteger(limit) || limit < 1) return [];
 
     const parsed = parseAddress(trimmed);
-    const inputStreet = normaliseStreet(parsed ? parsed.street : trimmed);
+    const rawStreet = (parsed ? parsed.street : trimmed)
+      .toLowerCase()
+      .replace(/[^a-z0-9 ]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const rawTokens = rawStreet.split(' ');
+    const finalToken = rawTokens[rawTokens.length - 1];
+    const inputStreet = normaliseStreet(rawStreet);
+    const inputStreets = [inputStreet];
+    if (STREET_ABBREVS[finalToken]) {
+      const preservedFinalToken = rawTokens
+        .slice(0, -1)
+        .map(token => STREET_ABBREVS[token] || token)
+        .concat(finalToken)
+        .join(' ');
+      if (preservedFinalToken !== inputStreet) inputStreets.push(preservedFinalToken);
+    }
     const inputNumber = parsed ? parsed.number : '';
     if (!inputStreet) return [];
 
@@ -10544,45 +10599,45 @@ const ALL_FA_ICONS = [
         if (seen.has(entry.canonical)) continue;
         seen.add(entry.canonical);
 
-        let score;
+        let score = Infinity;
         if (parsed) {
-          if (knownNumber === inputNumber && knownStreet === inputStreet) {
-            score = 0;
-          } else if (knownNumber === inputNumber && knownStreet.startsWith(inputStreet)) {
-            score = 1;
-          } else if (knownNumber === inputNumber && (knownStreet.includes(inputStreet) || inputStreet.includes(knownStreet))) {
-            score = 2;
-          } else if (knownNumber.startsWith(inputNumber) && knownStreet.startsWith(inputStreet)) {
-            score = 3;
-          } else {
-            const maxEdits = Math.max(1, Math.floor(inputStreet.length / 5));
-            const distance = levenshtein(inputStreet, knownStreet);
-            if (knownNumber === inputNumber && distance <= maxEdits) {
-              score = 4 + distance;
-            } else if (knownNumber.startsWith(inputNumber) && distance <= maxEdits) {
-              score = 8 + distance;
+          for (const candidateStreet of inputStreets) {
+            if (knownNumber === inputNumber && knownStreet === candidateStreet) {
+              score = Math.min(score, 0);
+            } else if (knownNumber === inputNumber && knownStreet.startsWith(candidateStreet)) {
+              score = Math.min(score, 1);
+            } else if (knownNumber === inputNumber && (knownStreet.includes(candidateStreet) || candidateStreet.includes(knownStreet))) {
+              score = Math.min(score, 2);
+            } else if (knownNumber.startsWith(inputNumber) && knownStreet.startsWith(candidateStreet)) {
+              score = Math.min(score, 3);
             } else {
-              continue;
+              const maxEdits = Math.max(1, Math.floor(candidateStreet.length / 5));
+              const distance = boundedStreetPrefixDistance(candidateStreet, knownStreet, maxEdits);
+              if (knownNumber === inputNumber && distance <= maxEdits) {
+                score = Math.min(score, 4 + distance);
+              } else if (knownNumber.startsWith(inputNumber) && distance <= maxEdits) {
+                score = Math.min(score, 8 + distance);
+              }
             }
           }
+          if (score === Infinity) continue;
         } else {
           if (/^\d+[a-z]*$/i.test(trimmed)) {
             if (!knownNumber.startsWith(trimmed.toLowerCase())) continue;
             score = 0;
           } else {
-            if (knownStreet.startsWith(inputStreet)) {
-              score = 0;
-            } else if (knownStreet.includes(inputStreet)) {
-              score = 2;
-            } else {
-              const maxEdits = Math.max(1, Math.floor(inputStreet.length / 5));
-              const distance = levenshtein(inputStreet, knownStreet);
-              if (distance <= maxEdits) {
-                score = 5 + distance;
+            for (const candidateStreet of inputStreets) {
+              if (knownStreet.startsWith(candidateStreet)) {
+                score = Math.min(score, 0);
+              } else if (knownStreet.includes(candidateStreet)) {
+                score = Math.min(score, 2);
               } else {
-                continue;
+                const maxEdits = Math.max(1, Math.floor(candidateStreet.length / 5));
+                const distance = boundedStreetPrefixDistance(candidateStreet, knownStreet, maxEdits);
+                if (distance <= maxEdits) score = Math.min(score, 5 + distance);
               }
             }
+            if (score === Infinity) continue;
           }
         }
         candidates.push({ canonical: entry.canonical, score });
@@ -15230,6 +15285,10 @@ const ALL_FA_ICONS = [
 
   locationSearchInput.addEventListener('keydown', event => {
     const options = locationSearchSuggestions.querySelectorAll('[role="option"]');
+    if (event.key === 'Tab') {
+      closeLocationSearchSuggestions();
+      return;
+    }
     if (event.key === 'Escape') {
       if (!locationSearchSuggestions.hidden) {
         event.preventDefault();

@@ -48,7 +48,8 @@ publicly accessible Google Sheet.
 * **Location search** — search for an address from the map toolbar to center and
   zoom the map to its location. Typing a partial or misspelled address shows
   selectable fuzzy matches from `addresses.json`; select a match or submit the
-  search normally. Searching for a street name alone (e.g. `Azalea Drive`)
+  search normally. Tab closes the suggestions while moving focus normally.
+  Searching for a street name alone (e.g. `Azalea Drive`)
   centers the map on that street's centerpoint. Unmatched addresses are
   reported without changing the current map view.
 * **Fuzzy street matching & Google Geocoding fallback** — minor typos and common

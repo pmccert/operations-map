@@ -44,12 +44,14 @@ function harness() {
     Object,
     Math,
     Number,
+    Array,
     STREET_ABBREVS,
   });
   vm.runInContext(
     [
       declaration('normaliseStreet'),
       declaration('levenshtein'),
+      declaration('boundedStreetPrefixDistance'),
       declaration('parseAddress'),
       declaration('buildGeocoderIndex'),
       declaration('getAddressSuggestions'),
@@ -60,6 +62,7 @@ function harness() {
     '1234 Nesthorn Drive': { lat: 34.857, lon: -119.155 },
     '1235 Nesthorn Drive': { lat: 34.858, lon: -119.156 },
     '1240 Foothill Road': { lat: 34.859, lon: -119.157 },
+    '15400 Nesthorn Way': { lat: 34.860, lon: -119.158 },
   };
   vm.runInContext('geocoderIndex = buildGeocoderIndex(addressesData)', context);
   return context;
@@ -81,6 +84,33 @@ test('address suggestions include bounded fuzzy matches for misspelled streets',
     context,
   );
   assert.ok(matches.includes('1234 Nesthorn Drive'));
+});
+
+test('address suggestions preserve an unfinished directional abbreviation', () => {
+  const context = harness();
+  const matches = vm.runInContext(
+    'getAddressSuggestions("15400 N", 8)',
+    context,
+  );
+  assert.ok(matches.includes('15400 Nesthorn Way'));
+});
+
+test('address suggestions fuzzy-match misspelled numbered street prefixes', () => {
+  const context = harness();
+  const matches = vm.runInContext(
+    'getAddressSuggestions("15400 Nestorn", 8)',
+    context,
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(matches)), ['15400 Nesthorn Way']);
+});
+
+test('address suggestions fuzzy-match misspelled street-only prefixes', () => {
+  const context = harness();
+  const matches = vm.runInContext(
+    'getAddressSuggestions("Nestorn", 8)',
+    context,
+  );
+  assert.ok(matches.includes('15400 Nesthorn Way'));
 });
 
 test('address suggestions support street-only partial text and exclude unrelated addresses', () => {
