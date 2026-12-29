@@ -125,9 +125,9 @@ The application operates without a dedicated backend server, resolving incident 
     converter when enabled. The layer shall show water icons and a status
     legend colored by the sheet's Status dropdown, with gray for statuses
     without a sheet color. Icons and colors shall not be editable in the map.
-    Selecting a drain shall show its reported status when available, and the
-    legend shall link to the source sheet. The layer control shall warn about
-    load failures and omitted locations.
+    Selecting a drain shall show its reported status and location description
+    when available, and the legend shall link to the source sheet. The layer
+    control shall warn about load failures and omitted locations.
   * Fire perimeter features shall show the incident name and reported perimeter
     acreage when those attributes are available. Perimeters may not be available
     for every incident.

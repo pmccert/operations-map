@@ -99,10 +99,13 @@ test('Drains loads the approved range and uses Sheets status colors in markers a
     range: "'Sheet1'!A1:D", location_column: 'Location'
   });
   requests[0].respond(collection(
-    point([-119.16, 34.85], { Name: 'Drain: <One>', ' status ': ' FREE FLOWING ' }),
+    point([-119.16, 34.85], {
+      Name: 'Drain: <One>', ' status ': ' FREE FLOWING ',
+      ' LOCATION Description ': ' Below <bridge> & beside the road '
+    }),
     { type: 'Feature', geometry: null, properties: { Name: 'Drain: Unlocated' } },
     point([-88, 42], { Name: 'Drain: Outside Pine Mountain Club bounds' }),
-    point([-119.17, 34.86], { Status: '<Unknown>' }),
+    point([-119.17, 34.86], { Status: '<Unknown>', 'Location Description': '  ' }),
     point([-119.18, 34.87])
   ));
   await flush();
@@ -131,8 +134,10 @@ test('Drains loads the approved range and uses Sheets status colors in markers a
   assert.equal(markers[0].options.icon.color, legends.at(-1)[0].color);
   assert.equal(markers[1].options.icon.color, legends.at(-1)[3].color);
   assert.match(markers[0].popup, /Drain: &lt;One&gt;.*Status:<\/strong> FREE FLOWING/);
+  assert.match(markers[0].popup, /Location Description:<\/strong> Below &lt;bridge&gt; &amp; beside the road<\/div>/);
   assert.match(markers[1].popup, /&lt;Unknown&gt;/);
   assert.doesNotMatch(markers[2].popup, /Status/);
+  assert.ok(markers.slice(1).every(marker => !marker.popup.includes('Location Description')));
   assert.match(config.loadWarning.summary, /Mapped 3 of 5 drains/);
   assert.match(config.loadWarning.summary, /1 without point locations and 1 outside the Pine Mountain Club bounds/);
 });

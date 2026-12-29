@@ -4079,8 +4079,10 @@ const ALL_FA_ICONS = [
       }),
       onEachFeature: (feature, marker) => {
         const status = drainProperty(feature, 'status');
-        const details = status ? `<br><strong>Status:</strong> ${escHtml(status)}` : '';
-        marker.bindPopup(`<div class="incident-popup"><strong>${escHtml(marker.options.title)}</strong>${details}</div>`);
+        const description = drainProperty(feature, 'location description');
+        const statusLine = status ? `<br><strong>Status:</strong> ${escHtml(status)}` : '';
+        const descriptionLine = description ? `<br><strong>Location Description:</strong> ${escHtml(description)}` : '';
+        marker.bindPopup(`<div class="incident-popup"><strong>${escHtml(marker.options.title)}</strong>${statusLine}${descriptionLine}</div>`);
       }
     });
     let request = null;

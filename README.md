@@ -202,11 +202,12 @@ publicly accessible Google Sheet.
   **Drains** is off by default. Enable it to see water icons at reported drain
   locations. The layer loads on enable from the PMCPOA drain inventory sheet
   through the Sheets cache and its point converter. Select a drain to see its
-  reported status, or use the shortcut next to **Drains** in the legend to
-  open the source sheet. The legend and markers use dropdown colors from the
-  column named **Status**, with gray when the sheet provides no color. These styles
-  are not editable in the map. The layer info button warns if data or colors
-  cannot be loaded or some records lack a usable point in Pine Mountain Club.
+  reported status and location description when available, or use the shortcut
+  next to **Drains** in the legend to open the source sheet. The legend and
+  markers use dropdown colors from the column named **Status**, with gray when
+  the sheet provides no color. These styles are not editable in the map. The
+  layer info button warns if data or colors cannot be loaded or some records
+  lack a usable point in Pine Mountain Club.
 * **Map layers from a URL** — in the setup dialog, enter a layer title and a
   URL under **Map layers from a URL**. The app detects the URL type: Google
   Sheet URLs are added as incident sheets; GeoJSON files (public URLs, or
