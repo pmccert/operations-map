@@ -507,6 +507,25 @@ To automatically resolve addresses missing from `addresses.json`:
 3. Add it as a GitHub Actions repository secret named `GOOGLE_GEOCODING_API_KEY` (Repository Settings → Secrets and variables → Actions).
 4. The GitHub Actions deployment workflow injects the key when deploying to GitHub Pages. Without the secret, Google fallback remains disabled.
 
+## Site analytics
+
+The production Pages sites for this repository and the `pmccert/operations-map`
+mirror use Google Analytics 4 (`G-3SRS5FG19C`). No repository variable or
+secret is needed. The Pages workflow enables tracking only in production; local
+checkouts and pull request previews do not load the Google tag.
+
+The tag sends one pageview per top-level page load, with no query string,
+fragment, referrer, or map data. The field-team page is counted once, not again
+for its embedded map. This depends on the GA4 settings: keep **Enhanced
+Measurement** off in the web stream. Under the stream's **Configure tag
+settings**, keep **Allow user-provided data capabilities** off and every
+optional event in **Manage automatic event detection** off. Keep **Google
+signals** and advertising personalization disabled. If any of these settings
+change, intercept the tag's outgoing requests again before relying on the data.
+The
+[Analytics privacy notice](public/#analytics-privacy) describes collection to
+visitors.
+
 ## Development checks
 
 Run `npm ci` to install development dependencies, then `npm test` for JavaScript
