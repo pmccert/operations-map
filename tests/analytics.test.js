@@ -5,7 +5,26 @@ import { runInNewContext } from 'node:vm';
 
 const siteRoot = new URL('../', import.meta.url);
 const loader = readFileSync(new URL('assets/analytics.js', siteRoot), 'utf8');
-const productionLoader = loader.replace('const analyticsEnabled = false;', 'const analyticsEnabled = true;');
+const productionLoader = enableAnalytics(loader);
+
+/**
+ * Mirrors the Pages workflow's `grep -qxF` check and anchored `sed` flip of the
+ * deployment marker.
+ *
+ * @param {string} source Loader source text.
+ * @returns {string} Source with the marker line set to `true`.
+ * @throws {AssertionError} When the source does not contain exactly one whole
+ *   line equal to the marker, which would also fail production deployment.
+ */
+function enableAnalytics(source) {
+  const marker = '  const analyticsEnabled = false;';
+  const lines = source.split('\n');
+  const markerLines = lines.flatMap((line, index) => (line.replace(/\r$/, '') === marker ? [index] : []));
+  assert.equal(markerLines.length, 1, `assets/analytics.js must contain exactly one line equal to ${JSON.stringify(marker)}`);
+  const [index] = markerLines;
+  lines[index] = lines[index].replace(marker, '  const analyticsEnabled = true;');
+  return lines.join('\n');
+}
 
 /** Evaluates the loader in a synthetic document and captures commands and script loads. */
 function loadAnalytics(source, location, { embedded = false } = {}) {

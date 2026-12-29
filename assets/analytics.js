@@ -2,6 +2,16 @@
  * Loads the GA4 tag in a production top-level document so its config sends one
  * pageview with no query, fragment, or referrer. Other documents do not load
  * the Google tag.
+ *
+ * @pre Runs as a classic script in a browser document that has `document.head`.
+ * @invariant The `analyticsEnabled` declaration must stay exactly
+ *   `  const analyticsEnabled = false;` (two-space indent, nothing else on the
+ *   line); `.github/workflows/deploy-pages.yml` matches that whole line to flip
+ *   it to `true`, and production deployment fails if it drifts.
+ * @post When disabled or embedded in a frame, no globals or DOM are touched.
+ *   Otherwise `window.dataLayer` is created if absent and receives the consent,
+ *   set, js, and config commands, and one async no-referrer Google tag script
+ *   is appended to `document.head`.
  */
 (function trackPageView() {
   const analyticsEnabled = false;
