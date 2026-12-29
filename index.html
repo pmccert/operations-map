@@ -1589,6 +1589,22 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       font-weight: 600;
     }
     #app-update-alert button:hover { background: #765500; }
+    #map-defaults-notice {
+      position: fixed;
+      inset: auto 12px 24px;
+      width: fit-content;
+      max-width: min(540px, calc(100vw - 24px));
+      margin-inline: auto;
+      z-index: 1100;
+      padding: 10px 14px;
+      background: #fff;
+      color: #243447;
+      border: 1px solid #b7c6d5;
+      border-radius: 5px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+      font-size: 0.875rem;
+    }
+    #map-defaults-notice p { margin: 0 0 8px; }
 
     /* ── Commit info dialog ───────────────────────────────────── */
     .commit-info-modal-box, .layer-metadata-modal-box {
@@ -2747,6 +2763,11 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   <span>A newer version of the map is available. Reload to use it.</span>
   <button type="button" id="app-update-reload"><i class="fa-solid fa-rotate"></i> Reload</button>
 </div>
+<section id="map-defaults-notice" class="hidden" aria-label="Map defaults">
+  <p id="map-defaults-message" role="status"></p>
+  <button type="button" id="map-defaults-review" class="btn-primary hidden">Review update</button>
+  <button type="button" id="map-defaults-keep" class="btn-secondary">Dismiss</button>
+</section>
 
 <!-- PMC CERT logo and map information (lower left) -->
 <div id="map-information-control">
@@ -2883,6 +2904,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   // Check for a newer deployed app every five minutes.
   const APP_UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
   const DISASTER_MODES_URL = 'assets/disaster-modes.json';
+  const MAP_DEFAULTS_CHECK_INTERVAL_MS = 60000; // Check once a minute while the map is open.
   const DRIVE_JSON_MIME_TYPE = 'application/json';
   const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
   const DRIVE_READONLY_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
@@ -3011,6 +3033,11 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       : '';
   let pendingDisasterRuntime = {};
   let savedModalStateSnapshot = null;
+  let checkedDefaultsKey = '';
+  let currentDefaultsCatalog = null;
+  let startDefaultsWatcher = null;
+  let defaultsOffer = null;
+  let stagedDefaults = null;
 
   // Available incident icons: { fa: FA classes, label }
   const ICON_OPTIONS = [
@@ -13758,6 +13785,7 @@ const ALL_FA_ICONS = [
       button.appendChild(titleSpan);
       button.appendChild(descriptionSpan);
       button.addEventListener('click', function () {
+        stagedDefaults = null;
         applyDisasterModeSelection(mode.id);
       });
       disasterModePicker.appendChild(button);
@@ -13806,7 +13834,25 @@ const ALL_FA_ICONS = [
     if (!response.ok) {
       throw new Error(`HTTP ${response.status} loading ${DISASTER_MODES_URL}`);
     }
-    disasterModes = normalizeDisasterModesData(await response.json());
+    const baseline = await response.json();
+    let catalog = baseline;
+    try {
+      const defaults = await import('./assets/map-defaults.mjs');
+      const config = await defaults.readDefaultsConfig();
+      if (config) {
+        try {
+          catalog = await defaults.readPublishedCatalog(config, baseline);
+        } catch (error) {
+          showDefaultsNotice(`Published map defaults are unavailable. Using bundled presets. ${error.message}`);
+        }
+        currentDefaultsCatalog = catalog;
+        checkedDefaultsKey = defaults.contentKey(catalog);
+        startDefaultsWatcher = () => watchMapDefaults(defaults, config, baseline);
+      }
+    } catch (error) {
+      showDefaultsNotice(`Could not check for published map defaults. Using bundled presets. ${error.message}`);
+    }
+    disasterModes = normalizeDisasterModesData(catalog);
     disasterModesLoadError = '';
     const startupModeFromUrl = hasStartupModeParam
       ? disasterModes.modes.find(mode => mode.id === startupModeIdFromUrl)
@@ -13830,6 +13876,88 @@ const ALL_FA_ICONS = [
       startupModeFromUrlIsValid ? {} : buildRuntimeConfigFromSavedState(savedAppState)
     );
     renderDisasterModePicker();
+  }
+
+  /** Shows an independent defaults status and only enables review for a current offer. */
+  function showDefaultsNotice(message, canReview = false) {
+    document.getElementById('map-defaults-message').textContent = message;
+    document.getElementById('map-defaults-review').classList.toggle('hidden', !canReview);
+    document.getElementById('map-defaults-keep').textContent = canReview ? 'Keep current map' : 'Dismiss';
+    document.getElementById('map-defaults-notice').classList.toggle('hidden', !message);
+  }
+
+  /**
+   * Monitors the canonical catalog without overlapping requests. Successful updates refresh
+   * future setup choices; only an updated, selected local preset produces a review action.
+   * Neither refresh failures nor catalog changes mutate the live map.
+   */
+  function watchMapDefaults(defaults, config, baseline) {
+    let inFlight = false;
+    async function check() {
+      if (inFlight || document.hidden) return;
+      inFlight = true;
+      try {
+        const next = await defaults.readPublishedCatalog(config, baseline);
+        const key = defaults.contentKey(next);
+        if (key === checkedDefaultsKey) return;
+        const modeId = savedModalStateSnapshot?.selectedDisasterModeId ?? selectedDisasterModeId;
+        const previousPreset = defaultsOffer?.modeId === modeId
+          ? defaultsOffer.previousPreset
+          : currentDefaultsCatalog.modes.find(mode => mode.id === modeId)?.preset;
+        const nextMode = next.modes.find(mode => mode.id === modeId);
+        disasterModes = normalizeDisasterModesData(next);
+        currentDefaultsCatalog = next;
+        checkedDefaultsKey = key;
+        renderDisasterModePicker();
+        defaultsOffer = null;
+        if (fieldTeamMode) {
+          showDefaultsNotice('New map defaults are available. Reload this page to use them.');
+        } else if (!mapIsReadOnly && !sharedMapState.fileId && nextMode &&
+                   defaults.contentKey(previousPreset) !== defaults.contentKey(nextMode.preset)) {
+          defaultsOffer = { key, modeId, previousPreset, nextMode };
+          showDefaultsNotice(`New defaults are available for ${nextMode.label}.`, true);
+        } else {
+          showDefaultsNotice('');
+        }
+      } catch (error) {
+        console.warn('Could not refresh published map defaults:', error);
+      } finally {
+        inFlight = false;
+      }
+    }
+    window.addEventListener('focus', check);
+    window.setInterval(check, MAP_DEFAULTS_CHECK_INTERVAL_MS);
+  }
+
+  /** Previews the exact offered preset and stages it in setup only after explicit confirmation. */
+  function reviewMapDefaults() {
+    const offer = defaultsOffer;
+    if (!offer || mapIsReadOnly || sharedMapState.fileId) {
+      showDefaultsNotice('This map cannot apply a published preset.');
+      return;
+    }
+    if (!sheetModal.classList.contains('hidden')) {
+      showDefaultsNotice('Close map setup before reviewing the updated preset.', true);
+      return;
+    }
+    if (offer.modeId !== selectedDisasterModeId) {
+      defaultsOffer = null;
+      showDefaultsNotice('The selected preset changed. The latest defaults are available in map setup.');
+      return;
+    }
+    const preset = offer.nextMode.preset;
+    const changes = [
+      `Sheet setup: ${preset.sheets.map(sheet => sheet.name).join(', ') || 'no sheets'}`,
+      `Geocoder: ${preset.geocoder?.useLocalFile === false ? preset.geocoder.url : 'bundled address lookup'}`
+    ];
+    if (preset.baseLayer) changes.push(`Base map: ${preset.baseLayer}`);
+    if (preset.enabledThirdPartyLayers) changes.push(`Overlays: ${preset.enabledThirdPartyLayers.join(', ') || 'none'}`);
+    if (preset.mapView) changes.push(`Map view: ${preset.mapView.lat}, ${preset.mapView.lng} (zoom ${preset.mapView.zoom})`);
+    if (!window.confirm(`Review updated ${offer.nextMode.label} defaults:\n\n${changes.join('\n')}\n\nContinue to map setup to review and save these settings?`)) return;
+    openSheetModal();
+    stagedDefaults = offer;
+    applyDisasterModeSelection(offer.modeId);
+    showDefaultsNotice('');
   }
 
   /**
@@ -14695,6 +14823,15 @@ const ALL_FA_ICONS = [
       showError('Disaster modes are still loading. Please wait a moment and try again.');
       return { success: false };
     }
+    if (allowReadOnly) stagedDefaults = null;
+    const defaultsToApply = stagedDefaults;
+    if (defaultsToApply && (defaultsToApply.key !== checkedDefaultsKey || sharedMapState.fileId)) {
+      showError('The offered map defaults are no longer current. Close setup and review the latest update.');
+      return { success: false };
+    }
+    if (defaultsToApply && submitBtn.disabled) {
+      return { success: false, message: 'Map setup is already loading.' };
+    }
     clearError();
     submitBtn.disabled = true;
     submitBtn.textContent = 'Loading…';
@@ -14720,10 +14857,9 @@ const ALL_FA_ICONS = [
       }
     }
 
+    let nextGeocoderIndex = geocoderIndex;
     if (configuredSheets.length > 0) {
       const customGeocoderUrl = geocoderInput.value.trim();
-      savedGeocoderUrl = customGeocoderUrl;
-      savedGeocoderOverridden = isOverridden;
       let geocoderUrl = customGeocoderUrl;
       if (!geocoderUrl) {
         if (hasLocalAddresses) {
@@ -14739,7 +14875,7 @@ const ALL_FA_ICONS = [
       submitBtn.textContent = 'Loading geocoder…';
 
       try {
-        if (!geocoderIndex) {
+        if (!geocoderIndex || defaultsToApply) {
           let addressesObj;
           if (geocoderUrl === 'addresses.json' && localAddressesData) {
             addressesObj = localAddressesData;
@@ -14748,18 +14884,29 @@ const ALL_FA_ICONS = [
             if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching addresses.json`);
             addressesObj = await resp.json();
           }
-          geocoderIndex = buildGeocoderIndex(addressesObj);
-          console.log(`Geocoder loaded: ${geocoderIndex.size} unique streets.`);
+          nextGeocoderIndex = buildGeocoderIndex(addressesObj);
+          console.log(`Geocoder loaded: ${nextGeocoderIndex.size} unique streets.`);
         }
       } catch (err) {
         showError(`Could not load geocoder: ${err.message}`);
+        if (defaultsToApply && (stagedDefaults !== defaultsToApply ||
+            defaultsToApply.key !== checkedDefaultsKey || sharedMapState.fileId)) {
+          showError('The offered map defaults are no longer current. Close setup and review the latest update.');
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Save & Load Map';
+          return { success: false };
+        }
         submitBtn.disabled = false;
         submitBtn.textContent = hasLoadedMap ? 'Save & Load Map' : 'Load Map';
         return { success: false };
       }
     }
-
     submitBtn.disabled = false;
+    geocoderIndex = nextGeocoderIndex;
+    if (configuredSheets.length > 0) {
+      savedGeocoderUrl = geocoderInput.value.trim();
+      savedGeocoderOverridden = isOverridden;
+    }
     hasLoadedMap = true;
     applyDisasterRuntimeConfig(pendingDisasterRuntime);
     savedSheetsSnapshot = JSON.parse(JSON.stringify(sheets));
@@ -14771,7 +14918,7 @@ const ALL_FA_ICONS = [
       pendingDisasterRuntime: cloneJson(pendingDisasterRuntime)
     };
     persistAppState();
-    if (!options.skipSharedWrite) syncSharedMapAfterLocalChange('submit');
+    if (!options.skipSharedWrite && !defaultsToApply) syncSharedMapAfterLocalChange('submit');
     submitBtn.textContent = 'Save & Load Map';
     sheetCancelBtn.classList.remove('hidden');
     if (sheetCloseBtn) sheetCloseBtn.classList.remove('hidden');
@@ -14784,6 +14931,9 @@ const ALL_FA_ICONS = [
     if (!result.success) {
       sheetModal.classList.remove('hidden');
       showError(result.message);
+    } else if (defaultsToApply && stagedDefaults === defaultsToApply) {
+      stagedDefaults = null;
+      if (defaultsOffer === defaultsToApply) defaultsOffer = null;
     }
     return result;
   }
@@ -14834,6 +14984,10 @@ const ALL_FA_ICONS = [
    * @throws {Error} Unexpected restoration failures reject; refresh failures use the existing status UI.
    */
   function cancelSheetModal() {
+    if (stagedDefaults && defaultsOffer === stagedDefaults) {
+      showDefaultsNotice(`New defaults are available for ${stagedDefaults.nextMode.label}.`, true);
+    }
+    stagedDefaults = null;
     sheetModalSessionToken += 1;
     const sheetsToReplot = [];
     if (savedVectorLayersSnapshot) {
@@ -14882,6 +15036,11 @@ const ALL_FA_ICONS = [
   }
 
   submitBtn.addEventListener('click', handleSubmit);
+  document.getElementById('map-defaults-review').addEventListener('click', reviewMapDefaults);
+  document.getElementById('map-defaults-keep').addEventListener('click', () => {
+    defaultsOffer = null;
+    showDefaultsNotice('');
+  });
   sheetCancelBtn.addEventListener('click', cancelSheetModal);
   if (sheetCloseBtn) {
     sheetCloseBtn.addEventListener('click', cancelSheetModal);
@@ -14945,6 +15104,7 @@ const ALL_FA_ICONS = [
     })
     .finally(function () {
       disasterModesLoadPending = false;
+      if (startDefaultsWatcher) startDefaultsWatcher();
     });
 
   // ── Toolbar: Manage Sheets ────────────────────────────────────

@@ -158,6 +158,7 @@ function harness({ fieldTeamMode = false } = {}) {
     sheetModalSessionToken: 0,
     savedVectorLayersSnapshot: null,
     savedModalStateSnapshot: null,
+    stagedDefaults: null,
     savedSheetsSnapshot: null,
     sheetModal: element(),
     renderSheetsModal() { context.updateSheetFreshnessUI(); },

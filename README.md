@@ -19,7 +19,7 @@ publicly accessible Google Sheet.
   Applying one of the disaster presets enables **CHP Incidents** by default;
   **Winter Storm** also enables **Snowplow Status**. **Blank Map** starts with
   CHP Incidents disabled. A normal reload keeps your saved layer choices.
-  `assets/disaster-modes.json` is the single source of truth for these presets
+  `assets/disaster-modes.json` is the bundled baseline for these presets
   and can prefill sheet names, URLs, icons, category values and colours, and
   other startup settings.
 * **Configurable column mapping per sheet** — automatically detects columns by header name and allows you to select
@@ -386,9 +386,36 @@ sheet, and all row field values.
     (**Hide colors** / **Show colors**) to collapse or expand a layer's color
     ramp.
 
+## Published map defaults
+
+A deployment can publish map defaults from a JSON file in the CERT shared
+folder. To configure them:
+
+1. Place a JSON file matching the schema below directly in the CERT shared
+   folder. Start with `assets/disaster-modes.json` and keep the shipped mode IDs
+   unchanged.
+2. Set `folderId` (the CERT shared folder) and `fileId` in the deployed
+   `assets/map-defaults-config.json`. Include the file's `resourceKey` if needed.
+   Leave `folderId` and `fileId` empty to disable remote defaults.
+3. Grant **only the defaults file** anyone-with-link reader access. Do not make
+   the CERT folder or source sheets public. Do not put incident rows, map
+   snapshots, or credentials in the catalog. URLs in the file are publicly
+   visible; publishing those URLs does not change permission on their sources.
+4. If needed, configure `browserApiKey` with a browser key restricted to the
+   deployed site's origins and the Google Drive API. Verify a signed-out map
+   load from the actual deployment origin before relying on remote defaults.
+
+Open maps check for changes every minute and when the tab regains focus.
+**Review update** previews the settings for the current preset before opening map
+setup. **Keep current map** leaves your live settings unchanged. An open Drive
+shared map is never reapplied from a startup preset. The field-team page asks you
+to reload to use updated defaults.
+
 ## Disaster preset schema
 
-The app loads `assets/disaster-modes.json` at startup. The file shape is:
+The app loads the published defaults at startup if a deployment configures them.
+If they cannot be loaded, it reports the problem and uses
+`assets/disaster-modes.json`. The file shape is:
 
 ```json
 {
