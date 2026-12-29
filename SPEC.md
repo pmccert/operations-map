@@ -125,9 +125,9 @@ The application operates without a dedicated backend server, resolving incident 
     converter when enabled. The layer shall show water icons and a status
     legend colored by the sheet's Status dropdown, with gray for statuses
     without a sheet color. Icons and colors shall not be editable in the map.
-    Selecting a drain shall show its reported status when available, and the
-    legend shall link to the source sheet. The layer control shall warn about
-    load failures and omitted locations.
+    Selecting a drain shall show its reported status and location description
+    when available, and the legend shall link to the source sheet. The layer
+    control shall warn about load failures and omitted locations.
   * Fire perimeter features shall show the incident name and reported perimeter
     acreage when those attributes are available. Perimeters may not be available
     for every incident.
@@ -322,6 +322,10 @@ The application operates without a dedicated backend server, resolving incident 
   * Shall extract `{addr:housenumber} {addr:street}` pairs and resolve coordinates (`lat`/`lon` for nodes, `center.lat`/`center.lon` for ways/relations).
   * Shall deduplicate identical addresses (retaining the first occurrence).
   * Shall output a JSON file mapping addresses to `{ "lat": <float>, "lon": <float> }`.
+
+* **FR-9.4: Street Centerpoints**
+  * Shall query named `highway` ways (excluding footways, paths, and other non-streets) and add one entry per street name, located on the street nearest its length-weighted centroid.
+  * The map's location search shall resolve a street name without a house number to this entry. Incident plotting does not use street entries.
 
 ---
 

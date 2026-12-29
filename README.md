@@ -19,7 +19,7 @@ publicly accessible Google Sheet.
   Applying one of the disaster presets enables **CHP Incidents** by default;
   **Winter Storm** also enables **Snowplow Status**. **Blank Map** starts with
   CHP Incidents disabled. A normal reload keeps your saved layer choices.
-  `assets/disaster-modes.json` is the single source of truth for these presets
+  `assets/disaster-modes.json` is the bundled baseline for these presets
   and can prefill sheet names, URLs, icons, category values and colours, and
   other startup settings.
 * **Configurable column mapping per sheet** — automatically detects columns by header name and allows you to select
@@ -46,8 +46,13 @@ publicly accessible Google Sheet.
   such as `849V...+...`, are decoded directly; shortened codes are resolved
   relative to Pine Mountain Club.
 * **Location search** — search for an address from the map toolbar to center and
-  zoom the map to its location. Unmatched addresses are reported without
-  changing the current map view.
+  zoom the map to its location. Typing a partial or misspelled address shows
+  selectable fuzzy matches from `addresses.json`; select a match or submit the
+  search normally. Street names beginning with “Saint” also match “St” or
+  “St.” (for example, `St Bernard`). Tab closes the suggestions while moving focus normally.
+  Searching for a street name alone (e.g. `Azalea Drive`)
+  centers the map on that street's centerpoint. Unmatched addresses are
+  reported without changing the current map view.
 * **Fuzzy street matching & Google Geocoding fallback** — minor typos and common
   abbreviations (`Dr` → `Drive`, `Ave` → `Avenue`, etc.) in the incident address
   are tolerated. If an address cannot be found in `addresses.json`, the app falls
@@ -98,7 +103,9 @@ publicly accessible Google Sheet.
   [public maps index](public/) (`/public/`). The
   [Snowplow Status map](public/snowplow/) (`/public/snowplow/`) is read-only
   and needs no sign-in. It shows the same street styles, legend, and details as
-  the main map's snowplow overlay without showing incidents or other overlays.
+  the main map's snowplow overlay plus live Bakersfield CHP traffic incidents.
+  CHP markers refresh every five minutes and preserve the last valid snapshot
+  if a refresh fails.
   It fits the view to the mapped streets when they first load, unless you've
   already moved the map. It checks the feed every minute without resetting the
   view.
@@ -201,12 +208,14 @@ publicly accessible Google Sheet.
   they may be stale.
   **Drains** is off by default. Enable it to see water icons at reported drain
   locations. The layer loads on enable from the PMCPOA drain inventory sheet
-  through the Sheets cache and its point converter. Select a drain to see its
-  reported status, or use the shortcut next to **Drains** in the legend to
-  open the source sheet. The legend and markers use the sheet's **Status**
-  dropdown colors, with gray when the sheet provides no color. These styles
-  are not editable in the map. The layer info button warns if data or colors
-  cannot be loaded or some records lack a usable point in Pine Mountain Club.
+  through the Sheets cache and its point converter. Street names in the
+  Location column use the bundled street-center lookup when available. Select a
+  drain to see its reported status and location description, or use the shortcut
+  next to **Drains** in the legend to open the source sheet. The legend and
+  markers use dropdown colors from the column named **Status**, with gray when
+  the sheet provides no color. These styles are not editable in the map. The
+  layer info button warns if data or colors cannot be loaded or some records
+  lack a usable point in Pine Mountain Club.
 * **Map layers from a URL** — in the setup dialog, enter a layer title and a
   URL under **Map layers from a URL**. The app detects the URL type: Google
   Sheet URLs are added as incident sheets; GeoJSON files (public URLs, or
@@ -241,6 +250,9 @@ python scripts/fetch_addresses.py \
   --bbox 34.83,-119.20,34.88,-119.10 \
   -o addresses.json
 ```
+
+The file also holds one entry per named street, keyed by the name alone, with a
+centerpoint on that street (used by location search).
 
 Then host `addresses.json` somewhere accessible to your browser — alongside
 `index.html` on GitHub Pages is the simplest option.
@@ -388,9 +400,72 @@ sheet, and all row field values.
     (**Hide colors** / **Show colors**) to collapse or expand a layer's color
     ramp.
 
+## Published map defaults
+
+The optional `/admin` console is at the site's `admin/` path (for example,
+`/operations-map/admin/` on a project site). It requires Google sign-in and
+verified access to the configured CERT shared folder. A link to the public
+defaults file alone does not grant console access. Drive readers can inspect
+defaults; Drive editors of the defaults file can also publish. Sign-in requests
+full Google Drive access (the same scope the map uses for shared maps), because
+publishing replaces the defaults file; Drive still allows the save only for
+accounts that can edit that file.
+
+In the console, pick a preset, then:
+
+- **Edit sheets** opens the map's own **Manage Sheets** dialog on an embedded
+  preview map. **Save & Load Map** in that dialog adds the sheets, columns,
+  icons, colors, categories, severity levels, and geocoder to the draft. The
+  preview map never changes your saved map. Columns are stored by header name.
+- **Default basemap** and **Default overlays** set the basemap and the
+  third-party layers turned on when that preset is chosen. Choose the "keep"
+  options to leave each user's current choice unchanged.
+- **Review draft** validates the whole catalog and lists the changes per preset.
+- **Publish defaults** validates the draft, asks you to confirm the change list,
+  and replaces the defaults file in place, so its file ID and sharing stay the
+  same. Drive's version history keeps earlier versions if you need to roll back.
+
+Review and publishing require the embedded map's layer registry. If the editor
+map cannot load, sign out and sign in again to retry.
+
+Two admins cannot overwrite each other. The console records the file's Drive
+etag when it loads the defaults, reading the etag before and after the content
+so the etag never claims a newer version than the one loaded. Publishing sends
+that etag in an `If-Match` header, and Drive rejects the save atomically
+(HTTP 412) if anyone changed the file since, including a direct edit in Drive.
+The rejected admin keeps their draft and must sign out and in again to load the
+latest defaults before publishing. If the connection fails mid-publish, the
+console reports the outcome as unknown and also requires a reload.
+
+To configure published defaults:
+
+1. Place a JSON file matching the schema below directly in the CERT shared
+   folder. Start with `assets/disaster-modes.json` and keep the shipped mode IDs
+   unchanged.
+2. Set `folderId` (the CERT shared folder) and `fileId` in the deployed
+   `assets/map-defaults-config.json`. Include the file's `resourceKey` if needed.
+   Leave `folderId` and `fileId` empty to disable remote defaults.
+3. Grant **only the defaults file** anyone-with-link reader access. Do not make
+   the CERT folder or source sheets public; anyone who can open the folder can
+   open the console. Do not put incident rows, map snapshots, or credentials in
+   the catalog. URLs in the file are publicly visible; publishing those URLs does
+   not change permission on their sources.
+4. If needed, configure `browserApiKey` with a browser key restricted to the
+   deployed site's origins and the Google Drive API. Verify direct `/admin`
+   navigation and a signed-out map load from the actual deployment origin before
+   relying on remote defaults.
+
+Open maps check for changes every minute and when the tab regains focus.
+**Review update** previews the settings for the current preset before opening map
+setup. **Keep current map** leaves your live settings unchanged. An open Drive
+shared map is never reapplied from a startup preset. The field-team page asks you
+to reload to use updated defaults.
+
 ## Disaster preset schema
 
-The app loads `assets/disaster-modes.json` at startup. The file shape is:
+The app loads the published defaults at startup if a deployment configures them.
+If they cannot be loaded, it reports the problem and uses
+`assets/disaster-modes.json`. The file shape is:
 
 ```json
 {
@@ -487,9 +562,13 @@ Notes:
   header name rather than a fixed preset column position, so columns may be
   reordered. After the CSV header is loaded, the app resolves the name to an
   index for reading the row data and keeps the header selector for later refreshes.
+  Set `status`, `label`, `category`, or `severity` to `null` to leave that column
+  disabled ("None"); `address` is always required.
   `categoryEnabled` turns on category styling. `categoryOptions` can preload
   `{ "value", "icon", "color" }` settings for known values, which are retained
-  when category values are read from the sheet. `categorySource` is `"custom"`
+  when category values are read from the sheet. A category's color-mapping column
+  may be named with `colorMappingColumnHeader`, which takes precedence over the
+  older numeric `colorMappingColumn` once the sheet's headers are read. `categorySource` is `"custom"`
   (the default) or `"sheet"`; with `"sheet"`, categories and colors come from the
   Google Sheet and `categoryOptions` is only used if the user switches back to custom.
 * `closedStatusValues` is an optional array of case-insensitive status values that mark

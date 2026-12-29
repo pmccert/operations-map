@@ -79,6 +79,16 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     body.field-team-mode .leaflet-draw {
       display: none !important;
     }
+    body.preset-editor-mode #toolbar,
+    body.preset-editor-mode #app-update-alert,
+    body.preset-editor-mode #map-defaults-notice,
+    body.preset-editor-mode #shared-map-mode-banner,
+    body.preset-editor-mode .disaster-mode-section,
+    body.preset-editor-mode .vector-layer-section,
+    body.preset-editor-mode .leaflet-control-layers,
+    body.preset-editor-mode .leaflet-draw {
+      display: none !important;
+    }
     .fieldteam-header {
       display: flex;
       align-items: center;
@@ -1590,6 +1600,22 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       font-weight: 600;
     }
     #app-update-alert button:hover { background: #765500; }
+    #map-defaults-notice {
+      position: fixed;
+      inset: auto 12px 24px;
+      width: fit-content;
+      max-width: min(540px, calc(100vw - 24px));
+      margin-inline: auto;
+      z-index: 1100;
+      padding: 10px 14px;
+      background: #fff;
+      color: #243447;
+      border: 1px solid #b7c6d5;
+      border-radius: 5px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+      font-size: 0.875rem;
+    }
+    #map-defaults-notice p { margin: 0 0 8px; }
 
     /* ── Commit info dialog ───────────────────────────────────── */
     .commit-info-modal-box, .layer-metadata-modal-box {
@@ -1847,6 +1873,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       border: 1px solid #aaa;
       border-radius: 5px;
       box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+      position: relative;
     }
     .location-search-input {
       width: min(250px, calc(100vw - 150px));
@@ -1877,6 +1904,35 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
     .location-search-status[data-error="true"] {
       color: #b42318;
+    }
+    .location-search-suggestions {
+      position: absolute;
+      z-index: 1001;
+      top: 100%;
+      left: 0;
+      width: min(250px, calc(100vw - 150px));
+      max-height: 240px;
+      margin: 4px 0 0;
+      padding: 3px;
+      overflow-y: auto;
+      list-style: none;
+      background: rgba(255,255,255,0.98);
+      border: 1px solid #aaa;
+      border-radius: 4px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.24);
+    }
+    .location-search-suggestions[hidden] {
+      display: none;
+    }
+    .location-search-suggestion {
+      padding: 6px 8px;
+      border-radius: 3px;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    .location-search-suggestion:hover,
+    .location-search-suggestion[aria-selected="true"] {
+      background: #e8f0fe;
     }
     .toolbar-file-input { display: none; }
     .toolbar-select {
@@ -2723,8 +2779,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   </details>
   <form id="location-search-form" class="location-search-form" role="search">
     <label class="sr-only" for="location-search-input">Search for an address</label>
-    <input id="location-search-input" class="location-search-input" type="search" placeholder="Search for an address…" autocomplete="street-address" />
+    <input id="location-search-input" class="location-search-input" type="search" placeholder="Search for an address…" autocomplete="street-address" role="combobox" aria-autocomplete="list" aria-controls="location-search-suggestions" aria-expanded="false" />
     <button type="submit" class="toolbar-btn location-search-button" id="location-search-button" title="Zoom to address"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span>Search</span></button>
+    <ul id="location-search-suggestions" class="location-search-suggestions" role="listbox" hidden></ul>
   </form>
   <div id="location-search-status" class="location-search-status" role="status" aria-live="polite"></div>
 </div>
@@ -2750,6 +2807,11 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   <span>A newer version of the map is available. Reload to use it.</span>
   <button type="button" id="app-update-reload"><i class="fa-solid fa-rotate"></i> Reload</button>
 </div>
+<section id="map-defaults-notice" class="hidden" aria-label="Map defaults">
+  <p id="map-defaults-message" role="status"></p>
+  <button type="button" id="map-defaults-review" class="btn-primary hidden">Review update</button>
+  <button type="button" id="map-defaults-keep" class="btn-secondary">Dismiss</button>
+</section>
 
 <!-- PMC CERT logo and map information (lower left) -->
 <div id="map-information-control">
@@ -2866,6 +2928,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/flatgeobuf@4.4.0/dist/flatgeobuf-geojson.min.js" crossorigin="anonymous"></script>
 <script src="assets/snowplow-overlay.js"></script>
+<script src="assets/google-oauth-config.js"></script>
 
 <script>
 (function () {
@@ -2885,6 +2948,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   // Check for a newer deployed app every five minutes.
   const APP_UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
   const DISASTER_MODES_URL = 'assets/disaster-modes.json';
+  const MAP_DEFAULTS_CHECK_INTERVAL_MS = 60000; // Check once a minute while the map is open.
   const DRIVE_JSON_MIME_TYPE = 'application/json';
   const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
   const DRIVE_READONLY_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
@@ -2900,6 +2964,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   const startupModeIdFromUrl = hasStartupModeParam ? urlParams.get('startupmode') : null;
   let startupModeFromUrlIsValid = false;
   if (fieldTeamMode) document.body.classList.add('field-team-mode');
+  // The admin page embeds the map with ?preseteditor=1 to reuse Manage Sheets without saving map state.
+  const presetEditorMode = !fieldTeamMode && window.parent !== window && urlParams.get('preseteditor') === '1';
+  if (presetEditorMode) document.body.classList.add('preset-editor-mode');
   let fieldTeamSheetId = null;
   let fieldTeamAssignmentColumn = -1;
   let fieldTeamAssignmentColumnChecked = false;
@@ -3000,9 +3067,10 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
   }
 
-  const savedAppState = fieldTeamMode ? null : readAppState();
+  const savedAppState = fieldTeamMode || presetEditorMode ? null : readAppState();
   let savedGeocoderUrl = '';
   let savedGeocoderOverridden = false;
+  let localAddressesData = null;
   let disasterModes = { version: 1, defaultModeId: '', modes: [] };
   let disasterModesLoadError = '';
   let disasterModesLoadPending = true;
@@ -3013,6 +3081,11 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       : '';
   let pendingDisasterRuntime = {};
   let savedModalStateSnapshot = null;
+  let checkedDefaultsKey = '';
+  let currentDefaultsCatalog = null;
+  let startDefaultsWatcher = null;
+  let defaultsOffer = null;
+  let stagedDefaults = null;
 
   // Available incident icons: { fa: FA classes, label }
   const ICON_OPTIONS = [
@@ -3115,6 +3188,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
    * Normalize category styles shared by imported, saved, and preset sheets.
    * @pre value may be any JSON value; path is an application-generated sheet field path.
    * @post Returns categories with safe icons/colors, trimmed values and valid color mappings.
+   *       A nonblank `colorMappingColumnHeader` is kept so the mapping column can be found by name.
    *       Non-array input yields []; unusable category/mapping values remain omitted.
    * @sideEffects May add style diagnostics to warnings and log them; does not mutate input.
    */
@@ -3130,6 +3204,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
           color,
           visible: option.visible !== false,
           colorMappingColumn: Number.isInteger(option.colorMappingColumn) ? option.colorMappingColumn : null,
+          ...(typeof option.colorMappingColumnHeader === 'string' && option.colorMappingColumnHeader.trim()
+            ? { colorMappingColumnHeader: option.colorMappingColumnHeader.trim() }
+            : {}),
           colorMappings: Array.isArray(option.colorMappings)
             ? option.colorMappings.filter(mapping => mapping && typeof mapping.value === 'string')
               .map((mapping, mappingIndex) => {
@@ -4029,7 +4106,9 @@ const ALL_FA_ICONS = [
     // The Sheets cache only allows this range for Drains, excluding report and team fields.
     url.searchParams.set('range', "'Sheet1'!A1:D");
     url.searchParams.set('location_column', 'Location');
-    const statusColumn = 2; // Zero-based index of Status in the approved range.
+    const headerUrl = new URL(getAlternateCsvUrl(sheetUrl));
+    headerUrl.searchParams.set('range', 'A1:D1'); // Only the header of the approved drain range.
+    headerUrl.searchParams.set('headers', '0'); // Return row 1 as CSV data, not inferred labels.
     const [west, south, east, north] = [-119.2, 34.83, -119.1, 34.88]; // Pine Mountain Club extent from the former STAC Item.
     const icon = 'fa-solid fa-water';
     const color = '#7f8c8d';
@@ -4046,6 +4125,32 @@ const ALL_FA_ICONS = [
       return typeof value === 'string' ? value.trim() : '';
     }
 
+    /**
+     * Load dropdown chip colors for the uniquely named Status column.
+     * @pre `signal` belongs to the current overlay activation.
+     * @post Returns the palette, or empty values and colors when the header or
+     * palette cannot be read or the activation is canceled.
+     * @sideEffects Reads the public header and editor without credentials;
+     * logs header lookup failures unless the request was canceled.
+     */
+    async function loadStatusPalette(signal) {
+      try {
+        const response = await fetch(headerUrl.href, { credentials: 'omit', signal });
+        if (!response.ok) throw new Error(`Drain sheet header request failed (${response.status}).`);
+        const rows = parseCsv(await response.text());
+        if (signal.aborted) return { values: [], colors: {} };
+        const headers = rows[0]?.map(header => header.toLowerCase()) ?? [];
+        const statusColumn = headers.indexOf('status');
+        if (rows.length !== 1 || statusColumn < 0 || statusColumn !== headers.lastIndexOf('status')) {
+          throw new Error('Expected exactly one Status column in the drain sheet header.');
+        }
+        return fetchPublicSheetChipColors(spreadsheetId, gid, statusColumn, signal);
+      } catch (err) {
+        if (!signal.aborted) console.warn('Could not read the drain sheet header:', err);
+        return { values: [], colors: {} };
+      }
+    }
+
     const layer = L.geoJSON(null, {
       pointToLayer: (feature, latlng) => L.marker(latlng, {
         clusterPoint: true,
@@ -4054,8 +4159,10 @@ const ALL_FA_ICONS = [
       }),
       onEachFeature: (feature, marker) => {
         const status = drainProperty(feature, 'status');
-        const details = status ? `<br><strong>Status:</strong> ${escHtml(status)}` : '';
-        marker.bindPopup(`<div class="incident-popup"><strong>${escHtml(marker.options.title)}</strong>${details}</div>`);
+        const description = drainProperty(feature, 'location description');
+        const statusLine = status ? `<br><strong>Status:</strong> ${escHtml(status)}` : '';
+        const descriptionLine = description ? `<br><strong>Location Description:</strong> ${escHtml(description)}` : '';
+        marker.bindPopup(`<div class="incident-popup"><strong>${escHtml(marker.options.title)}</strong>${statusLine}${descriptionLine}</div>`);
       }
     });
     let request = null;
@@ -4068,7 +4175,8 @@ const ALL_FA_ICONS = [
      * failure. Missing locations and unavailable palettes are reported. Points
      * render before the optional palette request finishes. A response from a
      * previous activation never updates the layer.
-     * @sideEffects Fetches public data, updates markers, legend and layer info.
+     * @sideEffects Fetches public data and, when needed, the local address lookup;
+     * updates markers, legend and layer info.
      */
     async function load() {
       const controller = new AbortController();
@@ -4082,6 +4190,18 @@ const ALL_FA_ICONS = [
         if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
           throw new Error('Expected a drain GeoJSON FeatureCollection.');
         }
+        const streetLocations = data.features.map(feature => {
+          const location = drainProperty(feature || {}, 'location');
+          return location && !parseCoordinatePair(location) && !decodeOpenLocationCode(location) &&
+            !parseAddress(location) ? location : '';
+        });
+        if (streetLocations.some(Boolean) && !localAddressesData) {
+          await checkLocalAddresses();
+          if (request !== controller) return;
+        }
+        const streetIndex = streetLocations.some(Boolean) && localAddressesData
+          ? buildGeocoderIndex(localAddressesData)
+          : null;
         let missingLocations = 0;
         let outsideBounds = 0;
         const observedStatuses = [];
@@ -4091,23 +4211,29 @@ const ALL_FA_ICONS = [
             throw new Error(`Invalid drain feature ${index + 1}.`);
           }
           observedStatuses.push(drainProperty(feature, 'status'));
-          if (feature.geometry === null) {
-            missingLocations += 1;
-            return;
-          }
-          const position = feature?.geometry?.coordinates;
+          let position = feature?.geometry?.coordinates;
           // GeoJSON positions are longitude and latitude in degrees.
-          if (feature.geometry?.type !== 'Point' ||
+          if (feature.geometry !== null && (feature.geometry?.type !== 'Point' ||
               !Array.isArray(position) || position.length < 2 ||
               !position.every(Number.isFinite) || Math.abs(position[0]) > 180 ||
-              Math.abs(position[1]) > 90) {
+              Math.abs(position[1]) > 90)) {
             throw new Error(`Invalid point geometry in drain feature ${index + 1}.`);
+          }
+          const street = streetLocations[index] && streetIndex
+            ? geocodeStreet(streetLocations[index], streetIndex)
+            : null;
+          if (street) position = [street.lon, street.lat];
+          if (!position) {
+            missingLocations += 1;
+            return;
           }
           if (position[0] < west || position[1] < south || position[0] > east || position[1] > north) {
             outsideBounds += 1;
             return;
           }
-          mappedFeatures.push(feature);
+          mappedFeatures.push(street
+            ? { ...feature, geometry: { type: 'Point', coordinates: position } }
+            : feature);
         });
         statusColors = new Map();
         legendItems = [];
@@ -4120,7 +4246,8 @@ const ALL_FA_ICONS = [
         layer.addData({ ...data, features: mappedFeatures });
         const issues = [
           missingLocations ? `${missingLocations} without point locations` : '',
-          outsideBounds ? `${outsideBounds} outside the Pine Mountain Club bounds` : ''
+          outsideBounds ? `${outsideBounds} outside the Pine Mountain Club bounds` : '',
+          streetLocations.some(Boolean) && !streetIndex ? 'local street lookup unavailable' : ''
         ].filter(Boolean);
         warning = issues.length
           ? `Mapped ${mappedFeatures.length} of ${data.features.length} drains; ${issues.join(' and ')}.`
@@ -4130,7 +4257,7 @@ const ALL_FA_ICONS = [
         decorateThirdPartyLayerControl();
         updateLegend();
 
-        const palette = await fetchPublicSheetChipColors(spreadsheetId, gid, statusColumn, controller.signal);
+        const palette = await loadStatusPalette(controller.signal);
         if (request !== controller) return;
         statusColors = new Map();
         legendItems = [];
@@ -4146,7 +4273,7 @@ const ALL_FA_ICONS = [
         warning = issues.length
           ? `Mapped ${mappedFeatures.length} of ${data.features.length} drains; ${issues.join(' and ')}.`
           : '';
-        if (!palette.values.length) {
+        if (!Object.keys(palette.colors).length) {
           warning = [warning, 'Could not load Google Sheets status colors; showing neutral markers.'].filter(Boolean).join(' ');
         }
         decorateThirdPartyLayerControl();
@@ -6344,9 +6471,11 @@ const ALL_FA_ICONS = [
    * @pre Storage or external data may be unavailable; the fallback path remains valid.
    * @post Returns validated state or completes the operation while preserving graceful fallback behavior.
    * @sideEffects May read or write browser storage, update status, and log diagnostics.
+   *   Does nothing in preset-editor mode so the editor preview never changes the user's saved map.
    * @throws {Error} Throws/rejects only for invalid required data or unrecoverable I/O; recoverable failures are diagnosed.
    */
   function saveCustomFeatures() {
+    if (presetEditorMode) return;
     try {
       localStorage.setItem('pmc_custom_features', JSON.stringify(customFeatures));
     } catch (err) {
@@ -6365,7 +6494,6 @@ const ALL_FA_ICONS = [
   let googleAccessToken = null;
   let googleTokenExpiry = 0;
   let googleUserEmail = null;
-  const GOOGLE_OAUTH_CLIENT_ID = '737731486205-pnrigt0btu2aeqam7ulqghl37apbph3l.apps.googleusercontent.com';
   let tokenClient = null;
   let googleIdentityServicesReadyPromise = null;
 
@@ -6514,7 +6642,7 @@ const ALL_FA_ICONS = [
     }
     try {
       tokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: GOOGLE_OAUTH_CLIENT_ID,
+        client_id: window.pmcGoogleOAuthClientId,
         scope: OAUTH_SCOPES,
         callback: (resp) => {
           if (resp.error) {
@@ -6753,7 +6881,7 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
    */
   function persistAppState() {
-    if (fieldTeamMode) return;
+    if (fieldTeamMode || presetEditorMode) return;
     writeAppState({
       disasterModeId: selectedDisasterModeId,
       sheets: sheets.map(sheet => ({
@@ -10126,17 +10254,21 @@ const ALL_FA_ICONS = [
   };
 
   /**
-   * normalise street.
-   *
-   * @pre Arguments satisfy the documented shape and current application invariants hold.
-   * @post Returns the requested value or completes its state transition without weakening those invariants.
-   * @sideEffects May update application state or user-visible UI when required by the operation.
-   * @throws {Error} Throws/rejects on invalid required input; recoverable failures are reported explicitly.
+   * Normalizes a street name for indexing and lookup.
+   * @param {string} name Street name or partial street name.
+   * @pre name is a string.
+   * @post Returns lowercase, punctuation-free text with recognized abbreviations expanded;
+   *   a leading "st" before a name means "saint", while a suffix means "street".
+   * @sideEffects None.
    */
   function normaliseStreet(name) {
-    let s = name.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
-    s = s.split(' ').map(tok => STREET_ABBREVS[tok] || tok).join(' ');
-    return s;
+    const tokens = name.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().split(' ');
+    return tokens.map((token, index) => {
+      const afterDirection = index === 1 &&
+        ['n', 's', 'e', 'w', 'north', 'south', 'east', 'west'].includes(tokens[0]);
+      if (token === 'st' && index < tokens.length - 1 && (index === 0 || afterDirection)) return 'saint';
+      return STREET_ABBREVS[token] || token;
+    }).join(' ');
   }
 
   /**
@@ -10164,18 +10296,62 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Finds the bounded edit distance from input to any prefix of a known street.
+   *
+   * @param {string} input The partial or misspelled street text.
+   * @param {string} known The normalized indexed street.
+   * @param {number} maxEdits Largest edit distance worth considering.
+   * @pre Both strings are normalized and maxEdits is a non-negative integer.
+   * @post Returns the smallest distance to a prefix whose length differs from input
+   *   by at most maxEdits, or maxEdits + 1 when no such prefix is within the bound.
+   * @sideEffects None.
+   * @throws {Error} Never throws for valid string arguments and a non-negative integer bound.
+   */
+  function boundedStreetPrefixDistance(input, known, maxEdits) {
+    const maxPrefixLength = Math.min(known.length, input.length + maxEdits);
+    const minPrefixLength = Math.max(0, input.length - maxEdits);
+    let previous = Array.from({ length: maxPrefixLength + 1 }, (_, index) => index);
+
+    for (let inputIndex = 1; inputIndex <= input.length; inputIndex++) {
+      const current = new Array(maxPrefixLength + 1);
+      current[0] = inputIndex;
+      for (let knownIndex = 1; knownIndex <= maxPrefixLength; knownIndex++) {
+        current[knownIndex] = input[inputIndex - 1] === known[knownIndex - 1]
+          ? previous[knownIndex - 1]
+          : 1 + Math.min(
+            previous[knownIndex - 1],
+            previous[knownIndex],
+            current[knownIndex - 1],
+          );
+      }
+      previous = current;
+    }
+
+    let bestDistance = maxEdits + 1;
+    for (let prefixLength = minPrefixLength; prefixLength <= maxPrefixLength; prefixLength++) {
+      bestDistance = Math.min(bestDistance, previous[prefixLength]);
+    }
+    return bestDistance;
+  }
+
+  /**
    * build geocoder index.
    *
    * @pre Input has the documented primitive, array, or object shape; malformed optional values are handled explicitly.
-   * @post Returns a normalized, escaped, or validated value without mutating unrelated application state.
+   * @post Returns numbered addresses by normalised street and number; unnumbered keys are
+   *   street centerpoints, held in the returned map's `streets` property.
    * @sideEffects Normally has no side effects beyond allocation of the returned value.
    * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
    */
   function buildGeocoderIndex(addressesObj) {
     const idx = new Map();
+    idx.streets = new Map();
     for (const [address, coords] of Object.entries(addressesObj)) {
       const parsed = parseAddress(address);
-      if (!parsed) continue;
+      if (!parsed) {
+        idx.streets.set(normaliseStreet(address), { lat: coords.lat, lon: coords.lon, canonical: address });
+        continue;
+      }
       const norm = normaliseStreet(parsed.street);
       if (!idx.has(norm)) idx.set(norm, new Map());
       idx.get(norm).set(parsed.number, { lat: coords.lat, lon: coords.lon, canonical: address });
@@ -10375,6 +10551,141 @@ const ALL_FA_ICONS = [
     }
 
     return null;
+  }
+
+  /**
+   * Looks up the centerpoint of a street named without a house number.
+   *
+   * @param {string} name Street name, e.g. "Azalea Drive" or "Azalea Dr".
+   * @param {Map} [index] Optional geocoder index; defaults to the active index.
+   * @pre `index` is null or was built by `buildGeocoderIndex`.
+   * @post Returns the exact, else closest fuzzy, street centerpoint; null for numbered
+   *   addresses, unknown streets, or when no index is loaded. No state is changed.
+   */
+  function geocodeStreet(name, index = geocoderIndex) {
+    if (!index || parseAddress(name)) return null;
+
+    const normInput = normaliseStreet(name);
+    const exact = index.streets.get(normInput);
+    if (exact) return { ...exact, canonical: `${exact.canonical} (street center)`, matchType: 'street' };
+
+    if (normInput.length < 5) return null;
+
+    let bestDist = Math.max(1, Math.floor(normInput.length / 5)) + 1;
+    let best = null;
+    for (const [normKnown, entry] of index.streets) {
+      const d = levenshtein(normInput, normKnown);
+      if (d < bestDist) {
+        bestDist = d;
+        best = entry;
+      }
+    }
+    return best && { ...best, canonical: `${best.canonical} (street center)`, matchType: 'street' };
+  }
+
+  /**
+   * Finds ranked full-address suggestions from the local geocoder index.
+   *
+   * @param {string} query Partial or misspelled address entered by the user.
+   * @param {number} [limit=8] Maximum number of suggestions to return.
+   * @pre geocoderIndex, when present, contains normalized street maps of house-number entries; limit is a positive integer.
+   * @post Returns a deduplicated, canonical-address array ordered from strongest to weakest match; malformed or blank input returns an empty array.
+   * @sideEffects None.
+   * @throws {Error} Never throws for malformed optional input; invalid required index state yields an empty array.
+   */
+  function getAddressSuggestions(query, limit = 8) {
+    if (!geocoderIndex || typeof query !== 'string') return [];
+    const minApproximateStreetLength = 3; // Minimum street length for substring and fuzzy matching.
+    const trimmed = query.trim();
+    if (trimmed.length < 2) return [];
+    if (!Number.isInteger(limit) || limit < 1) return [];
+
+    const parsed = parseAddress(trimmed);
+    const rawStreet = (parsed ? parsed.street : trimmed)
+      .toLowerCase()
+      .replace(/[^a-z0-9 ]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const rawTokens = rawStreet.split(' ');
+    const finalToken = rawTokens[rawTokens.length - 1];
+    const inputStreet = normaliseStreet(rawStreet);
+    const inputStreets = [inputStreet];
+    if (STREET_ABBREVS[finalToken]) {
+      const preservedFinalToken = inputStreet.split(' ')
+        .slice(0, -1)
+        .concat(finalToken)
+        .join(' ');
+      if (preservedFinalToken !== inputStreet) inputStreets.push(preservedFinalToken);
+    }
+    const inputNumber = parsed ? parsed.number : '';
+    if (!inputStreet) return [];
+
+    const candidates = [];
+    const seen = new Set();
+    for (const [knownStreet, byNumber] of geocoderIndex) {
+      const streetDistances = new Map();
+      for (const [knownNumber, entry] of byNumber) {
+        if (!entry || typeof entry.canonical !== 'string') continue;
+        if (parsed && !knownNumber.startsWith(inputNumber)) continue;
+        if (seen.has(entry.canonical)) continue;
+        seen.add(entry.canonical);
+
+        let score = Infinity;
+        if (parsed) {
+          for (const candidateStreet of inputStreets) {
+            if (knownNumber === inputNumber && knownStreet === candidateStreet) {
+              score = Math.min(score, 0);
+            } else if (knownNumber === inputNumber && knownStreet.startsWith(candidateStreet)) {
+              score = Math.min(score, 1);
+            } else if (knownNumber === inputNumber && candidateStreet.length >= minApproximateStreetLength &&
+                       (knownStreet.includes(candidateStreet) || candidateStreet.includes(knownStreet))) {
+              score = Math.min(score, 2);
+            } else if (knownNumber.startsWith(inputNumber) && knownStreet.startsWith(candidateStreet)) {
+              score = Math.min(score, 3);
+            } else if (rawStreet.length >= minApproximateStreetLength && candidateStreet.length >= minApproximateStreetLength) {
+              const maxEdits = Math.max(1, Math.floor(candidateStreet.length / 5));
+              if (!streetDistances.has(candidateStreet)) {
+                streetDistances.set(candidateStreet, boundedStreetPrefixDistance(candidateStreet, knownStreet, maxEdits));
+              }
+              const distance = streetDistances.get(candidateStreet);
+              if (knownNumber === inputNumber && distance <= maxEdits) {
+                score = Math.min(score, 4 + distance);
+              } else if (knownNumber.startsWith(inputNumber) && distance <= maxEdits) {
+                score = Math.min(score, 8 + distance);
+              }
+            }
+          }
+          if (score === Infinity) continue;
+        } else {
+          if (/^\d+[a-z]*$/i.test(trimmed)) {
+            if (!knownNumber.startsWith(trimmed.toLowerCase())) continue;
+            score = 0;
+          } else {
+            for (const candidateStreet of inputStreets) {
+              if (knownStreet.startsWith(candidateStreet)) {
+                score = Math.min(score, 0);
+              } else if (candidateStreet.length >= minApproximateStreetLength && knownStreet.includes(candidateStreet)) {
+                score = Math.min(score, 2);
+              } else if (rawStreet.length >= minApproximateStreetLength && candidateStreet.length >= minApproximateStreetLength) {
+                const maxEdits = Math.max(1, Math.floor(candidateStreet.length / 5));
+                if (!streetDistances.has(candidateStreet)) {
+                  streetDistances.set(candidateStreet, boundedStreetPrefixDistance(candidateStreet, knownStreet, maxEdits));
+                }
+                const distance = streetDistances.get(candidateStreet);
+                if (distance <= maxEdits) score = Math.min(score, 5 + distance);
+              }
+            }
+            if (score === Infinity) continue;
+          }
+        }
+        candidates.push({ canonical: entry.canonical, score });
+      }
+    }
+
+    candidates.sort((a, b) =>
+      a.score - b.score || a.canonical.localeCompare(b.canonical)
+    );
+    return candidates.slice(0, limit).map(candidate => candidate.canonical);
   }
 
   // ── Google Geocoding fallback ────────────────────────────────────────────────
@@ -11151,8 +11462,10 @@ const ALL_FA_ICONS = [
    *
    * @pre `sheet` has column mappings and optional header-name selectors; `headerRow` is an array of header values.
    * @post Updates `sheet.headers` and `sheet.columnMapping` using unique configured header matches, preserved mappings, or auto-detection, in that order.
+   *       Category options with a `colorMappingColumnHeader` get `colorMappingColumn` set to that header's unique
+   *       index, or null when it is missing or ambiguous, so color mappings never read a different column.
    * @invariant Explicitly cleared optional mappings remain cleared unless a configured header selector resolves them.
-   * @sideEffects Updates the supplied sheet's headers and column mappings.
+   * @sideEffects Updates the supplied sheet's headers, column mappings, and category color-mapping columns.
    */
   function resolveSheetColumnMapping(sheet, headerRow) {
     const headers = cleanHeaders(headerRow);
@@ -11228,6 +11541,13 @@ const ALL_FA_ICONS = [
         ? preservedSeverity
         : detectedColumnMapping.severity
     };
+    for (const option of [...(sheet.categoryOptions || []), ...(sheet.customCategoryOptions || [])]) {
+      const mappingHeader = normalizeHeader(option && option.colorMappingColumnHeader);
+      if (!mappingHeader) continue;
+      option.colorMappingColumn = countHeaderMatches(headers, mappingHeader) === 1
+        ? headers.findIndex(header => normalizeHeader(header) === mappingHeader)
+        : null;
+    }
     return headers;
   }
 
@@ -12349,7 +12669,8 @@ const ALL_FA_ICONS = [
    *
    * @param {boolean} [resetSheetData=false] Discard the prior dataset when loading a map snapshot.
    * @pre The map and its configured sheets are initialized.
-   * @post Resolves to the result of the initial sheet fetch; subsequent fetches run at the configured polling interval.
+   * @post Resolves to the result of the initial sheet fetch; subsequent fetches run at the configured polling interval
+   *       while map setup is closed.
    * @sideEffects Resets snapshot data when requested; otherwise retains unchanged sources.
    * Reconciles removed/replaced sources and replaces the polling timer.
    * @throws This function reports initial fetch failures in its result rather than rejecting.
@@ -12362,7 +12683,7 @@ const ALL_FA_ICONS = [
     const initialFetch = fetchAndPlot();
     if (pollTimer !== null) clearInterval(pollTimer);
     if (pollIntervalMs > 0) {
-      pollTimer = setInterval(fetchAndPlot, pollIntervalMs);
+      pollTimer = setInterval(pollSheetsUnlessEditingSetup, pollIntervalMs);
     }
     return initialFetch;
   }
@@ -12382,7 +12703,7 @@ const ALL_FA_ICONS = [
       pollTimer = null;
     }
     if (pollIntervalMs > 0 && hasLoadedMap) {
-      pollTimer = setInterval(fetchAndPlot, pollIntervalMs);
+      pollTimer = setInterval(pollSheetsUnlessEditingSetup, pollIntervalMs);
     }
   }
 
@@ -12414,6 +12735,9 @@ const ALL_FA_ICONS = [
    *
    * @pre `value` is a raw or previously normalized preset sheet, or is absent.
    * @post Returns a runtime sheet with trimmed header selectors; malformed optional values use defaults.
+   *       A `null` selector for an optional column (status, label, category, severity) means the column is
+   *       disabled: it is kept as `null` and that column mapping starts as null, so header reads keep it off.
+   *       Provided headers are resolved against selectors before the sheet is used.
    *       Sheet-sourced presets keep predefined categories as custom options, not active styles.
    * @sideEffects Allocates a sheet id and records invalid style fields in the warnings Set.
    * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
@@ -12429,10 +12753,14 @@ const ALL_FA_ICONS = [
     restored.columnHeaders = value && value.columnHeaders && typeof value.columnHeaders === 'object'
       ? Object.fromEntries(
         ['address', 'status', 'label', 'category', 'severity']
-          .filter(field => typeof value.columnHeaders[field] === 'string' && value.columnHeaders[field].trim())
-          .map(field => [field, value.columnHeaders[field].trim()])
+          .filter(field => (typeof value.columnHeaders[field] === 'string' && value.columnHeaders[field].trim()) ||
+            (field !== 'address' && value.columnHeaders[field] === null))
+          .map(field => [field, value.columnHeaders[field] === null ? null : value.columnHeaders[field].trim()])
       )
       : {};
+    for (const [field, header] of Object.entries(restored.columnHeaders)) {
+      if (header === null) restored.columnMapping[field] = null;
+    }
     restored.closedStatusValues = normalizeClosedStatusValues(value && value.closedStatusValues);
     restored.closedColor = normalizeStyleColor(value ? value.closedColor : undefined, '#7F8C8D', `sheets[${index}].closedColor`, warnings);
     restored.categoryEnabled = typeof (value && value.categoryEnabled) === 'boolean'
@@ -12460,6 +12788,7 @@ const ALL_FA_ICONS = [
         .map(level => ({ value: level.value.trim(), position: Number.isFinite(Number(level.position)) ? Math.max(0, Math.min(1, Number(level.position))) : 0.5 }))
         .filter(level => level.value);
     }
+    if (restored.headers) resolveSheetColumnMapping(restored, restored.headers);
     restored.csvUrl = toCsvUrl(restored.rawUrl);
     return restored;
   }
@@ -13293,6 +13622,7 @@ const ALL_FA_ICONS = [
   const locationSearchInput = document.getElementById('location-search-input');
   const locationSearchButton = document.getElementById('location-search-button');
   const locationSearchStatus = document.getElementById('location-search-status');
+  const locationSearchSuggestions = document.getElementById('location-search-suggestions');
   const submitBtn           = document.getElementById('sheet-submit');
   const sheetCancelBtn      = document.getElementById('sheet-modal-cancel');
   const sheetCloseBtn       = document.getElementById('sheet-modal-close');
@@ -13300,7 +13630,6 @@ const ALL_FA_ICONS = [
 
   let hasLocalAddresses  = false;
   let isOverridden       = false;
-  let localAddressesData = null;
   let savedSheetsSnapshot = null;
   let activeCategoryColorMappingSheet = null;
   let activeCategoryColorMappingOption = null;
@@ -13655,6 +13984,14 @@ const ALL_FA_ICONS = [
       if (!activeCategoryColorMappingSheet || !activeCategoryColorMappingOption) return;
       const column = parseInt(categoryColorMappingColumn.value, 10);
       activeCategoryColorMappingOption.colorMappingColumn = column >= 0 ? column : null;
+      const columnHeader = column >= 0 && Array.isArray(activeCategoryColorMappingSheet.headers)
+        ? String(activeCategoryColorMappingSheet.headers[column] || '').trim()
+        : '';
+      if (columnHeader) {
+        activeCategoryColorMappingOption.colorMappingColumnHeader = columnHeader;
+      } else {
+        delete activeCategoryColorMappingOption.colorMappingColumnHeader;
+      }
       activeCategoryColorMappingOption.colorMappings = [];
       refreshSheetMarkerStyles(activeCategoryColorMappingSheet);
       refreshCategoryColorMappingValues(activeCategoryColorMappingSheet, activeCategoryColorMappingOption);
@@ -13761,6 +14098,7 @@ const ALL_FA_ICONS = [
       button.appendChild(titleSpan);
       button.appendChild(descriptionSpan);
       button.addEventListener('click', function () {
+        stagedDefaults = null;
         applyDisasterModeSelection(mode.id);
       });
       disasterModePicker.appendChild(button);
@@ -13809,7 +14147,26 @@ const ALL_FA_ICONS = [
     if (!response.ok) {
       throw new Error(`HTTP ${response.status} loading ${DISASTER_MODES_URL}`);
     }
-    disasterModes = normalizeDisasterModesData(await response.json());
+    const baseline = await response.json();
+    let catalog = baseline;
+    try {
+      const defaults = await import('./assets/map-defaults.mjs');
+      const config = await defaults.readDefaultsConfig();
+      if (config) {
+        const layerNames = { baseLayers: Object.keys(baseLayers), overlays: Object.keys(thirdPartyLayers) };
+        try {
+          catalog = await defaults.readPublishedCatalog(config, baseline, layerNames);
+        } catch (error) {
+          showDefaultsNotice(`Published map defaults are unavailable. Using bundled presets. ${error.message}`);
+        }
+        currentDefaultsCatalog = catalog;
+        checkedDefaultsKey = defaults.contentKey(catalog);
+        if (!presetEditorMode) startDefaultsWatcher = () => watchMapDefaults(defaults, config, baseline, layerNames);
+      }
+    } catch (error) {
+      showDefaultsNotice(`Could not check for published map defaults. Using bundled presets. ${error.message}`);
+    }
+    disasterModes = normalizeDisasterModesData(catalog);
     disasterModesLoadError = '';
     const startupModeFromUrl = hasStartupModeParam
       ? disasterModes.modes.find(mode => mode.id === startupModeIdFromUrl)
@@ -13833,6 +14190,197 @@ const ALL_FA_ICONS = [
       startupModeFromUrlIsValid ? {} : buildRuntimeConfigFromSavedState(savedAppState)
     );
     renderDisasterModePicker();
+  }
+
+  /** Shows an independent defaults status and only enables review for a current offer. */
+  function showDefaultsNotice(message, canReview = false) {
+    document.getElementById('map-defaults-message').textContent = message;
+    document.getElementById('map-defaults-review').classList.toggle('hidden', !canReview);
+    document.getElementById('map-defaults-keep').textContent = canReview ? 'Keep current map' : 'Dismiss';
+    document.getElementById('map-defaults-notice').classList.toggle('hidden', !message);
+  }
+
+  /**
+   * Monitors the canonical catalog without overlapping requests. Successful updates refresh
+   * future setup choices; only an updated, selected local preset produces a review action.
+   * Neither refresh failures nor catalog changes mutate the live map.
+   * `layerNames` lists the map's basemap and overlay names; catalogs naming other layers are ignored.
+   */
+  function watchMapDefaults(defaults, config, baseline, layerNames) {
+    let inFlight = false;
+    async function check() {
+      if (inFlight || document.hidden) return;
+      inFlight = true;
+      try {
+        const next = await defaults.readPublishedCatalog(config, baseline, layerNames);
+        const key = defaults.contentKey(next);
+        if (key === checkedDefaultsKey) return;
+        const modeId = savedModalStateSnapshot?.selectedDisasterModeId ?? selectedDisasterModeId;
+        const previousPreset = defaultsOffer?.modeId === modeId
+          ? defaultsOffer.previousPreset
+          : currentDefaultsCatalog.modes.find(mode => mode.id === modeId)?.preset;
+        const nextMode = next.modes.find(mode => mode.id === modeId);
+        disasterModes = normalizeDisasterModesData(next);
+        currentDefaultsCatalog = next;
+        checkedDefaultsKey = key;
+        renderDisasterModePicker();
+        defaultsOffer = null;
+        if (fieldTeamMode) {
+          showDefaultsNotice('New map defaults are available. Reload this page to use them.');
+        } else if (!mapIsReadOnly && !sharedMapState.fileId && nextMode &&
+                   defaults.contentKey(previousPreset) !== defaults.contentKey(nextMode.preset)) {
+          defaultsOffer = { key, modeId, previousPreset, nextMode };
+          showDefaultsNotice(`New defaults are available for ${nextMode.label}.`, true);
+        } else {
+          showDefaultsNotice('');
+        }
+      } catch (error) {
+        console.warn('Could not refresh published map defaults:', error);
+      } finally {
+        inFlight = false;
+      }
+    }
+    window.addEventListener('focus', check);
+    window.setInterval(check, MAP_DEFAULTS_CHECK_INTERVAL_MS);
+  }
+
+  /**
+   * Converts a runtime sheet into the published preset sheet shape.
+   *
+   * @pre `sheet` is a runtime sheet created by createSheet/normalizePresetSheet.
+   * @post Returns plain JSON with column choices stored by header name, so presets survive
+   *       column reordering. When the sheet's headers have not been read (for example, an
+   *       unreadable private sheet), column indexes are only placeholders, so the configured
+   *       header names are kept unchanged. Once headers are known, optional columns set to none are
+   *       omitted, except status and label, which are exported as `null` because they otherwise
+   *       default to placeholder columns; a selected column whose header is blank keeps its configured name.
+   *       Category color-mapping columns also gain `colorMappingColumnHeader` when their header is known;
+   *       the numeric `colorMappingColumn` is kept for older readers.
+   *       Runtime sheet IDs are omitted so each map allocates its own unique IDs.
+   *       Sheet-sourced category styles are exported as the preset's predefined styles.
+   * @sideEffects None.
+   */
+  function exportPresetSheet(sheet) {
+    const columnHeaders = {};
+    const headersKnown = Array.isArray(sheet.headers);
+    for (const field of ['address', 'status', 'label', 'category', 'severity']) {
+      const index = sheet.columnMapping[field];
+      const configured = typeof sheet.columnHeaders?.[field] === 'string' ? sheet.columnHeaders[field].trim() : '';
+      const header = headersKnown && Number.isInteger(index) ? sheet.headers[index] : undefined;
+      if (typeof header === 'string' && header.trim()) {
+        columnHeaders[field] = header.trim();
+      } else if (configured && (!headersKnown || index !== null)) {
+        columnHeaders[field] = configured;
+      } else if (index === null && (field === 'status' || field === 'label')) {
+        // Status and label default to placeholder columns, so "None" must be stored explicitly.
+        columnHeaders[field] = null;
+      }
+    }
+    const categoryOptions = (sheet.categorySource === 'sheet'
+      ? sheet.customCategoryOptions || []
+      : sheet.categoryOptions || []).map(option => {
+      const index = option.colorMappingColumn;
+      const header = headersKnown && Number.isInteger(index) ? String(sheet.headers[index] || '').trim() : '';
+      return header ? { ...option, colorMappingColumnHeader: header } : option;
+    });
+    return cloneJson({
+      name: sheet.name,
+      rawUrl: sheet.rawUrl || '',
+      columnHeaders,
+      closedStatusValues: sheet.closedStatusValues,
+      closedColor: sheet.closedColor,
+      icon: sheet.icon,
+      color: sheet.color,
+      categoryEnabled: sheet.categoryEnabled === true,
+      categorySource: normalizeCategorySource(sheet.categorySource),
+      categoryOptions,
+      severityEnabled: sheet.severityEnabled === true,
+      severityLevels: sheet.severityLevels || []
+    });
+  }
+
+  /**
+   * Loads a preset into the embedded editor map and plots its sheets.
+   *
+   * @pre Preset editor mode is active, startup initialization finished, and `preset` matches the
+   *      disaster-mode preset schema.
+   * @post Sheets, geocoder settings, and the preset's map runtime replace the editor map's state.
+   *       Resolves to handleSubmit's result; failures are shown in the Manage Sheets dialog.
+   * @sideEffects Replaces editor map sheets and layers; never writes saved map state.
+   */
+  function loadPresetForEditing(preset) {
+    if (!presetEditorMode) throw new Error('Preset editing is only available in the admin editor.');
+    sheets = preset.sheets.map((sheet, index) => normalizePresetSheet(sheet, index));
+    pendingDisasterRuntime = cloneJson(buildRuntimeConfigFromPreset(preset));
+    savedGeocoderUrl = preset.geocoder && typeof preset.geocoder.url === 'string' ? preset.geocoder.url : '';
+    savedGeocoderOverridden = Boolean(preset.geocoder && preset.geocoder.useLocalFile === false);
+    isOverridden = savedGeocoderOverridden;
+    geocoderInput.value = savedGeocoderOverridden ? savedGeocoderUrl : '';
+    geocoderIndex = null;
+    renderSheetsModal();
+    updateGeocoderUi();
+    clearError();
+    return handleSubmit({ presetEditorLoad: true, resetSheetData: true });
+  }
+
+  /**
+   * Publishes the preset editor API to the same-origin admin page.
+   *
+   * @pre Preset editor mode is active and startup initialization finished.
+   * @post `window.pmcPresetEditor` exposes the map's basemap and overlay names plus preset
+   *       load/export/preview operations, and `pmc-preset-editor-ready` is dispatched.
+   * @sideEffects Defines a frozen window property and dispatches a window event.
+   */
+  function exposePresetEditor() {
+    window.pmcPresetEditor = Object.freeze({
+      baseLayerNames: Object.freeze(Object.keys(baseLayers)),
+      thirdPartyLayerNames: Object.freeze(Object.keys(thirdPartyLayers)),
+      loadPreset: loadPresetForEditing,
+      exportPreset: () => ({
+        sheets: sheets.map(exportPresetSheet),
+        geocoder: {
+          url: savedGeocoderOverridden ? savedGeocoderUrl : '',
+          useLocalFile: !savedGeocoderOverridden
+        }
+      }),
+      previewRuntime(runtimeConfig) {
+        pendingDisasterRuntime = Object.assign(cloneJson(pendingDisasterRuntime), cloneJson(runtimeConfig));
+        applyDisasterRuntimeConfig(runtimeConfig);
+      },
+      openSheets: openSheetModal
+    });
+    window.dispatchEvent(new Event('pmc-preset-editor-ready'));
+  }
+
+  /** Previews the exact offered preset and stages it in setup only after explicit confirmation. */
+  function reviewMapDefaults() {
+    const offer = defaultsOffer;
+    if (!offer || mapIsReadOnly || sharedMapState.fileId) {
+      showDefaultsNotice('This map cannot apply a published preset.');
+      return;
+    }
+    if (!sheetModal.classList.contains('hidden')) {
+      showDefaultsNotice('Close map setup before reviewing the updated preset.', true);
+      return;
+    }
+    if (offer.modeId !== selectedDisasterModeId) {
+      defaultsOffer = null;
+      showDefaultsNotice('The selected preset changed. The latest defaults are available in map setup.');
+      return;
+    }
+    const preset = offer.nextMode.preset;
+    const changes = [
+      `Sheet setup: ${preset.sheets.map(sheet => sheet.name).join(', ') || 'no sheets'}`,
+      `Geocoder: ${preset.geocoder?.useLocalFile === false ? preset.geocoder.url : 'bundled address lookup'}`
+    ];
+    if (preset.baseLayer) changes.push(`Base map: ${preset.baseLayer}`);
+    if (preset.enabledThirdPartyLayers) changes.push(`Overlays: ${preset.enabledThirdPartyLayers.join(', ') || 'none'}`);
+    if (preset.mapView) changes.push(`Map view: ${preset.mapView.lat}, ${preset.mapView.lng} (zoom ${preset.mapView.zoom})`);
+    if (!window.confirm(`Review updated ${offer.nextMode.label} defaults:\n\n${changes.join('\n')}\n\nContinue to map setup to review and save these settings?`)) return;
+    openSheetModal();
+    stagedDefaults = offer;
+    applyDisasterModeSelection(offer.modeId);
+    showDefaultsNotice('');
   }
 
   /**
@@ -14631,6 +15179,7 @@ const ALL_FA_ICONS = [
    */
   async function handleLocationSearch(event) {
     event.preventDefault();
+    closeLocationSearchSuggestions();
     const address = locationSearchInput.value.trim();
     locationSearchStatus.textContent = '';
     delete locationSearchStatus.dataset.error;
@@ -14646,7 +15195,7 @@ const ALL_FA_ICONS = [
     locationSearchForm.setAttribute('aria-busy', 'true');
     locationSearchStatus.textContent = 'Searching…';
     try {
-      const location = geocode(address) || await googleGeocode(address, {});
+      const location = geocode(address) || geocodeStreet(address) || await googleGeocode(address, {});
       if (!location ||
           !Number.isFinite(location.lat) ||
           !Number.isFinite(location.lon) ||
@@ -14674,6 +15223,139 @@ const ALL_FA_ICONS = [
     }
   }
 
+  let activeLocationSearchSuggestion = -1;
+
+  /**
+   * Closes the location-search suggestion list and resets its keyboard selection.
+   *
+   * @pre The location-search input and suggestion list elements exist.
+   * @post The list is hidden and `aria-expanded`/active-descendant state is cleared.
+   * @sideEffects Updates DOM attributes and hidden state only.
+   * @throws {Error} Never throws for malformed UI state.
+   */
+  function closeLocationSearchSuggestions() {
+    activeLocationSearchSuggestion = -1;
+    locationSearchSuggestions.replaceChildren();
+    locationSearchSuggestions.hidden = true;
+    locationSearchInput.setAttribute('aria-expanded', 'false');
+    locationSearchInput.removeAttribute('aria-activedescendant');
+  }
+
+  /**
+   * Updates the visual and ARIA selection for the location-search suggestion list.
+   *
+   * @param {number} index Index of the option to select, or -1 to clear selection.
+   * @pre The suggestion list contains one option element per rendered match.
+   * @post Exactly the selected option has aria-selected=true and the input points to it through aria-activedescendant.
+   * @sideEffects Mutates suggestion option attributes and scroll position.
+   * @throws {Error} Ignores out-of-range indices.
+   */
+  function setActiveLocationSearchSuggestion(index) {
+    const options = Array.from(locationSearchSuggestions.querySelectorAll('[role="option"]'));
+    if (!options.length) {
+      activeLocationSearchSuggestion = -1;
+      locationSearchInput.removeAttribute('aria-activedescendant');
+      return;
+    }
+    if (!Number.isInteger(index) || index < 0 || index >= options.length) index = -1;
+    activeLocationSearchSuggestion = index;
+    options.forEach((option, optionIndex) => {
+      option.setAttribute('aria-selected', optionIndex === index ? 'true' : 'false');
+    });
+    if (index >= 0) {
+      const activeOption = options[index];
+      locationSearchInput.setAttribute('aria-activedescendant', activeOption.id);
+      activeOption.scrollIntoView({ block: 'nearest' });
+    } else {
+      locationSearchInput.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  /**
+   * Selects a canonical address suggestion and starts the existing location search.
+   *
+   * @param {string} canonical Canonical address text from addresses.json.
+   * @pre canonical is a nonblank address string.
+   * @post The input contains canonical and the existing submit workflow is requested.
+   * @sideEffects Updates the input and dispatches a form submit request.
+   * @throws {Error} Ignores malformed blank addresses.
+   */
+  function chooseLocationSearchSuggestion(canonical) {
+    if (typeof canonical !== 'string' || !canonical.trim()) return;
+    locationSearchInput.value = canonical;
+    closeLocationSearchSuggestions();
+    locationSearchForm.requestSubmit();
+  }
+
+  /**
+   * Renders live local-address suggestions for the current search text.
+   *
+   * @param {string} query Current search input value.
+   * @pre The geocoder index may be null until addresses.json loads.
+   * @post A bounded accessible listbox is shown for usable matches and hidden otherwise.
+   * @sideEffects Creates suggestion DOM nodes and updates ARIA expanded state.
+   * @throws {Error} Never throws for malformed input or missing geocoder data.
+   */
+  function renderLocationSearchSuggestions(query) {
+    const matches = getAddressSuggestions(query);
+    closeLocationSearchSuggestions();
+    if (!matches.length) return;
+
+    matches.forEach((canonical, index) => {
+      const option = document.createElement('li');
+      option.id = `location-search-suggestion-${index}`;
+      option.className = 'location-search-suggestion';
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+      option.textContent = canonical;
+      option.addEventListener('mousedown', event => event.preventDefault());
+      option.addEventListener('click', () => chooseLocationSearchSuggestion(canonical));
+      locationSearchSuggestions.appendChild(option);
+    });
+    locationSearchSuggestions.hidden = false;
+    locationSearchInput.setAttribute('aria-expanded', 'true');
+  }
+
+  locationSearchInput.addEventListener('input', () => {
+    renderLocationSearchSuggestions(locationSearchInput.value);
+  });
+
+  locationSearchInput.addEventListener('keydown', event => {
+    const options = locationSearchSuggestions.querySelectorAll('[role="option"]');
+    if (event.key === 'Tab') {
+      closeLocationSearchSuggestions();
+      return;
+    }
+    if (event.key === 'Escape') {
+      if (!locationSearchSuggestions.hidden) {
+        event.preventDefault();
+        closeLocationSearchSuggestions();
+      }
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (!options.length) return;
+      event.preventDefault();
+      const direction = event.key === 'ArrowDown' ? 1 : -1;
+      const nextIndex = activeLocationSearchSuggestion < 0
+        ? (direction > 0 ? 0 : options.length - 1)
+        : (activeLocationSearchSuggestion + direction + options.length) % options.length;
+      setActiveLocationSearchSuggestion(nextIndex);
+      return;
+    }
+    if (event.key === 'Enter' && activeLocationSearchSuggestion >= 0) {
+      const selected = options[activeLocationSearchSuggestion];
+      if (selected) {
+        event.preventDefault();
+        chooseLocationSearchSuggestion(selected.textContent);
+      }
+    }
+  });
+
+  document.addEventListener('pointerdown', event => {
+    if (!locationSearchForm.contains(event.target)) closeLocationSearchSuggestions();
+  });
+
   locationSearchForm.addEventListener('submit', handleLocationSearch);
 
   /**
@@ -14697,6 +15379,15 @@ const ALL_FA_ICONS = [
     if (disasterModesLoadPending) {
       showError('Disaster modes are still loading. Please wait a moment and try again.');
       return { success: false };
+    }
+    if (allowReadOnly) stagedDefaults = null;
+    const defaultsToApply = stagedDefaults;
+    if (defaultsToApply && (defaultsToApply.key !== checkedDefaultsKey || sharedMapState.fileId)) {
+      showError('The offered map defaults are no longer current. Close setup and review the latest update.');
+      return { success: false };
+    }
+    if (defaultsToApply && submitBtn.disabled) {
+      return { success: false, message: 'Map setup is already loading.' };
     }
     clearError();
     submitBtn.disabled = true;
@@ -14723,10 +15414,9 @@ const ALL_FA_ICONS = [
       }
     }
 
+    let nextGeocoderIndex = geocoderIndex;
     if (configuredSheets.length > 0) {
       const customGeocoderUrl = geocoderInput.value.trim();
-      savedGeocoderUrl = customGeocoderUrl;
-      savedGeocoderOverridden = isOverridden;
       let geocoderUrl = customGeocoderUrl;
       if (!geocoderUrl) {
         if (hasLocalAddresses) {
@@ -14742,7 +15432,7 @@ const ALL_FA_ICONS = [
       submitBtn.textContent = 'Loading geocoder…';
 
       try {
-        if (!geocoderIndex) {
+        if (!geocoderIndex || defaultsToApply) {
           let addressesObj;
           if (geocoderUrl === 'addresses.json' && localAddressesData) {
             addressesObj = localAddressesData;
@@ -14751,8 +15441,8 @@ const ALL_FA_ICONS = [
             if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching addresses.json`);
             addressesObj = await resp.json();
           }
-          geocoderIndex = buildGeocoderIndex(addressesObj);
-          console.log(`Geocoder loaded: ${geocoderIndex.size} unique streets.`);
+          nextGeocoderIndex = buildGeocoderIndex(addressesObj);
+          console.log(`Geocoder loaded: ${nextGeocoderIndex.size} unique streets.`);
         }
       } catch (err) {
         showError(`Could not load geocoder: ${err.message}`);
@@ -14761,8 +15451,21 @@ const ALL_FA_ICONS = [
         return { success: false };
       }
     }
-
+    // Header detection and geocoder loading can outlast an offer, so recheck before applying it.
+    if (defaultsToApply && (stagedDefaults !== defaultsToApply ||
+        defaultsToApply.key !== checkedDefaultsKey || sharedMapState.fileId)) {
+      showError('The offered map defaults are no longer current. Close setup and review the latest update.');
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Save & Load Map';
+      return { success: false };
+    }
     submitBtn.disabled = false;
+    geocoderIndex = nextGeocoderIndex;
+    // The preset editor exports the accepted geocoder even when the preset has no sheets.
+    if (configuredSheets.length > 0 || presetEditorMode) {
+      savedGeocoderUrl = geocoderInput.value.trim();
+      savedGeocoderOverridden = isOverridden;
+    }
     hasLoadedMap = true;
     applyDisasterRuntimeConfig(pendingDisasterRuntime);
     savedSheetsSnapshot = JSON.parse(JSON.stringify(sheets));
@@ -14774,7 +15477,7 @@ const ALL_FA_ICONS = [
       pendingDisasterRuntime: cloneJson(pendingDisasterRuntime)
     };
     persistAppState();
-    if (!options.skipSharedWrite) syncSharedMapAfterLocalChange('submit');
+    if (!options.skipSharedWrite && !defaultsToApply) syncSharedMapAfterLocalChange('submit');
     submitBtn.textContent = 'Save & Load Map';
     sheetCancelBtn.classList.remove('hidden');
     if (sheetCloseBtn) sheetCloseBtn.classList.remove('hidden');
@@ -14787,6 +15490,13 @@ const ALL_FA_ICONS = [
     if (!result.success) {
       sheetModal.classList.remove('hidden');
       showError(result.message);
+    } else if (defaultsToApply && stagedDefaults === defaultsToApply) {
+      stagedDefaults = null;
+      if (defaultsOffer === defaultsToApply) defaultsOffer = null;
+    }
+    // The configuration is applied even when preview loading fails, so the editor still receives it.
+    if (presetEditorMode && options.presetEditorLoad !== true) {
+      window.dispatchEvent(new Event('pmc-preset-sheets-saved'));
     }
     return result;
   }
@@ -14828,6 +15538,19 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Runs one timer-driven refresh unless map setup holds an unsaved sheet draft.
+   *
+   * @pre `sheetModal` is initialized; while it is visible, `sheets` may be a draft.
+   * @post Returns the `fetchAndPlot` result, or a skipped success without reconciling or fetching drafts.
+   * @sideEffects Same as `fetchAndPlot` when setup is closed; none while setup is open.
+   * @throws This function reports fetch failures in its result rather than rejecting.
+   */
+  function pollSheetsUnlessEditingSetup() {
+    if (!sheetModal.classList.contains('hidden')) return Promise.resolve({ success: true, skipped: true });
+    return fetchAndPlot();
+  }
+
+  /**
    * cancel sheet modal.
    *
    * @pre Arguments satisfy the documented shape and current application invariants hold.
@@ -14837,6 +15560,10 @@ const ALL_FA_ICONS = [
    * @throws {Error} Unexpected restoration failures reject; refresh failures use the existing status UI.
    */
   function cancelSheetModal() {
+    if (stagedDefaults && defaultsOffer === stagedDefaults) {
+      showDefaultsNotice(`New defaults are available for ${stagedDefaults.nextMode.label}.`, true);
+    }
+    stagedDefaults = null;
     sheetModalSessionToken += 1;
     const sheetsToReplot = [];
     if (savedVectorLayersSnapshot) {
@@ -14885,6 +15612,11 @@ const ALL_FA_ICONS = [
   }
 
   submitBtn.addEventListener('click', handleSubmit);
+  document.getElementById('map-defaults-review').addEventListener('click', reviewMapDefaults);
+  document.getElementById('map-defaults-keep').addEventListener('click', () => {
+    defaultsOffer = null;
+    showDefaultsNotice('');
+  });
   sheetCancelBtn.addEventListener('click', cancelSheetModal);
   if (sheetCloseBtn) {
     sheetCloseBtn.addEventListener('click', cancelSheetModal);
@@ -14911,17 +15643,17 @@ const ALL_FA_ICONS = [
   let shouldAutoLoadMapState = false;
   const startupInitializationPromise = loadDisasterModes()
     .then(function () {
-      shouldAutoLoadMapState = !openedFromSharedMapUrl && (startupModeFromUrlIsValid ||
+      shouldAutoLoadMapState = !presetEditorMode && !openedFromSharedMapUrl && (startupModeFromUrlIsValid ||
         !hasSavedSheetsState ||
         Boolean(savedAppState && (sheets.length === 0 || sheets.some(sheet => sheet.rawUrl))));
-      if (fieldTeamMode) {
+      if (fieldTeamMode || presetEditorMode) {
         renderDisasterModePicker();
       } else if (startupModeFromUrlIsValid || !hasSavedSheetsState) {
         applyDisasterModeSelection(selectedDisasterModeId);
       } else {
         renderDisasterModePicker();
       }
-      if (!fieldTeamMode && !shouldAutoLoadMapState && !openedFromSharedMapUrl) {
+      if (!fieldTeamMode && !presetEditorMode && !shouldAutoLoadMapState && !openedFromSharedMapUrl) {
         openSheetModal();
       }
     })
@@ -14929,6 +15661,7 @@ const ALL_FA_ICONS = [
     .then(async function () {
       disasterModesLoadPending = false;
       if (fieldTeamMode) return initializeFieldTeamPage(localAddressesData);
+      if (presetEditorMode) return exposePresetEditor();
       if (shouldAutoLoadMapState) {
         const result = await handleSubmit();
         if (!result.success) {
@@ -14948,6 +15681,7 @@ const ALL_FA_ICONS = [
     })
     .finally(function () {
       disasterModesLoadPending = false;
+      if (startDefaultsWatcher) startDefaultsWatcher();
     });
 
   // ── Toolbar: Manage Sheets ────────────────────────────────────
@@ -15221,7 +15955,7 @@ const ALL_FA_ICONS = [
     customFeatures.push(feature);
     openCustomFeatureEditor(feature.id, layer);
   });
-  if (!fieldTeamMode) {
+  if (!fieldTeamMode && !presetEditorMode) {
     loadCustomFeatures();
     renderAllCustomFeatures();
   }

@@ -30,7 +30,7 @@ test('local or preview pages and embedded production documents do not load Analy
 });
 
 test('each site entry point loads the common tag and configures one sanitized pageview', () => {
-  for (const page of ['index.html', 'fieldteam/index.html', 'public/index.html', 'public/snowplow/index.html']) {
+  for (const page of ['index.html', 'admin/index.html', 'fieldteam/index.html', 'public/index.html', 'public/snowplow/index.html']) {
     const html = readFileSync(new URL(page, siteRoot), 'utf8');
     const sources = [...html.matchAll(/<script async src="([^"]*analytics\.js)"><\/script>/g)];
     assert.equal(sources.length, 1, page);
