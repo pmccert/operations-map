@@ -4,17 +4,38 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const declarations = ['createDrainsOverlay', 'escHtml', 'parseGoogleSheetDetails', 'normalizeHexColor']
-  .map(name => html.match(new RegExp(`^  function ${name}\\([^]*?^  }`, 'm'))[0]);
-const palette = {
-  values: ['Free Flowing', 'Blocked', 'Not Checked'],
-  colors: { 'free flowing': '#11734b', blocked: '#b10202' }
-};
+const declarations = [
+  'createDrainsOverlay', 'escHtml', 'parseGoogleSheetDetails', 'normalizeHexColor',
+  'getAlternateCsvUrl', 'parseCsv',
+  'fetchPublicSheetChipColors', 'parseGoogleSheetsBootstrap', 'parseGoogleSheetsChipPalette',
+  'parseGoogleSheetsColumnChipPalette'
+].map(name => html.match(new RegExp(`^  (?:async )?function ${name}\\([^]*?^  }`, 'm'))[0]);
 const point = (coordinates, properties = {}) => ({
   type: 'Feature', geometry: { type: 'Point', coordinates }, properties
 });
 const collection = (...features) => ({ type: 'FeatureCollection', features });
 const flush = () => new Promise(resolve => setImmediate(resolve));
+
+/**
+ * Build a public Sheets editor response for the given zero-based Status column.
+ * @returns {string} HTML with dropdown choices and packed chip colors.
+ */
+function drainsEditorHtml(statusColumn) {
+  const validation = {
+    1: 24,
+    2: ['Free Flowing', 'Blocked', 'Not Checked'].map(label => [[{ 5: [null, [2, label]] }]]),
+    6: [
+      [[{ 2: [2, 'Free Flowing'] }], [2, 0x11734b]],
+      [[{ 2: [2, 'Blocked'] }], [2, 0xb10202]]
+    ]
+  };
+  const grid = [];
+  grid[3] = [[]];
+  grid[3][0][8] = [];
+  grid[3][0][8][2] = [[statusColumn, null, [validation]]];
+  const bootstrap = { gridId: 0, changes: { topsnapshot: [[null, JSON.stringify(grid)]] } };
+  return `<script>var bootstrapData = ${JSON.stringify(bootstrap)};</script>`;
+}
 
 /**
  * Run the actual overlay with controlled fetch responses and observable markers.
@@ -24,19 +45,17 @@ function harness() {
   const requests = [];
   const markers = [];
   const warnings = [];
-  const paletteRequests = [];
   const legends = [];
   const context = {
     AbortController, URL,
-    console: { error() {} },
+    console: { error() {}, warn() {} },
     fetch: (url, { signal }) => new Promise(resolve => {
       requests.push({
         url, signal,
-        respond: (body, status = 200) => resolve({ ok: status === 200, status, json: async () => body })
+        respond: (body, status = 200) => resolve({
+          ok: status === 200, status, json: async () => body, text: async () => body
+        })
       });
-    }),
-    fetchPublicSheetChipColors: (spreadsheetId, gid, column, signal) => new Promise(resolve => {
-      paletteRequests.push({ spreadsheetId, gid, column, signal, respond: resolve });
     }),
     decorateThirdPartyLayerControl() { warnings.push(config.loadWarning.summary); },
     updateLegend() { legends.push(Array.from(config.legendItems, item => ({ ...item }))); },
@@ -63,11 +82,11 @@ function harness() {
     }
   };
   const config = vm.runInNewContext(`${declarations.join('\n')}\ncreateDrainsOverlay()`, context);
-  return { config, events: config.layer.events, markers, requests, warnings, paletteRequests, legends };
+  return { config, events: config.layer.events, markers, requests, warnings, legends };
 }
 
 test('Drains loads the approved range and uses Sheets status colors in markers and legend', async () => {
-  const { config, events, markers, requests, paletteRequests, legends } = harness();
+  const { config, events, markers, requests, legends } = harness();
   assert.equal(config.activated, false);
   assert.equal(requests.length, 0);
   const loading = events.add();
@@ -80,19 +99,28 @@ test('Drains loads the approved range and uses Sheets status colors in markers a
     range: "'Sheet1'!A1:D", location_column: 'Location'
   });
   requests[0].respond(collection(
-    point([-119.16, 34.85], { Name: 'Drain: <One>', ' status ': ' FREE FLOWING ' }),
+    point([-119.16, 34.85], {
+      Name: 'Drain: <One>', ' status ': ' FREE FLOWING ',
+      ' LOCATION Description ': ' Below <bridge> & beside the road '
+    }),
     { type: 'Feature', geometry: null, properties: { Name: 'Drain: Unlocated' } },
     point([-88, 42], { Name: 'Drain: Outside Pine Mountain Club bounds' }),
-    point([-119.17, 34.86], { Status: '<Unknown>' }),
+    point([-119.17, 34.86], { Status: '<Unknown>', 'Location Description': '  ' }),
     point([-119.18, 34.87])
   ));
   await flush();
-  assert.equal(paletteRequests[0].spreadsheetId, sheetId);
-  assert.equal(paletteRequests[0].gid, Number(sheet.searchParams.get('gid')));
-  assert.equal(paletteRequests[0].column, 2);
+  const headerUrl = new URL(requests[1].url);
+  assert.equal(headerUrl.origin, sheet.origin);
+  assert.equal(headerUrl.pathname, `/spreadsheets/d/${sheetId}/gviz/tq`);
+  assert.deepEqual(Object.fromEntries(headerUrl.searchParams), {
+    tqx: 'out:csv', gid: '0', range: 'A1:D1', headers: '0'
+  });
   assert.deepEqual(markers.map(marker => marker.latlng), [[34.85, -119.16], [34.86, -119.17], [34.87, -119.18]]);
   assert.ok(markers.every(marker => marker.options.icon.color === config.color));
-  paletteRequests[0].respond(palette);
+  requests[1].respond('"Name","Status","Location Description","Location"');
+  await flush();
+  assert.equal(requests[2].url, sheet.href);
+  requests[2].respond(drainsEditorHtml(1));
   await loading;
   assert.deepEqual(markers.map(marker => marker.latlng), [[34.85, -119.16], [34.86, -119.17], [34.87, -119.18]]);
   assert.equal(markers[0].options.icon.icon, 'fa-solid fa-water');
@@ -106,10 +134,36 @@ test('Drains loads the approved range and uses Sheets status colors in markers a
   assert.equal(markers[0].options.icon.color, legends.at(-1)[0].color);
   assert.equal(markers[1].options.icon.color, legends.at(-1)[3].color);
   assert.match(markers[0].popup, /Drain: &lt;One&gt;.*Status:<\/strong> FREE FLOWING/);
+  assert.match(markers[0].popup, /Location Description:<\/strong> Below &lt;bridge&gt; &amp; beside the road<\/div>/);
   assert.match(markers[1].popup, /&lt;Unknown&gt;/);
   assert.doesNotMatch(markers[2].popup, /Status/);
+  assert.ok(markers.slice(1).every(marker => !marker.popup.includes('Location Description')));
   assert.match(config.loadWarning.summary, /Mapped 3 of 5 drains/);
   assert.match(config.loadWarning.summary, /1 without point locations and 1 outside the Pine Mountain Club bounds/);
+});
+
+test('Drains follows a moved Status header and rejects ambiguous headers', async () => {
+  const { config, events, markers, requests } = harness();
+  let loading = events.add();
+  requests[0].respond(collection(point([-119.16, 34.85], { Status: 'Blocked' })));
+  await flush();
+  requests[1].respond('"Name","Location Description","Location"," sTaTuS "');
+  await flush();
+  requests[2].respond(drainsEditorHtml(3));
+  await loading;
+  assert.equal(markers[0].options.icon.color, '#B10202');
+  assert.equal(config.loadWarning.summary, '');
+  events.remove();
+
+  loading = events.add();
+  requests[3].respond(collection(point([-119.16, 34.85], { Status: 'Blocked' })));
+  await flush();
+  requests[4].respond('"Name","Status"," STATUS ","Location"');
+  await flush();
+  assert.equal(requests.length, 5);
+  await loading;
+  assert.equal(markers[0].options.icon.color, config.color);
+  assert.match(config.loadWarning.summary, /Could not load Google Sheets status colors/);
 });
 
 test('Drains warns when point loading fails or geometry is invalid', async () => {
@@ -129,19 +183,23 @@ test('Drains warns when point loading fails or geometry is invalid', async () =>
 });
 
 test('Drains ignores a late palette and warns when the current palette is unavailable', async () => {
-  const { config, events, markers, requests, paletteRequests, legends } = harness();
+  const { config, events, markers, requests, legends } = harness();
   const old = events.add();
   requests[0].respond(collection(point([-119.16, 34.85], { Status: 'Free Flowing' })));
   await flush();
+  requests[1].respond('"Name","Status","Location Description","Location"');
+  await flush();
   events.remove();
-  assert.equal(paletteRequests[0].signal.aborted, true);
+  assert.equal(requests[2].signal.aborted, true);
 
   const current = events.add();
-  requests[1].respond(collection(point([-119.17, 34.86], { Status: 'Blocked' })));
+  requests[3].respond(collection(point([-119.17, 34.86], { Status: 'Blocked' })));
   await flush();
-  paletteRequests[1].respond({ values: [], colors: {} });
+  requests[4].respond('"Name","Status","Location Description","Location"');
+  await flush();
+  requests[5].respond('<html>Palette unavailable</html>');
   await current;
-  paletteRequests[0].respond(palette);
+  requests[2].respond(drainsEditorHtml(1));
   await old;
   assert.deepEqual(markers.map(marker => marker.latlng), [[34.86, -119.17]]);
   assert.deepEqual(legends.slice(-2), [
