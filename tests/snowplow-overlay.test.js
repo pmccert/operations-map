@@ -24,7 +24,7 @@ function collection(...features) {
  * Run the real catalog entry with fake transport, timers, and Leaflet layers.
  * @returns {object} Observable layer, scheduled callbacks, and deferred responses.
  */
-function harness({ publicPage = false, leafletUnavailable = false } = {}) {
+function harness({ publicPage = false, leafletUnavailable = false, chpFailure = false } = {}) {
   const requests = [];
   const timers = new Map();
   const errors = [];
@@ -52,12 +52,14 @@ function harness({ publicPage = false, leafletUnavailable = false } = {}) {
     URL,
     console: { error: (...args) => errors.push(args) },
     fetch: (url, { signal }) => url.includes('chp-traffic-incidents-bakersfield-region')
-      ? Promise.resolve({
+      ? Promise.resolve(chpFailure
+        ? { ok: false, status: 503, json: async () => ({}) }
+        : {
         ok: true, status: 200,
         json: async () => url.endsWith('item.json')
           ? { properties: { providers: [] } }
           : collection({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [-119.15, 34.85] } })
-      })
+        })
       : new Promise(resolve => {
         requests.push({
           url, signal,
@@ -303,7 +305,7 @@ test('public map polls every minute and keeps the road-style legend visible acro
 });
 
 test('public map combines street and CHP warnings in status text', async () => {
-  const { requests, timers, status } = harness({ publicPage: true });
+  const { requests, timers, status } = harness({ publicPage: true, chpFailure: true });
   const { callback } = [...timers.values()].find(timer => timer.interval === 60000);
 
   requests[0].respond(collection(street('Clear')));
@@ -317,6 +319,7 @@ test('public map combines street and CHP warnings in status text', async () => {
   const chpFailed = chpTimer.callback();
   await chpFailed;
   assert.match(status.textContent, /Could not load street status|stale data/);
+  assert.match(status.textContent, /Could not load CHP incidents/);
 });
 
 test('public map shows the road-style legend when Leaflet fails to load', () => {
