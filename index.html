@@ -4026,7 +4026,7 @@ const ALL_FA_ICONS = [
     // The Sheets cache only allows this range for Drains, excluding report and team fields.
     url.searchParams.set('range', "'Sheet1'!A1:D");
     url.searchParams.set('location_column', 'Location');
-    const statusColumn = 2; // Zero-based index of Status in the approved range.
+    const statusColumn = 1; // Zero-based index of Status (column B) in the source sheet.
     const [west, south, east, north] = [-119.2, 34.83, -119.1, 34.88]; // Pine Mountain Club extent from the former STAC Item.
     const icon = 'fa-solid fa-water';
     const color = '#7f8c8d';
@@ -4051,8 +4051,10 @@ const ALL_FA_ICONS = [
       }),
       onEachFeature: (feature, marker) => {
         const status = drainProperty(feature, 'status');
-        const details = status ? `<br><strong>Status:</strong> ${escHtml(status)}` : '';
-        marker.bindPopup(`<div class="incident-popup"><strong>${escHtml(marker.options.title)}</strong>${details}</div>`);
+        const description = drainProperty(feature, 'location description');
+        const statusLine = status ? `<br><strong>Status:</strong> ${escHtml(status)}` : '';
+        const descriptionLine = description ? `<br><strong>Location Description:</strong> ${escHtml(description)}` : '';
+        marker.bindPopup(`<div class="incident-popup"><strong>${escHtml(marker.options.title)}</strong>${statusLine}${descriptionLine}</div>`);
       }
     });
     let request = null;
