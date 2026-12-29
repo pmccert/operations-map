@@ -10566,6 +10566,7 @@ const ALL_FA_ICONS = [
    */
   function getAddressSuggestions(query, limit = 8) {
     if (!geocoderIndex || typeof query !== 'string') return [];
+    const minApproximateStreetLength = 3; // Minimum street length for substring and fuzzy matching.
     const trimmed = query.trim();
     if (trimmed.length < 2) return [];
     if (!Number.isInteger(limit) || limit < 1) return [];
@@ -10596,6 +10597,7 @@ const ALL_FA_ICONS = [
     for (const [knownStreet, byNumber] of geocoderIndex) {
       for (const [knownNumber, entry] of byNumber) {
         if (!entry || typeof entry.canonical !== 'string') continue;
+        if (parsed && !knownNumber.startsWith(inputNumber)) continue;
         if (seen.has(entry.canonical)) continue;
         seen.add(entry.canonical);
 
@@ -10606,11 +10608,12 @@ const ALL_FA_ICONS = [
               score = Math.min(score, 0);
             } else if (knownNumber === inputNumber && knownStreet.startsWith(candidateStreet)) {
               score = Math.min(score, 1);
-            } else if (knownNumber === inputNumber && (knownStreet.includes(candidateStreet) || candidateStreet.includes(knownStreet))) {
+            } else if (knownNumber === inputNumber && candidateStreet.length >= minApproximateStreetLength &&
+                       (knownStreet.includes(candidateStreet) || candidateStreet.includes(knownStreet))) {
               score = Math.min(score, 2);
             } else if (knownNumber.startsWith(inputNumber) && knownStreet.startsWith(candidateStreet)) {
               score = Math.min(score, 3);
-            } else {
+            } else if (rawStreet.length >= minApproximateStreetLength && candidateStreet.length >= minApproximateStreetLength) {
               const maxEdits = Math.max(1, Math.floor(candidateStreet.length / 5));
               const distance = boundedStreetPrefixDistance(candidateStreet, knownStreet, maxEdits);
               if (knownNumber === inputNumber && distance <= maxEdits) {
@@ -10629,9 +10632,9 @@ const ALL_FA_ICONS = [
             for (const candidateStreet of inputStreets) {
               if (knownStreet.startsWith(candidateStreet)) {
                 score = Math.min(score, 0);
-              } else if (knownStreet.includes(candidateStreet)) {
+              } else if (candidateStreet.length >= minApproximateStreetLength && knownStreet.includes(candidateStreet)) {
                 score = Math.min(score, 2);
-              } else {
+              } else if (rawStreet.length >= minApproximateStreetLength && candidateStreet.length >= minApproximateStreetLength) {
                 const maxEdits = Math.max(1, Math.floor(candidateStreet.length / 5));
                 const distance = boundedStreetPrefixDistance(candidateStreet, knownStreet, maxEdits);
                 if (distance <= maxEdits) score = Math.min(score, 5 + distance);

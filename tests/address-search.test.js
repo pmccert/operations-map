@@ -16,22 +16,8 @@ function declaration(name) {
   return match[0];
 }
 
-const STREET_ABBREVS = {
-  st: 'street',
-  str: 'street',
-  ave: 'avenue',
-  av: 'avenue',
-  rd: 'road',
-  dr: 'drive',
-  ln: 'lane',
-  ct: 'court',
-  cir: 'circle',
-  blvd: 'boulevard',
-  pkwy: 'parkway',
-  hwy: 'highway',
-  way: 'way',
-  pl: 'place',
-};
+const abbreviations = html.match(/^  const STREET_ABBREVS = \{[^]*?^  \};/m);
+assert.ok(abbreviations, 'Missing app street abbreviations');
 
 /**
  * Loads the real address parsing, matching, and suggestion functions.
@@ -45,10 +31,10 @@ function harness() {
     Math,
     Number,
     Array,
-    STREET_ABBREVS,
   });
   vm.runInContext(
     [
+      abbreviations[0],
       declaration('normaliseStreet'),
       declaration('levenshtein'),
       declaration('boundedStreetPrefixDistance'),
@@ -63,6 +49,10 @@ function harness() {
     '1235 Nesthorn Drive': { lat: 34.858, lon: -119.156 },
     '1240 Foothill Road': { lat: 34.859, lon: -119.157 },
     '15400 Nesthorn Way': { lat: 34.860, lon: -119.158 },
+    '15400 North Pine Drive': { lat: 34.861, lon: -119.159 },
+    '15400 Foothill Road': { lat: 34.862, lon: -119.160 },
+    '15400 Pine Road': { lat: 34.863, lon: -119.161 },
+    '15400 Forth Street': { lat: 34.864, lon: -119.162 },
   };
   vm.runInContext('geocoderIndex = buildGeocoderIndex(addressesData)', context);
   return context;
@@ -93,6 +83,20 @@ test('address suggestions preserve an unfinished directional abbreviation', () =
     context,
   );
   assert.ok(matches.includes('15400 Nesthorn Way'));
+  assert.ok(matches.includes('15400 North Pine Drive'));
+  assert.ok(!matches.includes('15400 Foothill Road'));
+  assert.ok(!matches.includes('15400 Pine Road'));
+  assert.ok(!matches.includes('15400 Forth Street'));
+});
+
+test('short street-only prefixes do not fuzzy-match unrelated addresses', () => {
+  const context = harness();
+  const matches = vm.runInContext(
+    'getAddressSuggestions("Ne", 8)',
+    context,
+  );
+  assert.ok(matches.includes('15400 Nesthorn Way'));
+  assert.ok(!matches.includes('15400 Foothill Road'));
 });
 
 test('address suggestions fuzzy-match misspelled numbered street prefixes', () => {
@@ -119,7 +123,7 @@ test('address suggestions support street-only partial text and exclude unrelated
     'getAddressSuggestions("Foothill", 8)',
     context,
   );
-  assert.deepEqual(JSON.parse(JSON.stringify(matches)), ['1240 Foothill Road']);
+  assert.deepEqual(JSON.parse(JSON.stringify(matches)), ['1240 Foothill Road', '15400 Foothill Road']);
 });
 
 test('address suggestions honor the limit', () => {
