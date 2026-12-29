@@ -10,7 +10,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="app-version" content="94c2a93" />
+  <meta name="app-version" content="376effe" />
   <title>PMC CERT Map</title>
   <link rel="stylesheet" href="assets/snowplow-overlay.css" />
 
@@ -1872,6 +1872,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       border: 1px solid #aaa;
       border-radius: 5px;
       box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+      position: relative;
     }
     .location-search-input {
       width: min(250px, calc(100vw - 150px));
@@ -1902,6 +1903,35 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
     .location-search-status[data-error="true"] {
       color: #b42318;
+    }
+    .location-search-suggestions {
+      position: absolute;
+      z-index: 1001;
+      top: 100%;
+      left: 0;
+      width: min(250px, calc(100vw - 150px));
+      max-height: 240px;
+      margin: 4px 0 0;
+      padding: 3px;
+      overflow-y: auto;
+      list-style: none;
+      background: rgba(255,255,255,0.98);
+      border: 1px solid #aaa;
+      border-radius: 4px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.24);
+    }
+    .location-search-suggestions[hidden] {
+      display: none;
+    }
+    .location-search-suggestion {
+      padding: 6px 8px;
+      border-radius: 3px;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    .location-search-suggestion:hover,
+    .location-search-suggestion[aria-selected="true"] {
+      background: #e8f0fe;
     }
     .toolbar-file-input { display: none; }
     .toolbar-select {
@@ -2746,8 +2776,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   </details>
   <form id="location-search-form" class="location-search-form" role="search">
     <label class="sr-only" for="location-search-input">Search for an address</label>
-    <input id="location-search-input" class="location-search-input" type="search" placeholder="Search for an address…" autocomplete="street-address" />
+    <input id="location-search-input" class="location-search-input" type="search" placeholder="Search for an address…" autocomplete="street-address" role="combobox" aria-autocomplete="list" aria-controls="location-search-suggestions" aria-expanded="false" />
     <button type="submit" class="toolbar-btn location-search-button" id="location-search-button" title="Zoom to address"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span>Search</span></button>
+    <ul id="location-search-suggestions" class="location-search-suggestions" role="listbox" hidden></ul>
   </form>
   <div id="location-search-status" class="location-search-status" role="status" aria-live="polite"></div>
 </div>
@@ -2807,8 +2838,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     </div>
     <div class="commit-info-details">
       <div>Commit: <a href="https://github.com/phargogh/pmccert-map-data-from-google-sheet/commit/11b0c42" target="_blank" rel="noopener noreferrer">11b0c42</a></div>
-      <div>Commit timestamp: <time id="commit-date">2026-12-29 13:25:25 -0800</time></div>
-      <div>Built: <time id="build-date">2026-12-29T21:26:09Z</time> (<span id="build-age">calculating age...</span>)</div>
+      <div>Commit timestamp: <time id="commit-date">2026-12-29 13:51:11 -0800</time></div>
+      <div>Built: <time id="build-date">2026-12-29T22:10:39Z</time> (<span id="build-age">calculating age...</span>)</div>
       <div>Website: <a href="https://pmccert.com" target="_blank" rel="noopener noreferrer">pmccert.com</a></div>
     </div>
     <button type="button" id="commit-info-done" class="btn-secondary">Close</button>
@@ -10237,6 +10268,45 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Finds the bounded edit distance from input to any prefix of a known street.
+   *
+   * @param {string} input The partial or misspelled street text.
+   * @param {string} known The normalized indexed street.
+   * @param {number} maxEdits Largest edit distance worth considering.
+   * @pre Both strings are normalized and maxEdits is a non-negative integer.
+   * @post Returns the smallest distance to a prefix whose length differs from input
+   *   by at most maxEdits, or maxEdits + 1 when no such prefix is within the bound.
+   * @sideEffects None.
+   * @throws {Error} Never throws for valid string arguments and a non-negative integer bound.
+   */
+  function boundedStreetPrefixDistance(input, known, maxEdits) {
+    const maxPrefixLength = Math.min(known.length, input.length + maxEdits);
+    const minPrefixLength = Math.max(0, input.length - maxEdits);
+    let previous = Array.from({ length: maxPrefixLength + 1 }, (_, index) => index);
+
+    for (let inputIndex = 1; inputIndex <= input.length; inputIndex++) {
+      const current = new Array(maxPrefixLength + 1);
+      current[0] = inputIndex;
+      for (let knownIndex = 1; knownIndex <= maxPrefixLength; knownIndex++) {
+        current[knownIndex] = input[inputIndex - 1] === known[knownIndex - 1]
+          ? previous[knownIndex - 1]
+          : 1 + Math.min(
+            previous[knownIndex - 1],
+            previous[knownIndex],
+            current[knownIndex - 1],
+          );
+      }
+      previous = current;
+    }
+
+    let bestDistance = maxEdits + 1;
+    for (let prefixLength = minPrefixLength; prefixLength <= maxPrefixLength; prefixLength++) {
+      bestDistance = Math.min(bestDistance, previous[prefixLength]);
+    }
+    return bestDistance;
+  }
+
+  /**
    * build geocoder index.
    *
    * @pre Input has the documented primitive, array, or object shape; malformed optional values are handled explicitly.
@@ -10482,6 +10552,112 @@ const ALL_FA_ICONS = [
       }
     }
     return best && { ...best, canonical: `${best.canonical} (street center)`, matchType: 'street' };
+  }
+
+  /**
+   * Finds ranked full-address suggestions from the local geocoder index.
+   *
+   * @param {string} query Partial or misspelled address entered by the user.
+   * @param {number} [limit=8] Maximum number of suggestions to return.
+   * @pre geocoderIndex, when present, contains normalized street maps of house-number entries; limit is a positive integer.
+   * @post Returns a deduplicated, canonical-address array ordered from strongest to weakest match; malformed or blank input returns an empty array.
+   * @sideEffects None.
+   * @throws {Error} Never throws for malformed optional input; invalid required index state yields an empty array.
+   */
+  function getAddressSuggestions(query, limit = 8) {
+    if (!geocoderIndex || typeof query !== 'string') return [];
+    const minApproximateStreetLength = 3; // Minimum street length for substring and fuzzy matching.
+    const trimmed = query.trim();
+    if (trimmed.length < 2) return [];
+    if (!Number.isInteger(limit) || limit < 1) return [];
+
+    const parsed = parseAddress(trimmed);
+    const rawStreet = (parsed ? parsed.street : trimmed)
+      .toLowerCase()
+      .replace(/[^a-z0-9 ]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const rawTokens = rawStreet.split(' ');
+    const finalToken = rawTokens[rawTokens.length - 1];
+    const inputStreet = normaliseStreet(rawStreet);
+    const inputStreets = [inputStreet];
+    if (STREET_ABBREVS[finalToken]) {
+      const preservedFinalToken = rawTokens
+        .slice(0, -1)
+        .map(token => STREET_ABBREVS[token] || token)
+        .concat(finalToken)
+        .join(' ');
+      if (preservedFinalToken !== inputStreet) inputStreets.push(preservedFinalToken);
+    }
+    const inputNumber = parsed ? parsed.number : '';
+    if (!inputStreet) return [];
+
+    const candidates = [];
+    const seen = new Set();
+    for (const [knownStreet, byNumber] of geocoderIndex) {
+      const streetDistances = new Map();
+      for (const [knownNumber, entry] of byNumber) {
+        if (!entry || typeof entry.canonical !== 'string') continue;
+        if (parsed && !knownNumber.startsWith(inputNumber)) continue;
+        if (seen.has(entry.canonical)) continue;
+        seen.add(entry.canonical);
+
+        let score = Infinity;
+        if (parsed) {
+          for (const candidateStreet of inputStreets) {
+            if (knownNumber === inputNumber && knownStreet === candidateStreet) {
+              score = Math.min(score, 0);
+            } else if (knownNumber === inputNumber && knownStreet.startsWith(candidateStreet)) {
+              score = Math.min(score, 1);
+            } else if (knownNumber === inputNumber && candidateStreet.length >= minApproximateStreetLength &&
+                       (knownStreet.includes(candidateStreet) || candidateStreet.includes(knownStreet))) {
+              score = Math.min(score, 2);
+            } else if (knownNumber.startsWith(inputNumber) && knownStreet.startsWith(candidateStreet)) {
+              score = Math.min(score, 3);
+            } else if (rawStreet.length >= minApproximateStreetLength && candidateStreet.length >= minApproximateStreetLength) {
+              const maxEdits = Math.max(1, Math.floor(candidateStreet.length / 5));
+              if (!streetDistances.has(candidateStreet)) {
+                streetDistances.set(candidateStreet, boundedStreetPrefixDistance(candidateStreet, knownStreet, maxEdits));
+              }
+              const distance = streetDistances.get(candidateStreet);
+              if (knownNumber === inputNumber && distance <= maxEdits) {
+                score = Math.min(score, 4 + distance);
+              } else if (knownNumber.startsWith(inputNumber) && distance <= maxEdits) {
+                score = Math.min(score, 8 + distance);
+              }
+            }
+          }
+          if (score === Infinity) continue;
+        } else {
+          if (/^\d+[a-z]*$/i.test(trimmed)) {
+            if (!knownNumber.startsWith(trimmed.toLowerCase())) continue;
+            score = 0;
+          } else {
+            for (const candidateStreet of inputStreets) {
+              if (knownStreet.startsWith(candidateStreet)) {
+                score = Math.min(score, 0);
+              } else if (candidateStreet.length >= minApproximateStreetLength && knownStreet.includes(candidateStreet)) {
+                score = Math.min(score, 2);
+              } else if (rawStreet.length >= minApproximateStreetLength && candidateStreet.length >= minApproximateStreetLength) {
+                const maxEdits = Math.max(1, Math.floor(candidateStreet.length / 5));
+                if (!streetDistances.has(candidateStreet)) {
+                  streetDistances.set(candidateStreet, boundedStreetPrefixDistance(candidateStreet, knownStreet, maxEdits));
+                }
+                const distance = streetDistances.get(candidateStreet);
+                if (distance <= maxEdits) score = Math.min(score, 5 + distance);
+              }
+            }
+            if (score === Infinity) continue;
+          }
+        }
+        candidates.push({ canonical: entry.canonical, score });
+      }
+    }
+
+    candidates.sort((a, b) =>
+      a.score - b.score || a.canonical.localeCompare(b.canonical)
+    );
+    return candidates.slice(0, limit).map(candidate => candidate.canonical);
   }
 
   // ── Google Geocoding fallback ────────────────────────────────────────────────
@@ -13418,6 +13594,7 @@ const ALL_FA_ICONS = [
   const locationSearchInput = document.getElementById('location-search-input');
   const locationSearchButton = document.getElementById('location-search-button');
   const locationSearchStatus = document.getElementById('location-search-status');
+  const locationSearchSuggestions = document.getElementById('location-search-suggestions');
   const submitBtn           = document.getElementById('sheet-submit');
   const sheetCancelBtn      = document.getElementById('sheet-modal-cancel');
   const sheetCloseBtn       = document.getElementById('sheet-modal-close');
@@ -14975,6 +15152,7 @@ const ALL_FA_ICONS = [
    */
   async function handleLocationSearch(event) {
     event.preventDefault();
+    closeLocationSearchSuggestions();
     const address = locationSearchInput.value.trim();
     locationSearchStatus.textContent = '';
     delete locationSearchStatus.dataset.error;
@@ -15017,6 +15195,139 @@ const ALL_FA_ICONS = [
       locationSearchForm.removeAttribute('aria-busy');
     }
   }
+
+  let activeLocationSearchSuggestion = -1;
+
+  /**
+   * Closes the location-search suggestion list and resets its keyboard selection.
+   *
+   * @pre The location-search input and suggestion list elements exist.
+   * @post The list is hidden and `aria-expanded`/active-descendant state is cleared.
+   * @sideEffects Updates DOM attributes and hidden state only.
+   * @throws {Error} Never throws for malformed UI state.
+   */
+  function closeLocationSearchSuggestions() {
+    activeLocationSearchSuggestion = -1;
+    locationSearchSuggestions.replaceChildren();
+    locationSearchSuggestions.hidden = true;
+    locationSearchInput.setAttribute('aria-expanded', 'false');
+    locationSearchInput.removeAttribute('aria-activedescendant');
+  }
+
+  /**
+   * Updates the visual and ARIA selection for the location-search suggestion list.
+   *
+   * @param {number} index Index of the option to select, or -1 to clear selection.
+   * @pre The suggestion list contains one option element per rendered match.
+   * @post Exactly the selected option has aria-selected=true and the input points to it through aria-activedescendant.
+   * @sideEffects Mutates suggestion option attributes and scroll position.
+   * @throws {Error} Ignores out-of-range indices.
+   */
+  function setActiveLocationSearchSuggestion(index) {
+    const options = Array.from(locationSearchSuggestions.querySelectorAll('[role="option"]'));
+    if (!options.length) {
+      activeLocationSearchSuggestion = -1;
+      locationSearchInput.removeAttribute('aria-activedescendant');
+      return;
+    }
+    if (!Number.isInteger(index) || index < 0 || index >= options.length) index = -1;
+    activeLocationSearchSuggestion = index;
+    options.forEach((option, optionIndex) => {
+      option.setAttribute('aria-selected', optionIndex === index ? 'true' : 'false');
+    });
+    if (index >= 0) {
+      const activeOption = options[index];
+      locationSearchInput.setAttribute('aria-activedescendant', activeOption.id);
+      activeOption.scrollIntoView({ block: 'nearest' });
+    } else {
+      locationSearchInput.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  /**
+   * Selects a canonical address suggestion and starts the existing location search.
+   *
+   * @param {string} canonical Canonical address text from addresses.json.
+   * @pre canonical is a nonblank address string.
+   * @post The input contains canonical and the existing submit workflow is requested.
+   * @sideEffects Updates the input and dispatches a form submit request.
+   * @throws {Error} Ignores malformed blank addresses.
+   */
+  function chooseLocationSearchSuggestion(canonical) {
+    if (typeof canonical !== 'string' || !canonical.trim()) return;
+    locationSearchInput.value = canonical;
+    closeLocationSearchSuggestions();
+    locationSearchForm.requestSubmit();
+  }
+
+  /**
+   * Renders live local-address suggestions for the current search text.
+   *
+   * @param {string} query Current search input value.
+   * @pre The geocoder index may be null until addresses.json loads.
+   * @post A bounded accessible listbox is shown for usable matches and hidden otherwise.
+   * @sideEffects Creates suggestion DOM nodes and updates ARIA expanded state.
+   * @throws {Error} Never throws for malformed input or missing geocoder data.
+   */
+  function renderLocationSearchSuggestions(query) {
+    const matches = getAddressSuggestions(query);
+    closeLocationSearchSuggestions();
+    if (!matches.length) return;
+
+    matches.forEach((canonical, index) => {
+      const option = document.createElement('li');
+      option.id = `location-search-suggestion-${index}`;
+      option.className = 'location-search-suggestion';
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+      option.textContent = canonical;
+      option.addEventListener('mousedown', event => event.preventDefault());
+      option.addEventListener('click', () => chooseLocationSearchSuggestion(canonical));
+      locationSearchSuggestions.appendChild(option);
+    });
+    locationSearchSuggestions.hidden = false;
+    locationSearchInput.setAttribute('aria-expanded', 'true');
+  }
+
+  locationSearchInput.addEventListener('input', () => {
+    renderLocationSearchSuggestions(locationSearchInput.value);
+  });
+
+  locationSearchInput.addEventListener('keydown', event => {
+    const options = locationSearchSuggestions.querySelectorAll('[role="option"]');
+    if (event.key === 'Tab') {
+      closeLocationSearchSuggestions();
+      return;
+    }
+    if (event.key === 'Escape') {
+      if (!locationSearchSuggestions.hidden) {
+        event.preventDefault();
+        closeLocationSearchSuggestions();
+      }
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (!options.length) return;
+      event.preventDefault();
+      const direction = event.key === 'ArrowDown' ? 1 : -1;
+      const nextIndex = activeLocationSearchSuggestion < 0
+        ? (direction > 0 ? 0 : options.length - 1)
+        : (activeLocationSearchSuggestion + direction + options.length) % options.length;
+      setActiveLocationSearchSuggestion(nextIndex);
+      return;
+    }
+    if (event.key === 'Enter' && activeLocationSearchSuggestion >= 0) {
+      const selected = options[activeLocationSearchSuggestion];
+      if (selected) {
+        event.preventDefault();
+        chooseLocationSearchSuggestion(selected.textContent);
+      }
+    }
+  });
+
+  document.addEventListener('pointerdown', event => {
+    if (!locationSearchForm.contains(event.target)) closeLocationSearchSuggestions();
+  });
 
   locationSearchForm.addEventListener('submit', handleLocationSearch);
 

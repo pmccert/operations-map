@@ -46,9 +46,12 @@ publicly accessible Google Sheet.
   such as `849V...+...`, are decoded directly; shortened codes are resolved
   relative to Pine Mountain Club.
 * **Location search** — search for an address from the map toolbar to center and
-  zoom the map to its location. Searching for a street name alone (e.g.
-  `Azalea Drive`) centers the map on that street's centerpoint. Unmatched
-  addresses are reported without changing the current map view.
+  zoom the map to its location. Typing a partial or misspelled address shows
+  selectable fuzzy matches from `addresses.json`; select a match or submit the
+  search normally. Tab closes the suggestions while moving focus normally.
+  Searching for a street name alone (e.g. `Azalea Drive`)
+  centers the map on that street's centerpoint. Unmatched addresses are
+  reported without changing the current map view.
 * **Fuzzy street matching & Google Geocoding fallback** — minor typos and common
   abbreviations (`Dr` → `Drive`, `Ave` → `Avenue`, etc.) in the incident address
   are tolerated. If an address cannot be found in `addresses.json`, the app falls
