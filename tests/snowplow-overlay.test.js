@@ -5,6 +5,7 @@ import vm from 'node:vm';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const sharedScript = readFileSync(new URL('../assets/snowplow-overlay.js', import.meta.url), 'utf8');
+const chpScript = readFileSync(new URL('../assets/chp-incidents-overlay.js', import.meta.url), 'utf8');
 const publicScript = readFileSync(new URL('../public/snowplow/snowplow.js', import.meta.url), 'utf8');
 
 function street(status, name = 'Fixture Road') {
@@ -45,15 +46,24 @@ function harness({ publicPage = false, leafletUnavailable = false } = {}) {
     getPane: () => ({ querySelector: () => null })
   };
   let activeLayer;
+  let chpLayer;
   const context = vm.createContext({
     AbortController,
+    URL,
     console: { error: (...args) => errors.push(args) },
-    fetch: (url, { signal }) => new Promise(resolve => {
-      requests.push({
-        url, signal,
-        respond: (body, status = 200) => resolve({ ok: status === 200, status, json: async () => body })
-      });
-    }),
+    fetch: (url, { signal }) => url.includes('chp-traffic-incidents-bakersfield-region')
+      ? Promise.resolve({
+        ok: true, status: 200,
+        json: async () => url.endsWith('item.json')
+          ? { properties: { providers: [] } }
+          : collection({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [-119.15, 34.85] } })
+      })
+      : new Promise(resolve => {
+        requests.push({
+          url, signal,
+          respond: (body, status = 200) => resolve({ ok: status === 200, status, json: async () => body })
+        });
+      }),
     setInterval: (callback, interval) => {
       const id = Symbol();
       timers.set(id, { callback, interval });
@@ -70,21 +80,36 @@ function harness({ publicPage = false, leafletUnavailable = false } = {}) {
     L: {
       map: () => map,
       tileLayer: () => ({ addTo() {} }),
+      icon: options => options,
+      marker: () => ({ bindPopup() {} }),
       geoJSON(data, options) {
-        let roads = (data?.features || []).map(feature => {
+        const makeLayer = feature => {
+          if (options.pointToLayer) {
+            const marker = options.pointToLayer(feature, feature.geometry.coordinates);
+            marker.feature = feature;
+            options.onEachFeature(feature, marker);
+            return marker;
+          }
           const road = {
             feature, style: options.style(feature),
             bindPopup(markup) { this.popup = markup; }
           };
           options.onEachFeature(feature, road);
           return road;
-        });
+        };
+        let roads = (data?.features || []).map(makeLayer);
         return {
-          addTo() { activeLayer = this; this.events.add(); },
+          addTo() {
+            if (options.pointToLayer) chpLayer = this;
+            else activeLayer = this;
+            this.events.add();
+          },
           on(events) { this.events = events; },
           getLayers: () => roads.slice(),
           getBounds: () => ({ isValid: () => roads.length > 0, streets: Array.from(roads, road => road.feature) }),
           clearLayers: () => { roads = []; },
+          addData: data => { roads.push(...data.features.map(makeLayer)); },
+          eachLayer: callback => roads.forEach(callback),
           addLayer: road => roads.push(road),
           removeLayer: road => { roads = roads.filter(item => item !== road); }
         };
@@ -95,8 +120,9 @@ function harness({ publicPage = false, leafletUnavailable = false } = {}) {
   if (leafletUnavailable) delete context.L;
   vm.runInContext(sharedScript, context);
   if (publicPage) {
+    vm.runInContext(chpScript, context);
     vm.runInContext(publicScript, context);
-    return { map, layer: activeLayer, requests, timers, legend, status, fittedBounds };
+    return { map, layer: activeLayer, chpLayer, requests, timers, legend, status, fittedBounds };
   }
   const config = context.SnowplowOverlay.create(map, () => legend.push(config.showInLegend));
   return { config, layer: config.layer, requests, timers, errors, legend };
@@ -243,39 +269,42 @@ test('snowplow refresh runs while visible, keeps stale roads on failure, and rec
 });
 
 test('public map polls every minute and keeps the road-style legend visible across feed states', async () => {
-  const { layer, requests, timers, legend, status } = harness({ publicPage: true });
-  const { callback, interval } = [...timers.values()][0];
-  assert.equal(timers.size, 1);
+  const { layer, chpLayer, requests, timers, legend, status } = harness({ publicPage: true });
+  const { callback, interval } = [...timers.values()].find(timer => timer.interval === 60000);
+  assert.equal(timers.size, 2);
+  assert.ok([...timers.values()].some(timer => timer.interval === 300000));
   assert.equal(interval, 60000);
   assert.equal(requests.length, 1);
   assert.match(status.textContent, /Loading street status/);
   const labels = ['Clear', 'Plowed', 'Unplowed', 'Cindered', 'Not serviceable', 'Unknown status'];
-  assert.deepEqual(legend.map(item => item.children[0]), labels);
+  assert.deepEqual(legend.slice(0, 6).map(item => item.children[0]), labels);
+  assert.equal(legend[6].children[1], 'CHP incident');
   assert.match(legend[3].innerHTML, /stroke-dasharray="1 8"/);
 
   requests[0].respond(collection(street('Clear')));
   await flush();
   assert.equal(layer.getLayers().length, 1);
-  assert.equal(status.textContent, 'Street status loaded.');
+  assert.equal(chpLayer.getLayers().length, 1);
+  assert.equal(status.textContent, 'Street status and CHP incidents loaded.');
 
   const failed = callback();
   requests[1].respond(null, 503);
   await failed;
   assert.match(status.textContent, /stale data/);
   assert.equal(layer.getLayers().length, 1);
-  assert.deepEqual(legend.map(item => item.children[0]), labels);
+  assert.deepEqual(legend.slice(0, 6).map(item => item.children[0]), labels);
 
   const recovered = callback();
   requests[2].respond(collection());
   await recovered;
   assert.equal(status.textContent, 'No streets reported.');
   assert.equal(layer.getLayers().length, 0);
-  assert.deepEqual(legend.map(item => item.children[0]), labels);
+  assert.deepEqual(legend.slice(0, 6).map(item => item.children[0]), labels);
 });
 
 test('public map shows the road-style legend when Leaflet fails to load', () => {
   const { legend, status, requests } = harness({ publicPage: true, leafletUnavailable: true });
-  assert.equal(legend.length, 6);
+  assert.equal(legend.length, 7);
   assert.match(legend[4].innerHTML, /snowplow-road-outline/);
   assert.match(status.textContent, /Could not start the snowplow map/);
   assert.equal(requests.length, 0);
@@ -283,7 +312,7 @@ test('public map shows the road-style legend when Leaflet fails to load', () => 
 
 test('public map fits the first mapped street extent without refitting on refresh', async () => {
   const { requests, timers, fittedBounds } = harness({ publicPage: true });
-  const { callback } = [...timers.values()][0];
+  const { callback } = [...timers.values()].find(timer => timer.interval === 60000);
   const unmapped = { ...street('Clear', 'No Line Road'), geometry: null };
   requests[0].respond(collection(unmapped));
   await flush();
