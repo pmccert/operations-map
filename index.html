@@ -4026,7 +4026,9 @@ const ALL_FA_ICONS = [
     // The Sheets cache only allows this range for Drains, excluding report and team fields.
     url.searchParams.set('range', "'Sheet1'!A1:D");
     url.searchParams.set('location_column', 'Location');
-    const statusColumn = 1; // Zero-based index of Status (column B) in the source sheet.
+    const headerUrl = new URL(getAlternateCsvUrl(sheetUrl));
+    headerUrl.searchParams.set('range', 'A1:D1'); // Only the header of the approved drain range.
+    headerUrl.searchParams.set('headers', '0'); // Return row 1 as CSV data, not inferred labels.
     const [west, south, east, north] = [-119.2, 34.83, -119.1, 34.88]; // Pine Mountain Club extent from the former STAC Item.
     const icon = 'fa-solid fa-water';
     const color = '#7f8c8d';
@@ -4041,6 +4043,32 @@ const ALL_FA_ICONS = [
       const value = Object.entries(feature.properties ?? {})
         .find(([key]) => key.trim().toLowerCase() === column)?.[1];
       return typeof value === 'string' ? value.trim() : '';
+    }
+
+    /**
+     * Load dropdown chip colors for the uniquely named Status column.
+     * @pre `signal` belongs to the current overlay activation.
+     * @post Returns the palette, or empty values and colors when the header or
+     * palette cannot be read or the activation is canceled.
+     * @sideEffects Reads the public header and editor without credentials;
+     * logs header lookup failures unless the request was canceled.
+     */
+    async function loadStatusPalette(signal) {
+      try {
+        const response = await fetch(headerUrl.href, { credentials: 'omit', signal });
+        if (!response.ok) throw new Error(`Drain sheet header request failed (${response.status}).`);
+        const rows = parseCsv(await response.text());
+        if (signal.aborted) return { values: [], colors: {} };
+        const headers = rows[0]?.map(header => header.toLowerCase()) ?? [];
+        const statusColumn = headers.indexOf('status');
+        if (rows.length !== 1 || statusColumn < 0 || statusColumn !== headers.lastIndexOf('status')) {
+          throw new Error('Expected exactly one Status column in the drain sheet header.');
+        }
+        return fetchPublicSheetChipColors(spreadsheetId, gid, statusColumn, signal);
+      } catch (err) {
+        if (!signal.aborted) console.warn('Could not read the drain sheet header:', err);
+        return { values: [], colors: {} };
+      }
     }
 
     const layer = L.geoJSON(null, {
@@ -4129,7 +4157,7 @@ const ALL_FA_ICONS = [
         decorateThirdPartyLayerControl();
         updateLegend();
 
-        const palette = await fetchPublicSheetChipColors(spreadsheetId, gid, statusColumn, controller.signal);
+        const palette = await loadStatusPalette(controller.signal);
         if (request !== controller) return;
         statusColors = new Map();
         legendItems = [];
@@ -4145,7 +4173,7 @@ const ALL_FA_ICONS = [
         warning = issues.length
           ? `Mapped ${mappedFeatures.length} of ${data.features.length} drains; ${issues.join(' and ')}.`
           : '';
-        if (!palette.values.length) {
+        if (!Object.keys(palette.colors).length) {
           warning = [warning, 'Could not load Google Sheets status colors; showing neutral markers.'].filter(Boolean).join(' ');
         }
         decorateThirdPartyLayerControl();

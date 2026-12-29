@@ -204,10 +204,10 @@ publicly accessible Google Sheet.
   through the Sheets cache and its point converter. Select a drain to see its
   reported status and location description when available, or use the shortcut
   next to **Drains** in the legend to open the source sheet. The legend and
-  markers use the sheet's **Status** dropdown colors, with gray when the sheet
-  provides no color. These styles are not editable in the map. The layer info
-  button warns if data or colors cannot be loaded or some records lack a usable
-  point in Pine Mountain Club.
+  markers use dropdown colors from the column named **Status**, with gray when
+  the sheet provides no color. These styles are not editable in the map. The
+  layer info button warns if data or colors cannot be loaded or some records
+  lack a usable point in Pine Mountain Club.
 * **Map layers from a URL** — in the setup dialog, enter a layer title and a
   URL under **Map layers from a URL**. The app detects the URL type: Google
   Sheet URLs are added as incident sheets; GeoJSON files (public URLs, or
