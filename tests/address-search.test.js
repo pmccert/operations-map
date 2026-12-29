@@ -40,6 +40,8 @@ function harness() {
       declaration('boundedStreetPrefixDistance'),
       declaration('parseAddress'),
       declaration('buildGeocoderIndex'),
+      declaration('geocode'),
+      declaration('geocodeStreet'),
       declaration('getAddressSuggestions'),
     ].join('\n'),
     context,
@@ -53,6 +55,10 @@ function harness() {
     '15400 Foothill Road': { lat: 34.862, lon: -119.160 },
     '15400 Pine Road': { lat: 34.863, lon: -119.161 },
     '15400 Forth Street': { lat: 34.864, lon: -119.162 },
+    'Saint Bernard Drive': { lat: 34.865, lon: -119.163 },
+    '2125 Saint Bernard Drive': { lat: 34.865, lon: -119.163 },
+    '2126 Saint Bernard Drive': { lat: 34.866, lon: -119.164 },
+    '10 North Saint John Street': { lat: 34.867, lon: -119.165 },
   };
   vm.runInContext('geocoderIndex = buildGeocoderIndex(addressesData)', context);
   return context;
@@ -65,6 +71,23 @@ test('address suggestions prefer exact addresses and normalize abbreviations', (
     context,
   );
   assert.equal(matches[0], '1234 Nesthorn Drive');
+});
+
+test('saint abbreviations match street-only and numbered suggestions', () => {
+  const context = harness();
+  for (const query of ['st bernard', 'st. bern', '2125 st bernard', '2125 st. bernard dr']) {
+    const matches = context.getAddressSuggestions(query);
+    assert.ok(matches.includes('2125 Saint Bernard Drive'), query);
+  }
+  assert.ok(context.getAddressSuggestions('10 N St John St').includes('10 North Saint John Street'));
+});
+
+test('geocoding expands saint prefixes while preserving street suffixes', () => {
+  const context = harness();
+  assert.equal(context.geocode('2125 St. Bernard Dr').canonical, '2125 Saint Bernard Drive');
+  assert.equal(context.geocodeStreet('St Bernard Dr').canonical, 'Saint Bernard Drive (street center)');
+  assert.equal(context.geocode('15400 Forth St').canonical, '15400 Forth Street');
+  assert.equal(context.geocode('10 N St John St').canonical, '10 North Saint John Street');
 });
 
 test('address suggestions include bounded fuzzy matches for misspelled streets', () => {

@@ -48,7 +48,8 @@ publicly accessible Google Sheet.
 * **Location search** — search for an address from the map toolbar to center and
   zoom the map to its location. Typing a partial or misspelled address shows
   selectable fuzzy matches from `addresses.json`; select a match or submit the
-  search normally. Tab closes the suggestions while moving focus normally.
+  search normally. Street names beginning with “Saint” also match “St” or
+  “St.” (for example, `St Bernard`). Tab closes the suggestions while moving focus normally.
   Searching for a street name alone (e.g. `Azalea Drive`)
   centers the map on that street's centerpoint. Unmatched addresses are
   reported without changing the current map view.
@@ -207,8 +208,9 @@ publicly accessible Google Sheet.
   they may be stale.
   **Drains** is off by default. Enable it to see water icons at reported drain
   locations. The layer loads on enable from the PMCPOA drain inventory sheet
-  through the Sheets cache and its point converter. Select a drain to see its
-  reported status and location description when available, or use the shortcut
+  through the Sheets cache and its point converter. Street names in the
+  Location column use the bundled street-center lookup when available. Select a
+  drain to see its reported status and location description, or use the shortcut
   next to **Drains** in the legend to open the source sheet. The legend and
   markers use dropdown colors from the column named **Status**, with gray when
   the sheet provides no color. These styles are not editable in the map. The
@@ -583,6 +585,25 @@ To automatically resolve addresses missing from `addresses.json`:
 2. Restrict the key to your GitHub Pages site's HTTP referrers. The key is included in the deployed client-side app, so it must be treated as public.
 3. Add it as a GitHub Actions repository secret named `GOOGLE_GEOCODING_API_KEY` (Repository Settings → Secrets and variables → Actions).
 4. The GitHub Actions deployment workflow injects the key when deploying to GitHub Pages. Without the secret, Google fallback remains disabled.
+
+## Site analytics
+
+The production Pages sites for this repository and the `pmccert/operations-map`
+mirror use Google Analytics 4 (`G-3SRS5FG19C`). No repository variable or
+secret is needed. The Pages workflow enables tracking only in production; local
+checkouts and pull request previews do not load the Google tag.
+
+The tag sends one pageview per top-level page load, with no query string,
+fragment, referrer, or map data. The field-team page is counted once, not again
+for its embedded map. This depends on the GA4 settings: keep **Enhanced
+Measurement** off in the web stream. Under the stream's **Configure tag
+settings**, keep **Allow user-provided data capabilities** off and every
+optional event in **Manage automatic event detection** off. Keep **Google
+signals** and advertising personalization disabled. If any of these settings
+change, intercept the tag's outgoing requests again before relying on the data.
+The
+[Analytics privacy notice](public/#analytics-privacy) describes collection to
+visitors.
 
 ## Development checks
 

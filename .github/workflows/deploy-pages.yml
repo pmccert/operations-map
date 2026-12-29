@@ -150,6 +150,25 @@ jobs:
               f.write(content)
           "
 
+      - name: Enable Google Analytics in the production site
+        if: github.repository == 'phargogh/pmccert-map-data-from-google-sheet' || github.repository == 'pmccert/operations-map'
+        run: |
+          set -euo pipefail
+          site=source
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request_target" ]]; then
+            site=baseline
+          fi
+          loader="$site/assets/analytics.js"
+          if [[ "$site" == "baseline" && ! -f "$loader" ]]; then
+            echo 'Production baseline predates Google Analytics.'
+            exit 0
+          fi
+          if ! grep -qxF '  const analyticsEnabled = false;' "$loader"; then
+            echo "::error::Google Analytics activation marker not found in $loader"
+            exit 1
+          fi
+          sed -i 's/^  const analyticsEnabled = false;$/  const analyticsEnabled = true;/' "$loader"
+
       - name: Prepare site metadata
         if: github.event_name != 'pull_request_target' || github.event.action != 'closed'
         run: |
