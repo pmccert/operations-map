@@ -46,8 +46,9 @@ publicly accessible Google Sheet.
   such as `849V...+...`, are decoded directly; shortened codes are resolved
   relative to Pine Mountain Club.
 * **Location search** — search for an address from the map toolbar to center and
-  zoom the map to its location. Unmatched addresses are reported without
-  changing the current map view.
+  zoom the map to its location. Searching for a street name alone (e.g.
+  `Azalea Drive`) centers the map on that street's centerpoint. Unmatched
+  addresses are reported without changing the current map view.
 * **Fuzzy street matching & Google Geocoding fallback** — minor typos and common
   abbreviations (`Dr` → `Drive`, `Ave` → `Avenue`, etc.) in the incident address
   are tolerated. If an address cannot be found in `addresses.json`, the app falls
@@ -242,6 +243,9 @@ python scripts/fetch_addresses.py \
   --bbox 34.83,-119.20,34.88,-119.10 \
   -o addresses.json
 ```
+
+The file also holds one entry per named street, keyed by the name alone, with a
+centerpoint on that street (used by location search).
 
 Then host `addresses.json` somewhere accessible to your browser — alongside
 `index.html` on GitHub Pages is the simplest option.
