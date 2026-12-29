@@ -24,6 +24,109 @@ function loadOverlay() {
   return context.window.ChpIncidentsOverlay;
 }
 
+/**
+ * Run the public overlay with controlled fetches, timers, and Leaflet markers.
+ * @pre The overlay source is available.
+ * @post Returns the layer events, pending requests, markers, and refresh timer.
+ * @returns {object} Observable overlay state.
+ */
+function createHarness() {
+  const requests = [];
+  const markers = [];
+  let refresh;
+  const context = {
+    URL, AbortController,
+    window: {},
+    console: { error() {} },
+    fetch(url, { signal }) {
+      return new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('Aborted')), { once: true });
+        requests.push({
+          url, signal,
+          respond: body => resolve({ ok: true, status: 200, json: async () => body })
+        });
+      });
+    },
+    setInterval(callback) { refresh = callback; return 1; },
+    clearInterval() {},
+    L: {
+      icon: options => options,
+      marker: () => ({ bindPopup(popup) { this.popup = popup; } }),
+      geoJSON(_data, options) {
+        return {
+          on(events) { this.events = events; },
+          clearLayers() { markers.length = 0; },
+          addData(data) {
+            data.features.forEach(feature => {
+              const marker = options.pointToLayer(feature, feature.geometry.coordinates);
+              marker.feature = feature;
+              options.onEachFeature(feature, marker);
+              markers.push(marker);
+            });
+          },
+          eachLayer(callback) { markers.forEach(callback); }
+        };
+      }
+    }
+  };
+  vm.runInNewContext(source, context);
+  const overlay = context.window.ChpIncidentsOverlay.create({}, () => {});
+  return { events: overlay.layer.events, requests, markers, refresh: () => refresh() };
+}
+
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const incidents = {
+  type: 'FeatureCollection',
+  features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [-119.1, 34.8] }, properties: {} }]
+};
+const metadata = name => ({ properties: { providers: [{ name, roles: ['producer'] }] } });
+
+test('public CHP applies slow attribution after incidents finish loading', async () => {
+  const { events, requests, markers } = createHarness();
+  events.add();
+  requests[1].respond(incidents);
+  await flush();
+  assert.equal(markers.length, 1);
+  assert.equal(requests[0].signal.aborted, false);
+  requests[0].respond(metadata('California Highway Patrol'));
+  await flush();
+  assert.match(markers[0].popup, /Information courtesy of <strong>CHP<\/strong>/);
+  assert.doesNotMatch(markers[0].popup, /Source attribution unavailable/);
+  events.remove();
+});
+
+test('public CHP cancels pending attribution when the layer is removed', async () => {
+  const { events, requests, markers } = createHarness();
+  events.add();
+  requests[1].respond(incidents);
+  await flush();
+  events.remove();
+  assert.equal(requests[0].signal.aborted, true);
+  await flush();
+  assert.equal(markers.length, 0);
+});
+
+test('public CHP cancels superseded attribution and applies the latest metadata', async () => {
+  const { events, requests, markers, refresh } = createHarness();
+  events.add();
+  let finishOldMetadata;
+  const oldMetadata = new Promise(resolve => { finishOldMetadata = resolve; });
+  requests[0].respond(oldMetadata);
+  requests[1].respond(incidents);
+  await flush();
+  const nextRefresh = refresh();
+  assert.equal(requests[0].signal.aborted, true);
+  requests[3].respond(incidents);
+  await nextRefresh;
+  finishOldMetadata(metadata('Old producer'));
+  await flush();
+  assert.doesNotMatch(markers[0].popup, /Old producer/);
+  requests[2].respond(metadata('New producer'));
+  await flush();
+  assert.match(markers[0].popup, /Information courtesy of <strong>New producer<\/strong>/);
+  events.remove();
+});
+
 test('public CHP validates point FeatureCollections and renders incident text safely', () => {
   const overlay = loadOverlay();
   assert.throws(
