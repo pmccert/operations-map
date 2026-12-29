@@ -28,10 +28,19 @@ function harness({ publicPage = false, leafletUnavailable = false } = {}) {
   const timers = new Map();
   const errors = [];
   const legend = [];
+  const fittedBounds = [];
+  const oneTimeMapEvents = new Map();
   const legendElement = { append: item => legend.push(item) };
   const status = { textContent: 'Loading street status…' };
   const map = {
     setView() { return this; },
+    fitBounds(bounds) { fittedBounds.push(bounds); },
+    once(event, callback) { oneTimeMapEvents.set(event, callback); },
+    fire(event) {
+      const callback = oneTimeMapEvents.get(event);
+      oneTimeMapEvents.delete(event);
+      callback?.();
+    },
     getRenderer: () => ({ on() {}, off() {} }),
     getPane: () => ({ querySelector: () => null })
   };
@@ -74,6 +83,7 @@ function harness({ publicPage = false, leafletUnavailable = false } = {}) {
           addTo() { activeLayer = this; this.events.add(); },
           on(events) { this.events = events; },
           getLayers: () => roads.slice(),
+          getBounds: () => ({ isValid: () => roads.length > 0, streets: Array.from(roads, road => road.feature) }),
           clearLayers: () => { roads = []; },
           addLayer: road => roads.push(road),
           removeLayer: road => { roads = roads.filter(item => item !== road); }
@@ -86,7 +96,7 @@ function harness({ publicPage = false, leafletUnavailable = false } = {}) {
   vm.runInContext(sharedScript, context);
   if (publicPage) {
     vm.runInContext(publicScript, context);
-    return { layer: activeLayer, requests, timers, legend, status };
+    return { map, layer: activeLayer, requests, timers, legend, status, fittedBounds };
   }
   const config = context.SnowplowOverlay.create(map, () => legend.push(config.showInLegend));
   return { config, layer: config.layer, requests, timers, errors, legend };
@@ -269,6 +279,38 @@ test('public map shows the road-style legend when Leaflet fails to load', () => 
   assert.match(legend[4].innerHTML, /snowplow-road-outline/);
   assert.match(status.textContent, /Could not start the snowplow map/);
   assert.equal(requests.length, 0);
+});
+
+test('public map fits the first mapped street extent without refitting on refresh', async () => {
+  const { requests, timers, fittedBounds } = harness({ publicPage: true });
+  const { callback } = [...timers.values()][0];
+  const unmapped = { ...street('Clear', 'No Line Road'), geometry: null };
+  requests[0].respond(collection(unmapped));
+  await flush();
+  assert.equal(fittedBounds.length, 0);
+
+  const first = street('Clear');
+  const second = street('Plowed', 'Far Road');
+  second.geometry.coordinates = [[-119.1, 34.88], [-119.09, 34.89]];
+  const mapped = callback();
+  requests[1].respond(collection(first, second, unmapped));
+  await mapped;
+  assert.equal(fittedBounds.length, 1);
+  assert.deepEqual(fittedBounds[0].streets, [first, second]);
+
+  const refreshed = callback();
+  requests[2].respond(collection(second));
+  await refreshed;
+  assert.equal(fittedBounds.length, 1);
+});
+
+test('public map does not override a visitor who moves the map before streets load', async () => {
+  const { map, layer, requests, fittedBounds } = harness({ publicPage: true });
+  map.fire('movestart');
+  requests[0].respond(collection(street('Clear')));
+  await flush();
+  assert.equal(layer.getLayers().length, 1);
+  assert.equal(fittedBounds.length, 0);
 });
 
 test('a late response from a disabled activation cannot overwrite the new one', async () => {
