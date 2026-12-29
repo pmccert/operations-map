@@ -10230,17 +10230,21 @@ const ALL_FA_ICONS = [
   };
 
   /**
-   * normalise street.
-   *
-   * @pre Arguments satisfy the documented shape and current application invariants hold.
-   * @post Returns the requested value or completes its state transition without weakening those invariants.
-   * @sideEffects May update application state or user-visible UI when required by the operation.
-   * @throws {Error} Throws/rejects on invalid required input; recoverable failures are reported explicitly.
+   * Normalizes a street name for indexing and lookup.
+   * @param {string} name Street name or partial street name.
+   * @pre name is a string.
+   * @post Returns lowercase, punctuation-free text with recognized abbreviations expanded;
+   *   a leading "st" before a name means "saint", while a suffix means "street".
+   * @sideEffects None.
    */
   function normaliseStreet(name) {
-    let s = name.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
-    s = s.split(' ').map(tok => STREET_ABBREVS[tok] || tok).join(' ');
-    return s;
+    const tokens = name.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().split(' ');
+    return tokens.map((token, index) => {
+      const afterDirection = index === 1 &&
+        ['n', 's', 'e', 'w', 'north', 'south', 'east', 'west'].includes(tokens[0]);
+      if (token === 'st' && index < tokens.length - 1 && (index === 0 || afterDirection)) return 'saint';
+      return STREET_ABBREVS[token] || token;
+    }).join(' ');
   }
 
   /**
@@ -10582,9 +10586,8 @@ const ALL_FA_ICONS = [
     const inputStreet = normaliseStreet(rawStreet);
     const inputStreets = [inputStreet];
     if (STREET_ABBREVS[finalToken]) {
-      const preservedFinalToken = rawTokens
+      const preservedFinalToken = inputStreet.split(' ')
         .slice(0, -1)
-        .map(token => STREET_ABBREVS[token] || token)
         .concat(finalToken)
         .join(' ');
       if (preservedFinalToken !== inputStreet) inputStreets.push(preservedFinalToken);
