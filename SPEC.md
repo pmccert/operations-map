@@ -325,6 +325,7 @@ The application operates without a dedicated backend server, resolving incident 
 
 * **FR-9.4: Street Centerpoints**
   * Shall query named `highway` ways (excluding footways, paths, and other non-streets) and add one entry per street name, located on the street nearest its length-weighted centroid.
+  * The map's location search shall resolve a street name without a house number to this entry. Incident plotting does not use street entries.
 
 ---
 
