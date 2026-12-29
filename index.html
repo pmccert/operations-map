@@ -2863,6 +2863,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/flatgeobuf@4.4.0/dist/flatgeobuf-geojson.min.js" crossorigin="anonymous"></script>
 <script src="assets/snowplow-overlay.js"></script>
+<script src="assets/google-oauth-config.js"></script>
 
 <script>
 (function () {
@@ -6362,7 +6363,6 @@ const ALL_FA_ICONS = [
   let googleAccessToken = null;
   let googleTokenExpiry = 0;
   let googleUserEmail = null;
-  const GOOGLE_OAUTH_CLIENT_ID = '737731486205-pnrigt0btu2aeqam7ulqghl37apbph3l.apps.googleusercontent.com';
   let tokenClient = null;
   let googleIdentityServicesReadyPromise = null;
 
@@ -6511,7 +6511,7 @@ const ALL_FA_ICONS = [
     }
     try {
       tokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: GOOGLE_OAUTH_CLIENT_ID,
+        client_id: window.pmcGoogleOAuthClientId,
         scope: OAUTH_SCOPES,
         callback: (resp) => {
           if (resp.error) {
