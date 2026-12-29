@@ -3067,6 +3067,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   const savedAppState = fieldTeamMode || presetEditorMode ? null : readAppState();
   let savedGeocoderUrl = '';
   let savedGeocoderOverridden = false;
+  let localAddressesData = null;
   let disasterModes = { version: 1, defaultModeId: '', modes: [] };
   let disasterModesLoadError = '';
   let disasterModesLoadPending = true;
@@ -4171,7 +4172,8 @@ const ALL_FA_ICONS = [
      * failure. Missing locations and unavailable palettes are reported. Points
      * render before the optional palette request finishes. A response from a
      * previous activation never updates the layer.
-     * @sideEffects Fetches public data, updates markers, legend and layer info.
+     * @sideEffects Fetches public data and, when needed, the local address lookup;
+     * updates markers, legend and layer info.
      */
     async function load() {
       const controller = new AbortController();
@@ -4185,6 +4187,18 @@ const ALL_FA_ICONS = [
         if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
           throw new Error('Expected a drain GeoJSON FeatureCollection.');
         }
+        const streetLocations = data.features.map(feature => {
+          const location = drainProperty(feature || {}, 'location');
+          return location && !parseCoordinatePair(location) && !decodeOpenLocationCode(location) &&
+            !parseAddress(location) ? location : '';
+        });
+        if (streetLocations.some(Boolean) && !localAddressesData) {
+          await checkLocalAddresses();
+          if (request !== controller) return;
+        }
+        const streetIndex = streetLocations.some(Boolean) && localAddressesData
+          ? buildGeocoderIndex(localAddressesData)
+          : null;
         let missingLocations = 0;
         let outsideBounds = 0;
         const observedStatuses = [];
@@ -4194,23 +4208,29 @@ const ALL_FA_ICONS = [
             throw new Error(`Invalid drain feature ${index + 1}.`);
           }
           observedStatuses.push(drainProperty(feature, 'status'));
-          if (feature.geometry === null) {
-            missingLocations += 1;
-            return;
-          }
-          const position = feature?.geometry?.coordinates;
+          let position = feature?.geometry?.coordinates;
           // GeoJSON positions are longitude and latitude in degrees.
-          if (feature.geometry?.type !== 'Point' ||
+          if (feature.geometry !== null && (feature.geometry?.type !== 'Point' ||
               !Array.isArray(position) || position.length < 2 ||
               !position.every(Number.isFinite) || Math.abs(position[0]) > 180 ||
-              Math.abs(position[1]) > 90) {
+              Math.abs(position[1]) > 90)) {
             throw new Error(`Invalid point geometry in drain feature ${index + 1}.`);
+          }
+          const street = streetLocations[index] && streetIndex
+            ? geocodeStreet(streetLocations[index], streetIndex)
+            : null;
+          if (street) position = [street.lon, street.lat];
+          if (!position) {
+            missingLocations += 1;
+            return;
           }
           if (position[0] < west || position[1] < south || position[0] > east || position[1] > north) {
             outsideBounds += 1;
             return;
           }
-          mappedFeatures.push(feature);
+          mappedFeatures.push(street
+            ? { ...feature, geometry: { type: 'Point', coordinates: position } }
+            : feature);
         });
         statusColors = new Map();
         legendItems = [];
@@ -4223,7 +4243,8 @@ const ALL_FA_ICONS = [
         layer.addData({ ...data, features: mappedFeatures });
         const issues = [
           missingLocations ? `${missingLocations} without point locations` : '',
-          outsideBounds ? `${outsideBounds} outside the Pine Mountain Club bounds` : ''
+          outsideBounds ? `${outsideBounds} outside the Pine Mountain Club bounds` : '',
+          streetLocations.some(Boolean) && !streetIndex ? 'local street lookup unavailable' : ''
         ].filter(Boolean);
         warning = issues.length
           ? `Mapped ${mappedFeatures.length} of ${data.features.length} drains; ${issues.join(' and ')}.`
@@ -10239,7 +10260,9 @@ const ALL_FA_ICONS = [
    */
   function normaliseStreet(name) {
     let s = name.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
-    s = s.split(' ').map(tok => STREET_ABBREVS[tok] || tok).join(' ');
+    s = s.split(' ').map((tok, index, tokens) =>
+      tok === 'st' && index === 0 && tokens.length > 1 ? 'saint' : STREET_ABBREVS[tok] || tok
+    ).join(' ');
     return s;
   }
 
@@ -10529,22 +10552,23 @@ const ALL_FA_ICONS = [
    * Looks up the centerpoint of a street named without a house number.
    *
    * @param {string} name Street name, e.g. "Azalea Drive" or "Azalea Dr".
-   * @pre `geocoderIndex` is null or was built by `buildGeocoderIndex`.
+   * @param {Map} [index] Optional geocoder index; defaults to the active index.
+   * @pre `index` is null or was built by `buildGeocoderIndex`.
    * @post Returns the exact, else closest fuzzy, street centerpoint; null for numbered
    *   addresses, unknown streets, or when no index is loaded. No state is changed.
    */
-  function geocodeStreet(name) {
-    if (!geocoderIndex || parseAddress(name)) return null;
+  function geocodeStreet(name, index = geocoderIndex) {
+    if (!index || parseAddress(name)) return null;
 
     const normInput = normaliseStreet(name);
-    const exact = geocoderIndex.streets.get(normInput);
+    const exact = index.streets.get(normInput);
     if (exact) return { ...exact, canonical: `${exact.canonical} (street center)`, matchType: 'street' };
 
     if (normInput.length < 5) return null;
 
     let bestDist = Math.max(1, Math.floor(normInput.length / 5)) + 1;
     let best = null;
-    for (const [normKnown, entry] of geocoderIndex.streets) {
+    for (const [normKnown, entry] of index.streets) {
       const d = levenshtein(normInput, normKnown);
       if (d < bestDist) {
         bestDist = d;
@@ -13602,7 +13626,6 @@ const ALL_FA_ICONS = [
 
   let hasLocalAddresses  = false;
   let isOverridden       = false;
-  let localAddressesData = null;
   let savedSheetsSnapshot = null;
   let activeCategoryColorMappingSheet = null;
   let activeCategoryColorMappingOption = null;

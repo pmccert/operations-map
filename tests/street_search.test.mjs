@@ -14,7 +14,8 @@ const app = vm.createContext({});
 vm.runInContext(`${source}
   var geocoderIndex = buildGeocoderIndex({
     'Azalea Drive': { lat: 1, lon: 2 },
-    '12 Azalea Drive': { lat: 3, lon: 4 }
+    '12 Azalea Drive': { lat: 3, lon: 4 },
+    'Saint Anton Drive': { lat: 5, lon: 6 }
   });`, app);
 
 test('a street name alone resolves to its centerpoint, tolerating abbreviations and typos', () => {
@@ -22,6 +23,11 @@ test('a street name alone resolves to its centerpoint, tolerating abbreviations 
     const match = app.geocodeStreet(query);
     assert.deepEqual([match.lat, match.lon, match.canonical], [1, 2, 'Azalea Drive (street center)'], query);
   }
+});
+
+test('a leading St. matches Saint without changing the street suffix abbreviation', () => {
+  const match = app.geocodeStreet('St. Anton Dr.');
+  assert.deepEqual([match.lat, match.lon, match.canonical], [5, 6, 'Saint Anton Drive (street center)']);
 });
 
 test('numbered addresses and unknown streets are not street matches', () => {

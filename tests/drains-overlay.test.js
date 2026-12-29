@@ -7,9 +7,11 @@ const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const declarations = [
   'createDrainsOverlay', 'escHtml', 'parseGoogleSheetDetails', 'normalizeHexColor',
   'getAlternateCsvUrl', 'parseCsv',
+  'normaliseStreet', 'levenshtein', 'buildGeocoderIndex', 'parseAddress', 'geocodeStreet',
   'fetchPublicSheetChipColors', 'parseGoogleSheetsBootstrap', 'parseGoogleSheetsChipPalette',
   'parseGoogleSheetsColumnChipPalette'
 ].map(name => html.match(new RegExp(`^  (?:async )?function ${name}\\([^]*?^  }`, 'm'))[0]);
+declarations.unshift(html.match(/^  const STREET_ABBREVS = \{[^]*?^  \};/m)[0]);
 const point = (coordinates, properties = {}) => ({
   type: 'Feature', geometry: { type: 'Point', coordinates }, properties
 });
@@ -41,13 +43,19 @@ function drainsEditorHtml(statusColumn) {
  * Run the actual overlay with controlled fetch responses and observable markers.
  * @returns {object} Overlay config, pending requests, markers and legend updates.
  */
-function harness() {
+function harness(addresses = {
+  'Azalea Drive': { lat: 34.85, lon: -119.16 },
+  'Saint Anton Drive': { lat: 34.84, lon: -119.16 }
+}) {
   const requests = [];
   const markers = [];
   const warnings = [];
   const legends = [];
   const context = {
-    AbortController, URL,
+    AbortController, URL, localAddressesData: addresses,
+    parseCoordinatePair: value => /^\s*[-\d.]+\s*,\s*[-\d.]+\s*$/.test(value) ? {} : null,
+    decodeOpenLocationCode: value => value.includes('+') ? {} : null,
+    async checkLocalAddresses() {},
     console: { error() {}, warn() {} },
     fetch: (url, { signal }) => new Promise(resolve => {
       requests.push({
@@ -164,6 +172,43 @@ test('Drains follows a moved Status header and rejects ambiguous headers', async
   await loading;
   assert.equal(markers[0].options.icon.color, config.color);
   assert.match(config.loadWarning.summary, /Could not load Google Sheets status colors/);
+});
+
+test('Drains uses local street centers instead of converter points, including missing geometry', async () => {
+  const { config, events, markers, requests } = harness();
+  const loading = events.add();
+  requests[0].respond(collection(
+    point([-79.98, 32.84], { Location: 'Azalea Drive' }),
+    { type: 'Feature', geometry: null, properties: { Location: 'Azalea Dr.' } },
+    point([-79.98, 32.84], { Location: 'St. Anton Drive' }),
+    point([-119.17, 34.86], { Location: '34.86, -119.17' }),
+    point([-119.18, 34.87], { Location: '12 Azalea Drive' }),
+    point([-119.19, 34.87], { Location: '849V+XX' }),
+    point([-119.15, 34.84], { Location: 'Unknown Road' })
+  ));
+  await flush();
+  assert.deepEqual(markers.map(marker => marker.latlng), [
+    [34.85, -119.16], [34.85, -119.16], [34.84, -119.16], [34.86, -119.17],
+    [34.87, -119.18], [34.87, -119.19], [34.84, -119.15]
+  ]);
+  requests[1].respond('"Name","Status","Location Description","Location"');
+  await flush();
+  requests[2].respond(drainsEditorHtml(1));
+  await loading;
+  assert.equal(config.loadWarning.summary, '');
+});
+
+test('Drains reports an unavailable local street lookup without discarding converter points', async () => {
+  const { config, events, markers, requests } = harness(null);
+  const loading = events.add();
+  requests[0].respond(collection(point([-119.16, 34.85], { Location: 'Azalea Drive' })));
+  await flush();
+  assert.deepEqual(markers.map(marker => marker.latlng), [[34.85, -119.16]]);
+  requests[1].respond('"Name","Status","Location Description","Location"');
+  await flush();
+  requests[2].respond(drainsEditorHtml(1));
+  await loading;
+  assert.match(config.loadWarning.summary, /local street lookup unavailable/);
 });
 
 test('Drains warns when point loading fails or geometry is invalid', async () => {
