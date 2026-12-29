@@ -2,6 +2,26 @@ const driveFilesUrl = 'https://www.googleapis.com/drive/v3/files/';
 const requestTimeoutMs = 5000; // Bound the extra wait before startup can use the bundled catalog.
 const driveIdPattern = /^[A-Za-z0-9_-]+$/;
 const folderMimeType = 'application/vnd.google-apps.folder';
+const driveV2FilesUrl = 'https://www.googleapis.com/drive/v2/files/';
+const driveV2UploadUrl = 'https://www.googleapis.com/upload/drive/v2/files/';
+const etagReadAttempts = 3; // Retry when another save lands between the etag and content reads.
+const publishTimeoutMs = 30000; // Allow a slow upload; a timeout leaves the outcome unknown.
+
+/** Raised when Drive rejects a publish because the file changed after the editor loaded it. */
+export class PublishConflictError extends Error {
+  constructor() {
+    super('Someone else published map defaults after you loaded them. Your draft was not saved.');
+    this.name = 'PublishConflictError';
+  }
+}
+
+/** Raised when a publish request failed before a response arrived, so it may or may not have been saved. */
+export class PublishUnknownError extends Error {
+  constructor(cause) {
+    super('The publish result is unknown because the connection failed. Reload the console to check the current defaults before publishing again.', { cause });
+    this.name = 'PublishUnknownError';
+  }
+}
 
 const text = value => typeof value === 'string';
 const nonblank = value => text(value) && Boolean(value.trim());
@@ -139,4 +159,87 @@ export async function verifyAdminAccess(config, token) {
     throw new Error('The defaults file must be a JSON file directly inside the configured CERT shared folder.');
   }
   return { folderName: folder.name, canEdit: file.capabilities?.canEdit === true };
+}
+
+/** Returns the request headers for a signed-in Drive call on the configured defaults file. */
+function signedHeaders(config, token, extra = {}) {
+  if (!nonblank(token)) throw new Error('Google sign-in is required.');
+  return {
+    Authorization: `Bearer ${token}`,
+    ...(config.resourceKey ? { 'X-Goog-Drive-Resource-Keys': `${config.fileId}/${config.resourceKey}` } : {}),
+    ...extra
+  };
+}
+
+/** Reads the defaults file's current Drive v2 etag, which changes whenever the file changes. */
+async function readEtag(config, token) {
+  const url = new URL(config.fileId, driveV2FilesUrl);
+  url.searchParams.set('supportsAllDrives', 'true');
+  url.searchParams.set('fields', 'etag');
+  const { etag } = await readJson(url, signedHeaders(config, token));
+  if (!nonblank(etag)) throw new Error('Drive did not report a revision for the defaults file.');
+  return etag;
+}
+
+/**
+ * Reads the defaults file for editing and returns `{ catalog, etag }`.
+ *
+ * @post `etag` identifies exactly the version whose content is `catalog`: the etag is read before
+ *       and after the content, and the read is retried when another save lands in between.
+ *       Publishing with this etag therefore can never overwrite a version the editor did not load.
+ * @throws When the file cannot be read, keeps changing, or holds an invalid catalog.
+ */
+export async function readCatalogForEditing(config, baseline, token) {
+  const url = new URL(config.fileId, driveFilesUrl);
+  url.searchParams.set('alt', 'media');
+  url.searchParams.set('supportsAllDrives', 'true');
+  for (let attempt = 0; attempt < etagReadAttempts; attempt += 1) {
+    const etag = await readEtag(config, token);
+    const catalog = await readJson(url, signedHeaders(config, token));
+    if (await readEtag(config, token) === etag) return { catalog: validateCatalog(catalog, baseline), etag };
+  }
+  throw new Error('The defaults file kept changing while it was loading. Try again in a moment.');
+}
+
+/**
+ * Replaces the defaults file only if it is still the version identified by `etag`.
+ *
+ * @pre `catalog` passes validateCatalog against `baseline`; `etag` came from readCatalogForEditing
+ *      or a previous publish.
+ * @post Resolves to the new etag after Drive saves the catalog. Drive checks If-Match atomically,
+ *       so two editors publishing from the same version cannot both succeed.
+ * @throws {PublishConflictError} When the file changed after `etag` was read (HTTP 412); nothing is saved.
+ * @throws {PublishUnknownError} When no response arrived; the save may or may not have happened.
+ * @throws {Error} For an invalid catalog (before any request) or another HTTP failure.
+ */
+export async function publishCatalog(config, baseline, token, catalog, etag) {
+  validateCatalog(catalog, baseline);
+  if (!nonblank(etag)) throw new Error('Reload the console before publishing.');
+  const url = new URL(config.fileId, driveV2UploadUrl);
+  url.searchParams.set('uploadType', 'media');
+  url.searchParams.set('supportsAllDrives', 'true');
+  url.searchParams.set('fields', 'etag');
+  let response;
+  try {
+    response = await fetch(url, {
+      method: 'PUT',
+      cache: 'no-store',
+      credentials: 'omit',
+      headers: signedHeaders(config, token, { 'Content-Type': 'application/json', 'If-Match': etag }),
+      body: `${JSON.stringify(catalog, null, 2)}\n`,
+      signal: AbortSignal.timeout(publishTimeoutMs)
+    });
+  } catch (error) {
+    throw new PublishUnknownError(error);
+  }
+  if (response.status === 412) throw new PublishConflictError();
+  if (!response.ok) throw new Error(`Drive did not save the defaults (HTTP ${response.status}).`);
+  let saved;
+  try {
+    saved = await response.json();
+  } catch (error) {
+    throw new PublishUnknownError(error);
+  }
+  if (!nonblank(saved?.etag)) throw new PublishUnknownError(new Error('Drive did not report the new revision.'));
+  return saved.etag;
 }

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { contentKey, readPublishedCatalog, validateCatalog, verifyAdminAccess } from '../assets/map-defaults.mjs';
+import {
+  contentKey, publishCatalog, PublishConflictError, PublishUnknownError, readCatalogForEditing,
+  readPublishedCatalog, validateCatalog, verifyAdminAccess
+} from '../assets/map-defaults.mjs';
 
 const baseline = JSON.parse(await readFile(new URL('../assets/disaster-modes.json', import.meta.url)));
 const config = { folderId: 'cert-folder', fileId: 'defaults-file' };
@@ -65,4 +68,39 @@ test('admin access requires the configured folder and distinguishes readers from
   file.parents = [config.folderId];
   folder.mimeType = 'application/json';
   await assert.rejects(verifyAdminAccess(config, 'oauth-token'), /not an active Google Drive folder/);
+});
+
+test('editors load an etag that never claims a newer version than the content they read', async t => {
+  const etags = ['"v1"', '"v2"', '"v2"', '"v2"'];
+  const fetch = t.mock.method(globalThis, 'fetch', async url =>
+    Response.json(url.pathname.startsWith('/drive/v2/') ? { etag: etags.shift() } : baseline));
+  const { catalog, etag } = await readCatalogForEditing(config, baseline, 'oauth-token');
+  assert.equal(etag, '"v2"');
+  assert.deepEqual(catalog, baseline);
+  const calls = fetch.mock.calls.map(call => call.arguments);
+  assert.deepEqual(calls.map(([url]) => url.pathname.split('/')[2]), ['v2', 'v3', 'v2', 'v2', 'v3', 'v2']);
+  assert.ok(calls.every(([, options]) => options.headers.Authorization === 'Bearer oauth-token'));
+});
+
+test('publishing is conditional on the loaded etag and reports conflicts without saving', async t => {
+  let status = 200;
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    status === 200 ? Response.json({ etag: '"v3"' }) : new Response(null, { status }));
+  assert.equal(await publishCatalog(config, baseline, 'oauth-token', baseline, '"v2"'), '"v3"');
+  const [url, options] = fetch.mock.calls[0].arguments;
+  assert.equal(url.href.split('?')[0], 'https://www.googleapis.com/upload/drive/v2/files/defaults-file');
+  assert.equal(url.searchParams.get('uploadType'), 'media');
+  assert.equal(options.method, 'PUT');
+  assert.equal(options.headers['If-Match'], '"v2"');
+  assert.deepEqual(JSON.parse(options.body), baseline);
+
+  status = 412;
+  await assert.rejects(publishCatalog(config, baseline, 'oauth-token', baseline, '"v2"'), PublishConflictError);
+  fetch.mock.mockImplementation(async () => { throw new TypeError('Failed to fetch'); });
+  await assert.rejects(publishCatalog(config, baseline, 'oauth-token', baseline, '"v2"'), PublishUnknownError);
+
+  const calls = fetch.mock.calls.length;
+  await assert.rejects(publishCatalog(config, baseline, 'oauth-token', { ...baseline, version: 2 }, '"v2"'), /invalid defaults catalog/i);
+  await assert.rejects(publishCatalog(config, baseline, 'oauth-token', baseline, ''), /Reload/);
+  assert.equal(fetch.mock.calls.length, calls);
 });

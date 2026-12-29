@@ -392,9 +392,10 @@ The optional `/admin` console is at the site's `admin/` path (for example,
 `/operations-map/admin/` on a project site). It requires Google sign-in and
 verified access to the configured CERT shared folder. A link to the public
 defaults file alone does not grant console access. Drive readers can inspect
-defaults; Drive editors can prepare and review a draft without changing any map.
-**Publishing from the console is disabled** until the Drive upload endpoint
-can be shown to reject stale writes atomically on a disposable test file.
+defaults; Drive editors of the defaults file can also publish. Sign-in requests
+full Google Drive access (the same scope the map uses for shared maps), because
+publishing replaces the defaults file; Drive still allows the save only for
+accounts that can edit that file.
 
 In the console, pick a preset, then:
 
@@ -406,8 +407,20 @@ In the console, pick a preset, then:
   third-party layers turned on when that preset is chosen. Choose the "keep"
   options to leave each user's current choice unchanged.
 - **Review draft** validates the whole catalog and lists the changes per preset.
+- **Publish defaults** validates the draft, asks you to confirm the change list,
+  and replaces the defaults file in place, so its file ID and sharing stay the
+  same. Drive's version history keeps earlier versions if you need to roll back.
 
-To configure reading and draft review:
+Two admins cannot overwrite each other. The console records the file's Drive
+etag when it loads the defaults, reading the etag before and after the content
+so the etag never claims a newer version than the one loaded. Publishing sends
+that etag in an `If-Match` header, and Drive rejects the save atomically
+(HTTP 412) if anyone changed the file since, including a direct edit in Drive.
+The rejected admin keeps their draft and must sign out and in again to load the
+latest defaults before publishing. If the connection fails mid-publish, the
+console reports the outcome as unknown and also requires a reload.
+
+To configure published defaults:
 
 1. Place a JSON file matching the schema below directly in the CERT shared
    folder. Start with `assets/disaster-modes.json` and keep the shipped mode IDs
@@ -424,15 +437,6 @@ To configure reading and draft review:
    deployed site's origins and the Google Drive API. Verify direct `/admin`
    navigation and a signed-out map load from the actual deployment origin before
    relying on remote defaults.
-
-Before enabling future console publishing, use a disposable JSON file in the
-same CERT folder. From the deployed origin, verify that two editor sessions can
-read the same revision validator and submit distinct writes against it. Exactly
-one write must succeed; the stale write must fail its precondition, and a fresh
-signed-out read must return only the winning content. Repeat with a direct Drive
-edit between loading a draft and publishing it. If the upload endpoint cannot
-enforce the precondition, leave publishing disabled. A pre-save read of Drive's
-`version` field alone does not prevent two writers from overwriting each other.
 
 Open maps check for changes every minute and when the tab regains focus.
 **Review update** previews the settings for the current preset before opening map

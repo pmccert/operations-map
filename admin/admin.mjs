@@ -1,5 +1,6 @@
 import {
-  contentKey, readDefaultsConfig, readJson, readPublishedCatalog, validateCatalog, verifyAdminAccess
+  contentKey, publishCatalog, PublishConflictError, PublishUnknownError, readCatalogForEditing,
+  readDefaultsConfig, readJson, validateCatalog, verifyAdminAccess
 } from '../assets/map-defaults.mjs';
 
 const byId = id => document.getElementById(id);
@@ -19,7 +20,11 @@ const overlaysSet = byId('overlays-set');
 const overlayList = byId('overlay-list');
 const review = byId('review');
 const reviewDraft = byId('review-draft');
-const readScope = 'https://www.googleapis.com/auth/drive.readonly';
+const publish = byId('publish');
+const publishStatus = byId('publish-status');
+// Publishing replaces the defaults file, which needs Drive write access; Drive still limits edits
+// to accounts with edit permission on the file.
+const driveScope = 'https://www.googleapis.com/auth/drive';
 const editorReadyTimeoutMs = 20000; // Give the embedded map time to load presets and scripts.
 const draft = new Map();
 let generation = 0;
@@ -29,6 +34,7 @@ let baseline;
 let loadedCatalog;
 let session;
 let checking = false;
+let publishing = false;
 let mapEditor = null;
 let loadToken = 0;
 let loadedSheetsExport = null;
@@ -40,6 +46,7 @@ function closeEditor(message) {
   clearTimeout(expiryTimer);
   session = null;
   checking = false;
+  publishing = false;
   loadedCatalog = null;
   mapEditor = null;
   loadedSheetsExport = null;
@@ -49,6 +56,8 @@ function closeEditor(message) {
   editorMapStatus.textContent = '';
   [defaultMode, editMode, baseLayer, sheetList, overlayList, byId('review-list')].forEach(el => el.replaceChildren());
   byId('draft-status').textContent = '';
+  publish.disabled = true;
+  publishStatus.textContent = '';
   editor.hidden = true;
   review.hidden = true;
   signOut.hidden = true;
@@ -225,9 +234,9 @@ async function openEditor(response, attempt) {
     expiryTimer = setTimeout(() => closeEditor('Google sign-in expired. Sign in again.'),
       Number(response.expires_in) * 1000);
     const access = await verifyAdminAccess(config, token);
-    const catalog = await readPublishedCatalog(config, baseline);
+    const { catalog, etag } = await readCatalogForEditing(config, baseline, token);
     if (attempt !== generation) return;
-    session = { token, canEdit: access.canEdit };
+    session = { token, canEdit: access.canEdit, etag };
     loadedCatalog = catalog;
     for (const mode of catalog.modes) {
       defaultMode.add(new Option(mode.label, mode.id));
@@ -238,8 +247,9 @@ async function openEditor(response, attempt) {
     editMode.value = catalog.defaultModeId;
     defaultMode.disabled = !access.canEdit;
     reviewDraft.disabled = !access.canEdit;
-    byId('publish-status').textContent = access.canEdit
-      ? 'Publishing is disabled until concurrent saves can be verified for the CERT defaults file.'
+    publish.disabled = !access.canEdit;
+    publishStatus.textContent = access.canEdit
+      ? 'Publishing replaces the defaults file in the CERT shared folder. If someone else publishes after you load, your publish is rejected and your draft is kept.'
       : 'This account can view defaults but cannot edit the defaults file.';
     status.textContent = `Verified access to ${access.folderName || 'the CERT shared folder'}.`;
     renderSheetList();
@@ -255,42 +265,52 @@ async function openEditor(response, attempt) {
   }
 }
 
+/**
+ * Validates the draft and lists its differences from the loaded catalog.
+ * Returns `{ catalog, changes }`, where `catalog` shares mode objects with the draft.
+ * @throws {Error} When the draft is invalid or names a basemap or overlay the map does not have.
+ */
+function reviewDraftChanges() {
+  const modes = loadedCatalog.modes.map(mode => draft.get(mode.id));
+  const catalog = validateCatalog({ ...loadedCatalog, modes, defaultModeId: defaultMode.value }, baseline);
+  if (mapEditor) {
+    for (const mode of catalog.modes) {
+      const { baseLayer: base, enabledThirdPartyLayers: overlays } = mode.preset;
+      if (base && !mapEditor.baseLayerNames.includes(base)) throw new Error(`${mode.label} uses an unknown basemap: ${base}.`);
+      const unknown = (overlays ?? []).find(name => !mapEditor.thirdPartyLayerNames.includes(name));
+      if (unknown) throw new Error(`${mode.label} enables an unknown overlay: ${unknown}.`);
+    }
+  }
+  const changes = catalog.modes.flatMap((mode, index) => {
+    const before = loadedCatalog.modes[index].preset;
+    const after = mode.preset;
+    const items = [];
+    if (contentKey(before.sheets) !== contentKey(after.sheets) || contentKey(before.geocoder) !== contentKey(after.geocoder)) {
+      items.push(`${mode.label}: sheets (${after.sheets.map(sheet => sheet.name).join(', ') || 'none'})`);
+    }
+    if ((before.baseLayer ?? '') !== (after.baseLayer ?? '')) {
+      items.push(`${mode.label}: basemap ${after.baseLayer || "keeps each user's current basemap"}`);
+    }
+    if (contentKey(before.enabledThirdPartyLayers ?? null) !== contentKey(after.enabledThirdPartyLayers ?? null)) {
+      items.push(`${mode.label}: overlays ${Array.isArray(after.enabledThirdPartyLayers)
+        ? after.enabledThirdPartyLayers.join(', ') || 'none'
+        : "keep each user's current overlays"}`);
+    }
+    return items;
+  });
+  if (catalog.defaultModeId !== loadedCatalog.defaultModeId) {
+    changes.push(`Default startup mode: ${catalog.modes.find(mode => mode.id === catalog.defaultModeId).label}`);
+  }
+  return { catalog, changes };
+}
+
 /** Validates the draft and summarizes differences without writing to Drive. */
 function showDraftReview() {
   if (!session?.canEdit) return;
   review.hidden = true;
   const draftStatus = byId('draft-status');
   try {
-    const modes = loadedCatalog.modes.map(mode => draft.get(mode.id));
-    const catalog = validateCatalog({ ...loadedCatalog, modes, defaultModeId: defaultMode.value }, baseline);
-    if (mapEditor) {
-      for (const mode of catalog.modes) {
-        const { baseLayer: base, enabledThirdPartyLayers: overlays } = mode.preset;
-        if (base && !mapEditor.baseLayerNames.includes(base)) throw new Error(`${mode.label} uses an unknown basemap: ${base}.`);
-        const unknown = (overlays ?? []).find(name => !mapEditor.thirdPartyLayerNames.includes(name));
-        if (unknown) throw new Error(`${mode.label} enables an unknown overlay: ${unknown}.`);
-      }
-    }
-    const changes = catalog.modes.flatMap((mode, index) => {
-      const before = loadedCatalog.modes[index].preset;
-      const after = mode.preset;
-      const items = [];
-      if (contentKey(before.sheets) !== contentKey(after.sheets) || contentKey(before.geocoder) !== contentKey(after.geocoder)) {
-        items.push(`${mode.label}: sheets (${after.sheets.map(sheet => sheet.name).join(', ') || 'none'})`);
-      }
-      if ((before.baseLayer ?? '') !== (after.baseLayer ?? '')) {
-        items.push(`${mode.label}: basemap ${after.baseLayer || "keeps each user's current basemap"}`);
-      }
-      if (contentKey(before.enabledThirdPartyLayers ?? null) !== contentKey(after.enabledThirdPartyLayers ?? null)) {
-        items.push(`${mode.label}: overlays ${Array.isArray(after.enabledThirdPartyLayers)
-          ? after.enabledThirdPartyLayers.join(', ') || 'none'
-          : "keep each user's current overlays"}`);
-      }
-      return items;
-    });
-    if (catalog.defaultModeId !== loadedCatalog.defaultModeId) {
-      changes.push(`Default startup mode: ${catalog.modes.find(mode => mode.id === catalog.defaultModeId).label}`);
-    }
+    const { changes } = reviewDraftChanges();
     byId('review-list').replaceChildren(...changes.map(change => {
       const item = document.createElement('li');
       item.textContent = change;
@@ -300,6 +320,56 @@ function showDraftReview() {
     draftStatus.textContent = changes.length ? 'Draft is valid. Nothing has been published.' : 'No changes to review.';
   } catch (error) {
     draftStatus.textContent = error.message;
+  }
+}
+
+/**
+ * Publishes the validated draft after confirmation, only if the defaults file is still the version
+ * this console loaded. A conflict or unknown outcome keeps the draft and blocks further publishing
+ * until the editor reloads the latest defaults by signing in again.
+ */
+async function publishDraft() {
+  if (!session?.canEdit || publishing) return;
+  const attempt = generation;
+  const draftStatus = byId('draft-status');
+  let snapshot;
+  try {
+    const { catalog, changes } = reviewDraftChanges();
+    if (changes.length === 0) {
+      draftStatus.textContent = 'No changes to publish.';
+      return;
+    }
+    if (!window.confirm(`Publish these map defaults for all map users?\n\n${changes.join('\n')}`)) return;
+    snapshot = structuredClone(catalog);
+  } catch (error) {
+    draftStatus.textContent = error.message;
+    return;
+  }
+  publishing = true;
+  publish.disabled = true;
+  draftStatus.textContent = 'Publishing…';
+  try {
+    const etag = await publishCatalog(config, baseline, session.token, snapshot, session.etag);
+    if (attempt !== generation) return;
+    session.etag = etag;
+    loadedCatalog = snapshot;
+    review.hidden = true;
+    const unpublished = reviewDraftChanges().changes.length > 0;
+    draftStatus.textContent = unpublished
+      ? 'Published. Edits made while publishing are still unpublished.'
+      : 'Published. Open maps will offer the update within about a minute.';
+    publish.disabled = false;
+  } catch (error) {
+    if (attempt !== generation) return;
+    if (error instanceof PublishConflictError || error instanceof PublishUnknownError) {
+      session.etag = null;
+      draftStatus.textContent = `${error.message} Note your changes, then sign out and sign in again to load the latest defaults.`;
+    } else {
+      draftStatus.textContent = error.message;
+      publish.disabled = false;
+    }
+  } finally {
+    if (attempt === generation) publishing = false;
   }
 }
 
@@ -338,7 +408,7 @@ signIn.addEventListener('click', () => {
   try {
     const client = oauth.initTokenClient({
       client_id: window.pmcGoogleOAuthClientId,
-      scope: readScope,
+      scope: driveScope,
       callback: response => openEditor(response, attempt),
       error_callback: error => {
         if (attempt !== generation) return;
@@ -384,6 +454,7 @@ for (const choice of [overlaysKeep, overlaysSet]) {
 }
 defaultMode.addEventListener('change', markDraftChanged);
 reviewDraft.addEventListener('click', showDraftReview);
+publish.addEventListener('click', publishDraft);
 window.addEventListener('focus', recheckAccess);
 window.addEventListener('pageshow', recheckAccess);
 
