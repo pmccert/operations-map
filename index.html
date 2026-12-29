@@ -3153,6 +3153,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
    * Normalize category styles shared by imported, saved, and preset sheets.
    * @pre value may be any JSON value; path is an application-generated sheet field path.
    * @post Returns categories with safe icons/colors, trimmed values and valid color mappings.
+   *       A nonblank `colorMappingColumnHeader` is kept so the mapping column can be found by name.
    *       Non-array input yields []; unusable category/mapping values remain omitted.
    * @sideEffects May add style diagnostics to warnings and log them; does not mutate input.
    */
@@ -3168,6 +3169,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
           color,
           visible: option.visible !== false,
           colorMappingColumn: Number.isInteger(option.colorMappingColumn) ? option.colorMappingColumn : null,
+          ...(typeof option.colorMappingColumnHeader === 'string' && option.colorMappingColumnHeader.trim()
+            ? { colorMappingColumnHeader: option.colorMappingColumnHeader.trim() }
+            : {}),
           colorMappings: Array.isArray(option.colorMappings)
             ? option.colorMappings.filter(mapping => mapping && typeof mapping.value === 'string')
               .map((mapping, mappingIndex) => {
@@ -6382,9 +6386,11 @@ const ALL_FA_ICONS = [
    * @pre Storage or external data may be unavailable; the fallback path remains valid.
    * @post Returns validated state or completes the operation while preserving graceful fallback behavior.
    * @sideEffects May read or write browser storage, update status, and log diagnostics.
+   *   Does nothing in preset-editor mode so the editor preview never changes the user's saved map.
    * @throws {Error} Throws/rejects only for invalid required data or unrecoverable I/O; recoverable failures are diagnosed.
    */
   function saveCustomFeatures() {
+    if (presetEditorMode) return;
     try {
       localStorage.setItem('pmc_custom_features', JSON.stringify(customFeatures));
     } catch (err) {
@@ -11188,8 +11194,10 @@ const ALL_FA_ICONS = [
    *
    * @pre `sheet` has column mappings and optional header-name selectors; `headerRow` is an array of header values.
    * @post Updates `sheet.headers` and `sheet.columnMapping` using unique configured header matches, preserved mappings, or auto-detection, in that order.
+   *       Category options with a `colorMappingColumnHeader` get `colorMappingColumn` set to that header's unique
+   *       index, or null when it is missing or ambiguous, so color mappings never read a different column.
    * @invariant Explicitly cleared optional mappings remain cleared unless a configured header selector resolves them.
-   * @sideEffects Updates the supplied sheet's headers and column mappings.
+   * @sideEffects Updates the supplied sheet's headers, column mappings, and category color-mapping columns.
    */
   function resolveSheetColumnMapping(sheet, headerRow) {
     const headers = cleanHeaders(headerRow);
@@ -11265,6 +11273,13 @@ const ALL_FA_ICONS = [
         ? preservedSeverity
         : detectedColumnMapping.severity
     };
+    for (const option of [...(sheet.categoryOptions || []), ...(sheet.customCategoryOptions || [])]) {
+      const mappingHeader = normalizeHeader(option && option.colorMappingColumnHeader);
+      if (!mappingHeader) continue;
+      option.colorMappingColumn = countHeaderMatches(headers, mappingHeader) === 1
+        ? headers.findIndex(header => normalizeHeader(header) === mappingHeader)
+        : null;
+    }
     return headers;
   }
 
@@ -12386,7 +12401,8 @@ const ALL_FA_ICONS = [
    *
    * @param {boolean} [resetSheetData=false] Discard the prior dataset when loading a map snapshot.
    * @pre The map and its configured sheets are initialized.
-   * @post Resolves to the result of the initial sheet fetch; subsequent fetches run at the configured polling interval.
+   * @post Resolves to the result of the initial sheet fetch; subsequent fetches run at the configured polling interval
+   *       while map setup is closed.
    * @sideEffects Resets snapshot data when requested; otherwise retains unchanged sources.
    * Reconciles removed/replaced sources and replaces the polling timer.
    * @throws This function reports initial fetch failures in its result rather than rejecting.
@@ -12399,7 +12415,7 @@ const ALL_FA_ICONS = [
     const initialFetch = fetchAndPlot();
     if (pollTimer !== null) clearInterval(pollTimer);
     if (pollIntervalMs > 0) {
-      pollTimer = setInterval(fetchAndPlot, pollIntervalMs);
+      pollTimer = setInterval(pollSheetsUnlessEditingSetup, pollIntervalMs);
     }
     return initialFetch;
   }
@@ -12419,7 +12435,7 @@ const ALL_FA_ICONS = [
       pollTimer = null;
     }
     if (pollIntervalMs > 0 && hasLoadedMap) {
-      pollTimer = setInterval(fetchAndPlot, pollIntervalMs);
+      pollTimer = setInterval(pollSheetsUnlessEditingSetup, pollIntervalMs);
     }
   }
 
@@ -12451,6 +12467,8 @@ const ALL_FA_ICONS = [
    *
    * @pre `value` is a raw or previously normalized preset sheet, or is absent.
    * @post Returns a runtime sheet with trimmed header selectors; malformed optional values use defaults.
+   *       A `null` selector for an optional column (status, label, category, severity) means the column is
+   *       disabled: it is kept as `null` and that column mapping starts as null, so header reads keep it off.
    *       Sheet-sourced presets keep predefined categories as custom options, not active styles.
    * @sideEffects Allocates a sheet id and records invalid style fields in the warnings Set.
    * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
@@ -12466,10 +12484,14 @@ const ALL_FA_ICONS = [
     restored.columnHeaders = value && value.columnHeaders && typeof value.columnHeaders === 'object'
       ? Object.fromEntries(
         ['address', 'status', 'label', 'category', 'severity']
-          .filter(field => typeof value.columnHeaders[field] === 'string' && value.columnHeaders[field].trim())
-          .map(field => [field, value.columnHeaders[field].trim()])
+          .filter(field => (typeof value.columnHeaders[field] === 'string' && value.columnHeaders[field].trim()) ||
+            (field !== 'address' && value.columnHeaders[field] === null))
+          .map(field => [field, value.columnHeaders[field] === null ? null : value.columnHeaders[field].trim()])
       )
       : {};
+    for (const [field, header] of Object.entries(restored.columnHeaders)) {
+      if (header === null) restored.columnMapping[field] = null;
+    }
     restored.closedStatusValues = normalizeClosedStatusValues(value && value.closedStatusValues);
     restored.closedColor = normalizeStyleColor(value ? value.closedColor : undefined, '#7F8C8D', `sheets[${index}].closedColor`, warnings);
     restored.categoryEnabled = typeof (value && value.categoryEnabled) === 'boolean'
@@ -13692,6 +13714,14 @@ const ALL_FA_ICONS = [
       if (!activeCategoryColorMappingSheet || !activeCategoryColorMappingOption) return;
       const column = parseInt(categoryColorMappingColumn.value, 10);
       activeCategoryColorMappingOption.colorMappingColumn = column >= 0 ? column : null;
+      const columnHeader = column >= 0 && Array.isArray(activeCategoryColorMappingSheet.headers)
+        ? String(activeCategoryColorMappingSheet.headers[column] || '').trim()
+        : '';
+      if (columnHeader) {
+        activeCategoryColorMappingOption.colorMappingColumnHeader = columnHeader;
+      } else {
+        delete activeCategoryColorMappingOption.colorMappingColumnHeader;
+      }
       activeCategoryColorMappingOption.colorMappings = [];
       refreshSheetMarkerStyles(activeCategoryColorMappingSheet);
       refreshCategoryColorMappingValues(activeCategoryColorMappingSheet, activeCategoryColorMappingOption);
@@ -13853,14 +13883,15 @@ const ALL_FA_ICONS = [
       const defaults = await import('./assets/map-defaults.mjs');
       const config = await defaults.readDefaultsConfig();
       if (config) {
+        const layerNames = { baseLayers: Object.keys(baseLayers), overlays: Object.keys(thirdPartyLayers) };
         try {
-          catalog = await defaults.readPublishedCatalog(config, baseline);
+          catalog = await defaults.readPublishedCatalog(config, baseline, layerNames);
         } catch (error) {
           showDefaultsNotice(`Published map defaults are unavailable. Using bundled presets. ${error.message}`);
         }
         currentDefaultsCatalog = catalog;
         checkedDefaultsKey = defaults.contentKey(catalog);
-        if (!presetEditorMode) startDefaultsWatcher = () => watchMapDefaults(defaults, config, baseline);
+        if (!presetEditorMode) startDefaultsWatcher = () => watchMapDefaults(defaults, config, baseline, layerNames);
       }
     } catch (error) {
       showDefaultsNotice(`Could not check for published map defaults. Using bundled presets. ${error.message}`);
@@ -13903,14 +13934,15 @@ const ALL_FA_ICONS = [
    * Monitors the canonical catalog without overlapping requests. Successful updates refresh
    * future setup choices; only an updated, selected local preset produces a review action.
    * Neither refresh failures nor catalog changes mutate the live map.
+   * `layerNames` lists the map's basemap and overlay names; catalogs naming other layers are ignored.
    */
-  function watchMapDefaults(defaults, config, baseline) {
+  function watchMapDefaults(defaults, config, baseline, layerNames) {
     let inFlight = false;
     async function check() {
       if (inFlight || document.hidden) return;
       inFlight = true;
       try {
-        const next = await defaults.readPublishedCatalog(config, baseline);
+        const next = await defaults.readPublishedCatalog(config, baseline, layerNames);
         const key = defaults.contentKey(next);
         if (key === checkedDefaultsKey) return;
         const modeId = savedModalStateSnapshot?.selectedDisasterModeId ?? selectedDisasterModeId;
@@ -13949,8 +13981,12 @@ const ALL_FA_ICONS = [
    * @post Returns plain JSON with column choices stored by header name, so presets survive
    *       column reordering. When the sheet's headers have not been read (for example, an
    *       unreadable private sheet), column indexes are only placeholders, so the configured
-   *       header names are kept unchanged. Once headers are known, columns set to none are omitted
-   *       and a selected column whose header is blank keeps its configured name.
+   *       header names are kept unchanged. Once headers are known, optional columns set to none are
+   *       omitted, except status and label, which are exported as `null` because they otherwise
+   *       default to placeholder columns; a selected column whose header is blank keeps its configured name.
+   *       Category color-mapping columns also gain `colorMappingColumnHeader` when their header is known;
+   *       the numeric `colorMappingColumn` is kept for older readers.
+   *       Runtime sheet IDs are omitted so each map allocates its own unique IDs.
    *       Sheet-sourced category styles are exported as the preset's predefined styles.
    * @sideEffects None.
    */
@@ -13965,13 +14001,19 @@ const ALL_FA_ICONS = [
         columnHeaders[field] = header.trim();
       } else if (configured && (!headersKnown || index !== null)) {
         columnHeaders[field] = configured;
+      } else if (index === null && (field === 'status' || field === 'label')) {
+        // Status and label default to placeholder columns, so "None" must be stored explicitly.
+        columnHeaders[field] = null;
       }
     }
-    const categoryOptions = sheet.categorySource === 'sheet'
+    const categoryOptions = (sheet.categorySource === 'sheet'
       ? sheet.customCategoryOptions || []
-      : sheet.categoryOptions;
+      : sheet.categoryOptions || []).map(option => {
+      const index = option.colorMappingColumn;
+      const header = headersKnown && Number.isInteger(index) ? String(sheet.headers[index] || '').trim() : '';
+      return header ? { ...option, colorMappingColumnHeader: header } : option;
+    });
     return cloneJson({
-      id: sheet.id,
       name: sheet.name,
       rawUrl: sheet.rawUrl || '',
       columnHeaders,
@@ -15015,7 +15057,8 @@ const ALL_FA_ICONS = [
     }
     submitBtn.disabled = false;
     geocoderIndex = nextGeocoderIndex;
-    if (configuredSheets.length > 0) {
+    // The preset editor exports the accepted geocoder even when the preset has no sheets.
+    if (configuredSheets.length > 0 || presetEditorMode) {
       savedGeocoderUrl = geocoderInput.value.trim();
       savedGeocoderOverridden = isOverridden;
     }
@@ -15047,7 +15090,8 @@ const ALL_FA_ICONS = [
       stagedDefaults = null;
       if (defaultsOffer === defaultsToApply) defaultsOffer = null;
     }
-    if (result.success && presetEditorMode && options.presetEditorLoad !== true) {
+    // The configuration is applied even when preview loading fails, so the editor still receives it.
+    if (presetEditorMode && options.presetEditorLoad !== true) {
       window.dispatchEvent(new Event('pmc-preset-sheets-saved'));
     }
     return result;
@@ -15087,6 +15131,19 @@ const ALL_FA_ICONS = [
       submitBtn.textContent = 'Load Map';
     }
     sheetModal.classList.remove('hidden');
+  }
+
+  /**
+   * Runs one timer-driven refresh unless map setup holds an unsaved sheet draft.
+   *
+   * @pre `sheetModal` is initialized; while it is visible, `sheets` may be a draft.
+   * @post Returns the `fetchAndPlot` result, or a skipped success without reconciling or fetching drafts.
+   * @sideEffects Same as `fetchAndPlot` when setup is closed; none while setup is open.
+   * @throws This function reports fetch failures in its result rather than rejecting.
+   */
+  function pollSheetsUnlessEditingSetup() {
+    if (!sheetModal.classList.contains('hidden')) return Promise.resolve({ success: true, skipped: true });
+    return fetchAndPlot();
   }
 
   /**
@@ -15494,7 +15551,7 @@ const ALL_FA_ICONS = [
     customFeatures.push(feature);
     openCustomFeatureEditor(feature.id, layer);
   });
-  if (!fieldTeamMode) {
+  if (!fieldTeamMode && !presetEditorMode) {
     loadCustomFeatures();
     renderAllCustomFeatures();
   }

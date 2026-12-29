@@ -1,5 +1,5 @@
 import {
-  contentKey, publishCatalog, PublishConflictError, PublishUnknownError, readCatalogForEditing,
+  contentKey, isTransientRequestError, publishCatalog, PublishConflictError, PublishUnknownError, readCatalogForEditing,
   readDefaultsConfig, readJson, validateCatalog, verifyAdminAccess
 } from '../assets/map-defaults.mjs';
 
@@ -55,6 +55,7 @@ function closeEditor(message) {
   editorMap.hidden = true;
   editorMapStatus.textContent = '';
   [defaultMode, editMode, baseLayer, sheetList, overlayList, byId('review-list')].forEach(el => el.replaceChildren());
+  editMode.disabled = false;
   byId('draft-status').textContent = '';
   publish.disabled = true;
   publishStatus.textContent = '';
@@ -157,13 +158,16 @@ function previewDisplay() {
 }
 
 /**
- * Loads the selected draft preset into the editor map. A newer selection supersedes an older,
- * still-loading one, and its export is the comparison point for later Manage Sheets saves.
+ * Loads the selected draft preset into the editor map. The preset selector stays disabled until the
+ * load settles (including on failure), because the embedded map cannot cancel a load in progress and
+ * an older load would otherwise overwrite a newer preview. Its export is the comparison point for
+ * later Manage Sheets saves. Closing the editor supersedes the load via `loadToken`.
  */
 async function loadSelectedPreset() {
   const token = ++loadToken;
   loadedSheetsExport = null;
   editSheets.disabled = true;
+  editMode.disabled = true;
   renderSheetList();
   renderDisplayControls();
   editorMapStatus.textContent = `Loading ${currentMode().label} sheets…`;
@@ -173,6 +177,8 @@ async function loadSelectedPreset() {
   } catch (error) {
     if (token === loadToken) editorMapStatus.textContent = `Could not show ${currentMode().label}: ${error.message}`;
     return;
+  } finally {
+    if (token === loadToken) editMode.disabled = false;
   }
   if (token !== loadToken) return;
   loadedSheetsExport = mapEditor.exportPreset();
@@ -272,15 +278,10 @@ async function openEditor(response, attempt) {
  */
 function reviewDraftChanges() {
   const modes = loadedCatalog.modes.map(mode => draft.get(mode.id));
-  const catalog = validateCatalog({ ...loadedCatalog, modes, defaultModeId: defaultMode.value }, baseline);
-  if (mapEditor) {
-    for (const mode of catalog.modes) {
-      const { baseLayer: base, enabledThirdPartyLayers: overlays } = mode.preset;
-      if (base && !mapEditor.baseLayerNames.includes(base)) throw new Error(`${mode.label} uses an unknown basemap: ${base}.`);
-      const unknown = (overlays ?? []).find(name => !mapEditor.thirdPartyLayerNames.includes(name));
-      if (unknown) throw new Error(`${mode.label} enables an unknown overlay: ${unknown}.`);
-    }
-  }
+  const layerNames = mapEditor
+    ? { baseLayers: mapEditor.baseLayerNames, overlays: mapEditor.thirdPartyLayerNames }
+    : undefined;
+  const catalog = validateCatalog({ ...loadedCatalog, modes, defaultModeId: defaultMode.value }, baseline, layerNames);
   const changes = catalog.modes.flatMap((mode, index) => {
     const before = loadedCatalog.modes[index].preset;
     const after = mode.preset;
@@ -379,18 +380,31 @@ function markDraftChanged() {
   byId('draft-status').textContent = 'Unpublished draft changes.';
 }
 
-/** Rechecks the active account on return to the console and closes it on denied access. */
+/**
+ * Rechecks the active account on return to the console. Closes the editor (discarding the draft)
+ * only when access is definitively denied or changed; a temporary failure such as a timeout, being
+ * offline, or a Drive 429/5xx keeps the session and draft and shows a warning. The next focus retries.
+ */
 async function recheckAccess() {
   if (!session || checking) return;
   const attempt = generation;
   checking = true;
   try {
     const access = await verifyAdminAccess(config, session.token);
-    if (attempt === generation && access.canEdit !== session.canEdit) {
+    if (attempt !== generation) return;
+    if (access.canEdit !== session.canEdit) {
       closeEditor('Your Drive access changed. Sign in again to reopen the console.');
+    } else {
+      status.textContent = `Verified access to ${access.folderName || 'the CERT shared folder'}.`;
     }
   } catch (error) {
-    if (attempt === generation) closeEditor(`Could not verify CERT shared-folder access: ${error.message}`);
+    if (attempt !== generation) return;
+    if (isTransientRequestError(error)) {
+      status.textContent = `Could not recheck CERT shared-folder access: ${error.message} ` +
+        'Your draft is kept. Return to this tab to try again.';
+    } else {
+      closeEditor(`Could not verify CERT shared-folder access: ${error.message}`);
+    }
   } finally {
     if (attempt === generation) checking = false;
   }

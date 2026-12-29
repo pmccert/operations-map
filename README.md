@@ -545,9 +545,13 @@ Notes:
   header name rather than a fixed preset column position, so columns may be
   reordered. After the CSV header is loaded, the app resolves the name to an
   index for reading the row data and keeps the header selector for later refreshes.
+  Set `status`, `label`, `category`, or `severity` to `null` to leave that column
+  disabled ("None"); `address` is always required.
   `categoryEnabled` turns on category styling. `categoryOptions` can preload
   `{ "value", "icon", "color" }` settings for known values, which are retained
-  when category values are read from the sheet. `categorySource` is `"custom"`
+  when category values are read from the sheet. A category's color-mapping column
+  may be named with `colorMappingColumnHeader`, which takes precedence over the
+  older numeric `colorMappingColumn` once the sheet's headers are read. `categorySource` is `"custom"`
   (the default) or `"sheet"`; with `"sheet"`, categories and colors come from the
   Google Sheet and `categoryOptions` is only used if the user switches back to custom.
 * `closedStatusValues` is an optional array of case-insensitive status values that mark

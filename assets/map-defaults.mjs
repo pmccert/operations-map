@@ -33,25 +33,40 @@ const object = (required, optional = {}) => value =>
   Object.entries(value).every(([key, entry]) =>
     Object.hasOwn(required, key) || (Object.hasOwn(optional, key) && optional[key](entry)));
 const range = (min, max) => value => Number.isFinite(value) && value >= min && value <= max;
+/**
+ * Reports whether a query parameter name may carry a credential, ignoring case and separators.
+ * Covers API keys, OAuth tokens and secrets, and provider-prefixed signed-URL parameters
+ * such as X-Goog-Signature, X-Amz-Credential, and X-Amz-Security-Token.
+ */
+const credentialParam = key => {
+  const name = key.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return /token|secret|password|passwd|signature|credential/.test(name) ||
+    /(?:^|api|access|private|client)key$/.test(name) || /^(?:sig|auth|authorization)$/.test(name);
+};
 const httpsUrl = value => {
   if (!text(value)) return false;
   if (!value) return true;
   const url = URL.canParse(value) ? new URL(value) : null;
   return url?.protocol === 'https:' && !url.username && !url.password &&
-    ![...url.searchParams.keys()].some(key => /^(?:key|api[_-]?key|access[_-]?token|token|password|secret|signature)$/i.test(key));
+    ![...url.searchParams.keys()].some(credentialParam);
 };
 const icon = object({ fa: nonblank, label: nonblank });
 const color = value => text(value) && /^#[0-9a-f]{6}$/i.test(value);
+const optionalColumn = value => value === null || nonblank(value);
 const category = object({ value: nonblank }, {
   icon, color, visible: bool,
   colorMappingColumn: value => value === null || (Number.isInteger(value) && value >= 0),
+  colorMappingColumnHeader: nonblank,
   colorMappings: list(object({ value: nonblank, color })),
   colorMappingScheme: value => value === 'palette' || value === 'monochromatic',
   colorMappingBaseColor: color
 });
 const sheet = object({ name: nonblank }, {
   id: nonblank, rawUrl: httpsUrl, headers: list(text),
-  columnHeaders: object({}, { address: nonblank, status: nonblank, label: nonblank, category: nonblank, severity: nonblank }),
+  // `null` marks an optional column the map should leave disabled.
+  columnHeaders: object({}, {
+    address: nonblank, status: optionalColumn, label: optionalColumn, category: optionalColumn, severity: optionalColumn
+  }),
   icon, color, closedColor: color, closedStatusValues: value => text(value) || list(nonblank)(value),
   categoryEnabled: bool, categorySource: value => value === 'sheet' || value === 'custom',
   categoryOptions: list(category), customCategoryOptions: list(category),
@@ -66,19 +81,35 @@ const mode = object({ id: nonblank, label: nonblank, preset: object({ sheets: li
 const catalog = object({ version: value => value === 1, defaultModeId: nonblank, modes: list(mode) });
 
 /**
- * Validates a publishable catalog against the bundled mode IDs.
- * Returns the original object unchanged, or throws for unsupported or invalid data.
+ * Validates a publishable catalog against the bundled mode IDs and, optionally, the map's layers.
+ *
+ * @param {object} value Candidate catalog.
+ * @param {{modes: Array<{id: string}>}} baseline Bundled catalog whose mode IDs must all be kept.
+ * @param {{baseLayers: string[], overlays: string[]}} [layerNames] Layer registry names; when given,
+ *        every preset basemap and enabled overlay must name one of them.
+ * @post Returns `value` unchanged. Sheet IDs are unique per preset after trimming (the runtime's
+ *       canonical form), and at least one mode keeps an "Incidents" sheet for the field-team page.
+ * @throws {Error} For unsupported, invalid, or unknown-layer data.
  */
-export function validateCatalog(value, baseline) {
+export function validateCatalog(value, baseline, layerNames) {
   if (!catalog(value)) throw new Error('Invalid defaults catalog: check preset fields and URLs.');
   const ids = new Set(value.modes.map(entry => entry.id));
   if (ids.size !== value.modes.length || ids.size !== baseline.modes.length ||
       !baseline.modes.every(entry => ids.has(entry.id)) || !ids.has(value.defaultModeId)) {
     throw new Error('Defaults must contain each existing mode once and select a valid default mode.');
   }
-  for (const { preset } of value.modes) {
-    const sheetIds = preset.sheets.map(entry => entry.id).filter(Boolean);
+  for (const { label, preset } of value.modes) {
+    const sheetIds = preset.sheets.map(entry => entry.id?.trim()).filter(Boolean);
     if (new Set(sheetIds).size !== sheetIds.length) throw new Error('Preset sheet IDs must be unique.');
+    if (!layerNames) continue;
+    if (preset.baseLayer && !layerNames.baseLayers.includes(preset.baseLayer)) {
+      throw new Error(`${label} uses an unknown basemap: ${preset.baseLayer}.`);
+    }
+    const unknown = (preset.enabledThirdPartyLayers ?? []).find(name => !layerNames.overlays.includes(name));
+    if (unknown) throw new Error(`${label} enables an unknown overlay: ${unknown}.`);
+  }
+  if (!value.modes.some(({ preset }) => preset.sheets.some(entry => entry.name.trim().toLowerCase() === 'incidents'))) {
+    throw new Error('At least one mode must keep an "Incidents" sheet for the field-team page.');
   }
   return value;
 }
@@ -92,11 +123,31 @@ export function contentKey(value) {
   return JSON.stringify(value);
 }
 
-/** Fetches uncached JSON with a deadline; HTTP errors and invalid JSON reject. */
+/**
+ * Fetches uncached JSON with a deadline; HTTP errors and invalid JSON reject.
+ * @throws {Error} With a numeric `status` property when the server answers with an HTTP error.
+ */
 export async function readJson(url, headers) {
   const response = await fetch(url, { cache: 'no-store', credentials: 'omit', headers, signal: AbortSignal.timeout(requestTimeoutMs) });
-  if (!response.ok) throw new Error(`Request failed (HTTP ${response.status}).`);
+  if (!response.ok) throw Object.assign(new Error(`Request failed (HTTP ${response.status}).`), { status: response.status });
   return response.json();
+}
+
+/**
+ * Returns true when `error`, or an error in its `cause` chain, is a temporary request failure that
+ * may succeed on retry: a network failure, timeout, HTTP 408 (request timeout), HTTP 429 (rate
+ * limit), or an HTTP 5xx server error. Other HTTP errors (such as 401, 403, or 404) and failed
+ * folder/file checks are definitive and return false.
+ */
+export function isTransientRequestError(error) {
+  for (let current = error; current; current = current.cause) {
+    if (typeof current.status === 'number') {
+      // 408 request timeout, 429 rate limited, 5xx server errors.
+      return current.status === 408 || current.status === 429 || current.status >= 500;
+    }
+    if (current instanceof TypeError || current.name === 'TimeoutError' || current.name === 'AbortError') return true;
+  }
+  return false;
 }
 
 /** Reads site configuration; returns null only when deployment has not configured publication. */
@@ -112,8 +163,11 @@ export async function readDefaultsConfig() {
   return config;
 }
 
-/** Reads the canonical defaults file without OAuth or browser credentials and validates the catalog. */
-export async function readPublishedCatalog(config, baseline) {
+/**
+ * Reads the canonical defaults file without OAuth or browser credentials and validates the catalog.
+ * `layerNames` is passed to validateCatalog so a published catalog cannot name layers the map lacks.
+ */
+export async function readPublishedCatalog(config, baseline, layerNames) {
   const url = new URL(config.fileId, driveFilesUrl);
   url.searchParams.set('alt', 'media');
   url.searchParams.set('supportsAllDrives', 'true');
@@ -121,7 +175,7 @@ export async function readPublishedCatalog(config, baseline) {
   const headers = config.resourceKey
     ? { 'X-Goog-Drive-Resource-Keys': `${config.fileId}/${config.resourceKey}` }
     : undefined;
-  return validateCatalog(await readJson(url, headers), baseline);
+  return validateCatalog(await readJson(url, headers), baseline, layerNames);
 }
 
 /**

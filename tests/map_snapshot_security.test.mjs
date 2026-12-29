@@ -69,7 +69,7 @@ const functions = [
   'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
   'setIconInputValidity', 'confirmIconSelection', 'selectIconTile', 'renderSeverityGradient',
   'mixHexColors', 'mapStyleWarningMessage', 'connectSharedMapFile', 'applyDisasterModeSelection',
-  'setSheetCategorySource', 'exportPresetSheet'
+  'setSheetCategorySource', 'exportPresetSheet', 'cleanHeaders', 'autoDetectColumns', 'resolveSheetColumnMapping'
 ];
 
 /**
@@ -512,5 +512,29 @@ test('sheets edited through Manage Sheets export as valid presets that round-tri
   const edited = c.normalizePresetSheet({ name: 'Incidents', columnHeaders: { address: 'Location', label: 'Description' } }, 0);
   edited.headers = ['Notes', 'Location', 'Status'];
   edited.columnMapping = { address: 1, status: 2, label: null, category: null, severity: null };
-  assert.deepEqual(plain(c.exportPresetSheet(edited).columnHeaders), { address: 'Location', status: 'Status' });
+  assert.deepEqual(plain(c.exportPresetSheet(edited).columnHeaders), { address: 'Location', status: 'Status', label: null });
+});
+
+test('exported presets keep None columns, omit runtime IDs, and find color-mapping columns by name', () => {
+  const { context: c } = harness();
+  const edited = c.normalizePresetSheet({ name: 'Incidents', categoryEnabled: true, categoryOptions: [{ value: 'Fire' }] }, 0);
+  edited.headers = ['Location', 'Status', 'Notes', 'Type', 'Crew'];
+  edited.columnMapping = { address: 0, status: null, label: null, category: 3, severity: null };
+  edited.categoryOptions[0].colorMappingColumn = 4;
+  const exported = plain(c.exportPresetSheet(edited));
+  assert.equal(exported.id, undefined);
+  assert.deepEqual(exported.columnHeaders, { address: 'Location', status: null, label: null, category: 'Type' });
+  assert.equal(exported.categoryOptions[0].colorMappingColumnHeader, 'Crew');
+  assert.doesNotThrow(() => validateCatalog({ ...disasterModes, modes: disasterModes.modes.map(mode => ({
+    ...mode, preset: { ...mode.preset, sheets: [exported] }
+  })) }, disasterModes));
+
+  const loaded = c.normalizePresetSheet(exported, 0);
+  assert.equal(loaded.columnMapping.status, null);
+  assert.equal(loaded.columnMapping.label, null);
+  c.resolveSheetColumnMapping(loaded, ['Crew', 'Type', 'Status', 'Notes', 'Location']);
+  assert.deepEqual(plain(loaded.columnMapping), { address: 4, status: null, label: null, category: 1, severity: null });
+  assert.equal(loaded.categoryOptions[0].colorMappingColumn, 0);
+  c.resolveSheetColumnMapping(loaded, ['Location', 'Type']);
+  assert.equal(loaded.categoryOptions[0].colorMappingColumn, null, 'a missing mapping column is not guessed');
 });
