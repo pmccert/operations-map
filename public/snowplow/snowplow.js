@@ -42,6 +42,7 @@
 
   let needsInitialFit = true;
   map.once('movestart', () => { needsInitialFit = false; });
+  let overlay = null;
   let chpOverlay = null;
   /**
    * Combine snowplow and CHP warnings and notices for the public status line.
@@ -67,7 +68,7 @@
       }
     }
   }
-  const overlay = snowplow.create(map, updateStatus);
+  overlay = snowplow.create(map, updateStatus);
   overlay.layer.addTo(map);
   chpOverlay = chp.create(map, updateStatus);
   chpOverlay.layer.addTo(map);
