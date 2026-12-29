@@ -24,7 +24,12 @@ function collection(...features) {
  * Run the real catalog entry with fake transport, timers, and Leaflet layers.
  * @returns {object} Observable layer, scheduled callbacks, and deferred responses.
  */
-function harness({ publicPage = false, leafletUnavailable = false, chpFailure = false } = {}) {
+function harness({
+  publicPage = false,
+  leafletUnavailable = false,
+  chpFailure = false,
+  chpEmpty = false
+} = {}) {
   const requests = [];
   const timers = new Map();
   const errors = [];
@@ -58,7 +63,9 @@ function harness({ publicPage = false, leafletUnavailable = false, chpFailure = 
         ok: true, status: 200,
         json: async () => url.endsWith('item.json')
           ? { properties: { providers: [] } }
-          : collection({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [-119.15, 34.85] } })
+          : chpEmpty
+            ? collection()
+            : collection({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [-119.15, 34.85] } })
         })
       : new Promise(resolve => {
         requests.push({
@@ -320,6 +327,18 @@ test('public map combines street and CHP warnings in status text', async () => {
   await chpFailed;
   assert.match(status.textContent, /Could not load street status|stale data/);
   assert.match(status.textContent, /Could not load CHP incidents/);
+});
+
+test('public map combines CHP empty and street loading and empty notices', async () => {
+  const { requests, status } = harness({ publicPage: true, chpEmpty: true });
+  await flush();
+  assert.match(status.textContent, /No CHP incidents/);
+  assert.match(status.textContent, /Loading street status/);
+
+  requests[0].respond(collection());
+  await flush();
+  assert.match(status.textContent, /No CHP incidents/);
+  assert.match(status.textContent, /No streets reported/);
 });
 
 test('public map shows the road-style legend when Leaflet fails to load', () => {

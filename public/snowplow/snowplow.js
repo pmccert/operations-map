@@ -47,17 +47,17 @@
   /**
    * Combine snowplow and CHP warnings and notices for the public status line.
    * @pre Both overlay configs have been created.
-   * @post Sets the status element to all active warnings or the most relevant loaded notice.
+   * @post Sets the status element to all active warnings and nonblank feed notices.
    * @sideEffects Updates the public status DOM text.
    */
   function updateStatus() {
-    const summaries = [
+    const messages = [
       overlay.loadWarning.summary,
-      chpOverlay?.loadWarning.summary
+      chpOverlay?.loadWarning.summary,
+      overlay.legendNotice(),
+      chpOverlay?.legendNotice()
     ].filter(Boolean);
-    status.textContent = summaries.join(' ') ||
-      chpOverlay?.legendNotice() ||
-      overlay.legendNotice() ||
+    status.textContent = [...new Set(messages)].join(' ') ||
       'Street status and CHP incidents loaded.';
     if (needsInitialFit) {
       const bounds = overlay.layer.getBounds();
