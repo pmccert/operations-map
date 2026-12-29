@@ -10595,6 +10595,7 @@ const ALL_FA_ICONS = [
     const candidates = [];
     const seen = new Set();
     for (const [knownStreet, byNumber] of geocoderIndex) {
+      const streetDistances = new Map();
       for (const [knownNumber, entry] of byNumber) {
         if (!entry || typeof entry.canonical !== 'string') continue;
         if (parsed && !knownNumber.startsWith(inputNumber)) continue;
@@ -10615,7 +10616,10 @@ const ALL_FA_ICONS = [
               score = Math.min(score, 3);
             } else if (rawStreet.length >= minApproximateStreetLength && candidateStreet.length >= minApproximateStreetLength) {
               const maxEdits = Math.max(1, Math.floor(candidateStreet.length / 5));
-              const distance = boundedStreetPrefixDistance(candidateStreet, knownStreet, maxEdits);
+              if (!streetDistances.has(candidateStreet)) {
+                streetDistances.set(candidateStreet, boundedStreetPrefixDistance(candidateStreet, knownStreet, maxEdits));
+              }
+              const distance = streetDistances.get(candidateStreet);
               if (knownNumber === inputNumber && distance <= maxEdits) {
                 score = Math.min(score, 4 + distance);
               } else if (knownNumber.startsWith(inputNumber) && distance <= maxEdits) {
@@ -10636,7 +10640,10 @@ const ALL_FA_ICONS = [
                 score = Math.min(score, 2);
               } else if (rawStreet.length >= minApproximateStreetLength && candidateStreet.length >= minApproximateStreetLength) {
                 const maxEdits = Math.max(1, Math.floor(candidateStreet.length / 5));
-                const distance = boundedStreetPrefixDistance(candidateStreet, knownStreet, maxEdits);
+                if (!streetDistances.has(candidateStreet)) {
+                  streetDistances.set(candidateStreet, boundedStreetPrefixDistance(candidateStreet, knownStreet, maxEdits));
+                }
+                const distance = streetDistances.get(candidateStreet);
                 if (distance <= maxEdits) score = Math.min(score, 5 + distance);
               }
             }

@@ -117,6 +117,62 @@ test('address suggestions fuzzy-match misspelled street-only prefixes', () => {
   assert.ok(matches.includes('15400 Nesthorn Way'));
 });
 
+test('fuzzy comparisons are cached per street and skip incompatible house numbers', () => {
+  const context = harness();
+  vm.runInContext(`
+    geocoderIndex = buildGeocoderIndex({
+      '15400 Nesthorn Way': { lat: 1, lon: 1 },
+      '15401 Nesthorn Way': { lat: 1, lon: 1 },
+      '15402 Nesthorn Way': { lat: 1, lon: 1 },
+      '15500 Nesthorn Way': { lat: 1, lon: 1 },
+      '99999 Skipped Lane': { lat: 1, lon: 1 }
+    });
+    var distanceCalls = [];
+    var originalDistance = boundedStreetPrefixDistance;
+    boundedStreetPrefixDistance = (input, known, maxEdits) => {
+      distanceCalls.push([input, known]);
+      return originalDistance(input, known, maxEdits);
+    };
+  `, context);
+
+  const matches = vm.runInContext('getAddressSuggestions("154 Nestorn")', context);
+  assert.deepEqual(Array.from(matches), [
+    '15400 Nesthorn Way', '15401 Nesthorn Way', '15402 Nesthorn Way',
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(context.distanceCalls)), [['nestorn', 'nesthorn way']]);
+
+  vm.runInContext('distanceCalls = []', context);
+  const streetMatches = vm.runInContext('getAddressSuggestions("Nestorn")', context);
+  assert.deepEqual(Array.from(streetMatches), [
+    '15400 Nesthorn Way', '15401 Nesthorn Way', '15402 Nesthorn Way', '15500 Nesthorn Way',
+  ]);
+  const calls = JSON.parse(JSON.stringify(context.distanceCalls));
+  assert.equal(calls.filter(([input, street]) => input === 'nestorn' && street === 'nesthorn way').length, 1);
+  assert.equal(calls.filter(([input, street]) => input === 'nestorn' && street === 'skipped lane').length, 1);
+});
+
+test('fuzzy distance caching distinguishes normalized and unfinished street tokens', () => {
+  const context = harness();
+  vm.runInContext(`
+    geocoderIndex = buildGeocoderIndex({
+      '15400 Pina Nore Road': { lat: 1, lon: 1 },
+      '154001 Pina Nore Road': { lat: 1, lon: 1 }
+    });
+    var distanceCalls = [];
+    var originalDistance = boundedStreetPrefixDistance;
+    boundedStreetPrefixDistance = (input, known, maxEdits) => {
+      distanceCalls.push([input, known]);
+      return originalDistance(input, known, maxEdits);
+    };
+  `, context);
+
+  const matches = vm.runInContext('getAddressSuggestions("15400 Pine n")', context);
+  assert.deepEqual(Array.from(matches), ['15400 Pina Nore Road', '154001 Pina Nore Road']);
+  assert.deepEqual(JSON.parse(JSON.stringify(context.distanceCalls)), [
+    ['pine north', 'pina nore road'], ['pine n', 'pina nore road'],
+  ]);
+});
+
 test('address suggestions support street-only partial text and exclude unrelated addresses', () => {
   const context = harness();
   const matches = vm.runInContext(
