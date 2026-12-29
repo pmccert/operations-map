@@ -208,8 +208,9 @@ publicly accessible Google Sheet.
   they may be stale.
   **Drains** is off by default. Enable it to see water icons at reported drain
   locations. The layer loads on enable from the PMCPOA drain inventory sheet
-  through the Sheets cache and its point converter. Select a drain to see its
-  reported status and location description when available, or use the shortcut
+  through the Sheets cache and its point converter. Street names in the
+  Location column use the bundled street-center lookup when available. Select a
+  drain to see its reported status and location description, or use the shortcut
   next to **Drains** in the legend to open the source sheet. The legend and
   markers use dropdown colors from the column named **Status**, with gray when
   the sheet provides no color. These styles are not editable in the map. The
