@@ -5,6 +5,12 @@ import globals from "globals";
 export default [
   js.configs.recommended,
   {
+    files: ["assets/map-defaults.mjs"],
+    languageOptions: {
+      globals: globals.browser,
+    },
+  },
+  {
     files: ["**/*.html", "**/*.js"],
     plugins: {
       html
