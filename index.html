@@ -15000,17 +15000,18 @@ const ALL_FA_ICONS = [
         }
       } catch (err) {
         showError(`Could not load geocoder: ${err.message}`);
-        if (defaultsToApply && (stagedDefaults !== defaultsToApply ||
-            defaultsToApply.key !== checkedDefaultsKey || sharedMapState.fileId)) {
-          showError('The offered map defaults are no longer current. Close setup and review the latest update.');
-          submitBtn.disabled = false;
-          submitBtn.textContent = 'Save & Load Map';
-          return { success: false };
-        }
         submitBtn.disabled = false;
         submitBtn.textContent = hasLoadedMap ? 'Save & Load Map' : 'Load Map';
         return { success: false };
       }
+    }
+    // Header detection and geocoder loading can outlast an offer, so recheck before applying it.
+    if (defaultsToApply && (stagedDefaults !== defaultsToApply ||
+        defaultsToApply.key !== checkedDefaultsKey || sharedMapState.fileId)) {
+      showError('The offered map defaults are no longer current. Close setup and review the latest update.');
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Save & Load Map';
+      return { success: false };
     }
     submitBtn.disabled = false;
     geocoderIndex = nextGeocoderIndex;

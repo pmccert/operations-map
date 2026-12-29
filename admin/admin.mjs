@@ -137,8 +137,9 @@ function renderLayerChoices() {
   }));
 }
 
-/** Shows the selected preset's basemap and overlays in the editor map without changing its sheets. */
+/** Shows the selected preset's basemap and overlays in the editor map, once it has loaded, without changing its sheets. */
 function previewDisplay() {
+  if (!mapEditor) return;
   const { preset } = currentMode();
   const runtime = {};
   if (preset.baseLayer) runtime.baseLayer = preset.baseLayer;
