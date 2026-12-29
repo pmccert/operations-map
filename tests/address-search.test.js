@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import vm from 'node:vm';
+
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+
+/**
+ * Extract an actual top-level app function.
+ * @param {string} name Function name to extract.
+ * @returns {string} The production function declaration.
+ */
+function declaration(name) {
+  const match = html.match(new RegExp(`^  (?:async )?function ${name}\\([^]*?^  }`, 'm'));
+  assert.ok(match, `Missing app declaration: ${name}`);
+  return match[0];
+}
+
+const STREET_ABBREVS = {
+  st: 'street',
+  str: 'street',
+  ave: 'avenue',
+  av: 'avenue',
+  rd: 'road',
+  dr: 'drive',
+  ln: 'lane',
+  ct: 'court',
+  cir: 'circle',
+  blvd: 'boulevard',
+  pkwy: 'parkway',
+  hwy: 'highway',
+  way: 'way',
+  pl: 'place',
+};
+
+/**
+ * Loads the real address parsing, matching, and suggestion functions.
+ * @returns {object} VM context with geocoderIndex and getAddressSuggestions.
+ */
+function harness() {
+  const context = vm.createContext({
+    Map,
+    Set,
+    Object,
+    Math,
+    Number,
+    STREET_ABBREVS,
+  });
+  vm.runInContext(
+    [
+      declaration('normaliseStreet'),
+      declaration('levenshtein'),
+      declaration('parseAddress'),
+      declaration('buildGeocoderIndex'),
+      declaration('getAddressSuggestions'),
+    ].join('\n'),
+    context,
+  );
+  context.addressesData = {
+    '1234 Nesthorn Drive': { lat: 34.857, lon: -119.155 },
+    '1235 Nesthorn Drive': { lat: 34.858, lon: -119.156 },
+    '1240 Foothill Road': { lat: 34.859, lon: -119.157 },
+  };
+  vm.runInContext('geocoderIndex = buildGeocoderIndex(addressesData)', context);
+  return context;
+}
+
+test('address suggestions prefer exact addresses and normalize abbreviations', () => {
+  const context = harness();
+  const matches = vm.runInContext(
+    'getAddressSuggestions("1234 Nesthorn Dr", 8)',
+    context,
+  );
+  assert.equal(matches[0], '1234 Nesthorn Drive');
+});
+
+test('address suggestions include bounded fuzzy matches for misspelled streets', () => {
+  const context = harness();
+  const matches = vm.runInContext(
+    'getAddressSuggestions("1234 Nesthron Drive", 8)',
+    context,
+  );
+  assert.ok(matches.includes('1234 Nesthorn Drive'));
+});
+
+test('address suggestions support street-only partial text and exclude unrelated addresses', () => {
+  const context = harness();
+  const matches = vm.runInContext(
+    'getAddressSuggestions("Foothill", 8)',
+    context,
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(matches)), ['1240 Foothill Road']);
+});
+
+test('address suggestions honor the limit', () => {
+  const context = harness();
+  const matches = vm.runInContext(
+    'getAddressSuggestions("123", 1)',
+    context,
+  );
+  assert.equal(matches.length, 1);
+});
