@@ -411,6 +411,9 @@ In the console, pick a preset, then:
   and replaces the defaults file in place, so its file ID and sharing stay the
   same. Drive's version history keeps earlier versions if you need to roll back.
 
+Review and publishing require the embedded map's layer registry. If the editor
+map cannot load, sign out and sign in again to retry.
+
 Two admins cannot overwrite each other. The console records the file's Drive
 etag when it loads the defaults, reading the etag before and after the content
 so the etag never claims a newer version than the one loaded. Publishing sends

@@ -23,7 +23,7 @@ test('published defaults retain the bundled mode IDs and reject local map data o
   sheet.rows = [{ incident: 'private' }];
   assert.throws(() => validateCatalog(changed, baseline), /invalid defaults catalog/i);
   delete sheet.rows;
-  for (const param of ['client_secret', 'refresh_token', 'X-Goog-Signature', 'X-Amz-Security-Token', 'X-Amz-Credential']) {
+  for (const param of ['key', 'KEY', 'k%65y', 'client_secret', 'refresh_token', 'X-Goog-Signature', 'X-Amz-Security-Token', 'X-Amz-Credential']) {
     sheet.rawUrl = `https://example.com/data?${param}=private`;
     assert.throws(() => validateCatalog(changed, baseline), /invalid defaults catalog/i, param);
   }

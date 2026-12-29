@@ -538,3 +538,24 @@ test('exported presets keep None columns, omit runtime IDs, and find color-mappi
   c.resolveSheetColumnMapping(loaded, ['Location', 'Type']);
   assert.equal(loaded.categoryOptions[0].colorMappingColumn, null, 'a missing mapping column is not guessed');
 });
+
+test('preset headers resolve configured columns immediately and preserve disabled columns on reorder', () => {
+  const { context: c } = harness();
+  const preset = {
+    name: 'Incidents',
+    headers: ['Notes', 'Type', 'Location', 'Crew', 'Status'],
+    columnHeaders: { address: 'Location', status: null, label: 'Notes', category: 'Type', severity: null },
+    categoryOptions: [{ value: 'Fire', colorMappingColumnHeader: 'Crew' }]
+  };
+  const loaded = c.normalizePresetSheet(preset, 0);
+  assert.deepEqual(plain(loaded.columnMapping), { address: 2, status: null, label: 0, category: 1, severity: null });
+  assert.equal(loaded.categoryOptions[0].colorMappingColumn, 3);
+
+  c.resolveSheetColumnMapping(loaded, ['Status', 'Location', 'Crew', 'Notes', 'Type']);
+  assert.deepEqual(plain(loaded.columnMapping), { address: 1, status: null, label: 3, category: 4, severity: null });
+  assert.equal(loaded.categoryOptions[0].colorMappingColumn, 2);
+
+  const withoutHeaders = c.normalizePresetSheet({ name: 'Legacy', columnHeaders: { status: null } }, 0);
+  assert.equal(withoutHeaders.headers, null);
+  assert.deepEqual(plain(withoutHeaders.columnMapping), { address: 0, status: null, label: 2, category: null, severity: null });
+});

@@ -12469,6 +12469,7 @@ const ALL_FA_ICONS = [
    * @post Returns a runtime sheet with trimmed header selectors; malformed optional values use defaults.
    *       A `null` selector for an optional column (status, label, category, severity) means the column is
    *       disabled: it is kept as `null` and that column mapping starts as null, so header reads keep it off.
+   *       Provided headers are resolved against selectors before the sheet is used.
    *       Sheet-sourced presets keep predefined categories as custom options, not active styles.
    * @sideEffects Allocates a sheet id and records invalid style fields in the warnings Set.
    * @throws {Error} Returns null, an empty collection, or a safe default for malformed optional input; throws only for a violated required invariant.
@@ -12519,6 +12520,7 @@ const ALL_FA_ICONS = [
         .map(level => ({ value: level.value.trim(), position: Number.isFinite(Number(level.position)) ? Math.max(0, Math.min(1, Number(level.position))) : 0.5 }))
         .filter(level => level.value);
     }
+    if (restored.headers) resolveSheetColumnMapping(restored, restored.headers);
     restored.csvUrl = toCsvUrl(restored.rawUrl);
     return restored;
   }

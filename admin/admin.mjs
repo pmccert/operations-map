@@ -36,6 +36,7 @@ let session;
 let checking = false;
 let publishing = false;
 let mapEditor = null;
+let editorReady = false;
 let loadToken = 0;
 let loadedSheetsExport = null;
 
@@ -49,6 +50,7 @@ function closeEditor(message) {
   publishing = false;
   loadedCatalog = null;
   mapEditor = null;
+  editorReady = false;
   loadedSheetsExport = null;
   draft.clear();
   editorMap.removeAttribute('src');
@@ -57,6 +59,7 @@ function closeEditor(message) {
   [defaultMode, editMode, baseLayer, sheetList, overlayList, byId('review-list')].forEach(el => el.replaceChildren());
   editMode.disabled = false;
   byId('draft-status').textContent = '';
+  reviewDraft.disabled = true;
   publish.disabled = true;
   publishStatus.textContent = '';
   editor.hidden = true;
@@ -252,8 +255,8 @@ async function openEditor(response, attempt) {
     defaultMode.value = catalog.defaultModeId;
     editMode.value = catalog.defaultModeId;
     defaultMode.disabled = !access.canEdit;
-    reviewDraft.disabled = !access.canEdit;
-    publish.disabled = !access.canEdit;
+    reviewDraft.disabled = true;
+    publish.disabled = true;
     publishStatus.textContent = access.canEdit
       ? 'Publishing replaces the defaults file in the CERT shared folder. If someone else publishes after you load, your publish is rejected and your draft is kept.'
       : 'This account can view defaults but cannot edit the defaults file.';
@@ -264,23 +267,37 @@ async function openEditor(response, attempt) {
     signIn.hidden = true;
     signOut.hidden = false;
     await startMapEditor(attempt);
+    if (attempt !== generation) return;
+    if (!Array.isArray(mapEditor?.baseLayerNames) || !Array.isArray(mapEditor?.thirdPartyLayerNames)) {
+      throw new Error('The preset editor map did not provide its layer registry.');
+    }
+    editorReady = true;
+    reviewDraft.disabled = !access.canEdit;
+    publish.disabled = !access.canEdit;
   } catch (error) {
     if (attempt !== generation) return;
-    if (session) editorMapStatus.textContent = `Could not load the preset editor map: ${error.message}`;
-    else closeEditor(`Could not open map defaults: ${error.message}`);
+    if (session) {
+      mapEditor = null;
+      editorReady = false;
+      editSheets.disabled = true;
+      reviewDraft.disabled = true;
+      publish.disabled = true;
+      editorMapStatus.textContent = `Could not load the preset editor map: ${error.message} Review and publishing are unavailable. Sign out and try again.`;
+    } else closeEditor(`Could not open map defaults: ${error.message}`);
   }
 }
 
 /**
  * Validates the draft and lists its differences from the loaded catalog.
  * Returns `{ catalog, changes }`, where `catalog` shares mode objects with the draft.
- * @throws {Error} When the draft is invalid or names a basemap or overlay the map does not have.
+ * @throws {Error} When the editor registry is unavailable, the draft is invalid, or it names an unknown layer.
  */
 function reviewDraftChanges() {
+  if (!editorReady || !Array.isArray(mapEditor?.baseLayerNames) || !Array.isArray(mapEditor?.thirdPartyLayerNames)) {
+    throw new Error('The preset editor map is unavailable. Sign out and try again before reviewing or publishing.');
+  }
   const modes = loadedCatalog.modes.map(mode => draft.get(mode.id));
-  const layerNames = mapEditor
-    ? { baseLayers: mapEditor.baseLayerNames, overlays: mapEditor.thirdPartyLayerNames }
-    : undefined;
+  const layerNames = { baseLayers: mapEditor.baseLayerNames, overlays: mapEditor.thirdPartyLayerNames };
   const catalog = validateCatalog({ ...loadedCatalog, modes, defaultModeId: defaultMode.value }, baseline, layerNames);
   const changes = catalog.modes.flatMap((mode, index) => {
     const before = loadedCatalog.modes[index].preset;
