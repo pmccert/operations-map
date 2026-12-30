@@ -8,7 +8,8 @@
   }
   const key = document.getElementById('combination-key');
   // Unknown is a data-failure fallback, not a sheet option, so it stays out of the combination grid.
-  const statuses = overlay.legendItems().filter(item => !item.cinderOverlay && item.label !== 'Unknown status');
+  const statuses = overlay.legendItems()
+    .filter(item => !item.cinderOverlay && !item.statusOnly && item.label !== 'Unknown status');
   for (const style of statuses) {
     for (const treated of [false, true]) {
       const item = document.createElement('li');
@@ -34,9 +35,12 @@
 
   /**
    * Load real catalog geometry and attach six explicitly dated rows from the published spreadsheet.
-   * @post Displays only matching sample streets; never presents catalog status values as current.
-   * @sideEffects Fetches geometry, renders roads, fits their bounds, and updates visible status.
-   * @throws Failures are logged and shown in the prototype status; missing streets are reported.
+   * @post Displays all six sample streets with their sample status and cindering values; unmatched
+   * streets have null geometry, and catalog status values are never presented as current.
+   * @sideEffects Fetches a geometry FeatureCollection, renders matched roads, fits their bounds,
+   * and updates the table and visible status.
+   * @throws {Error} If the geometry request fails or its response is not a FeatureCollection; the
+   * failure is logged and shown in the prototype status. Missing street geometry is reported.
    */
   async function loadSamples() {
     const samples = new Map([
@@ -55,16 +59,18 @@
       if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
         throw new Error('Expected a geometry FeatureCollection.');
       }
-      const features = data.features.filter(feature => samples.has(feature.properties?.Street?.trim()))
-        .map(feature => {
-          const name = feature.properties.Street.trim();
-          const [Status, Cindered, Time] = samples.get(name);
-          return { ...feature, properties: {
-            Street: name, Status, Cindered, Time,
-            'Date Cindered': Cindered === 'YES' ? '12/29/2026' : '',
-            'Date Plowed': ''
-          } };
-        });
+      const catalogFeatures = new Map(data.features
+        .filter(feature => typeof feature.properties?.Street === 'string')
+        .map(feature => [feature.properties.Street.trim(), feature]));
+      const features = [...samples].map(([name, [Status, Cindered, Time]]) => ({
+        type: 'Feature',
+        geometry: catalogFeatures.get(name)?.geometry ?? null,
+        properties: {
+          Street: name, Status, Cindered, Time,
+          'Date Cindered': Cindered === 'YES' ? '12/29/2026' : '',
+          'Date Plowed': ''
+        }
+      }));
       const sampleData = { type: 'FeatureCollection', features };
       document.getElementById('snowplow-streets').replaceChildren(overlay.streetTable(sampleData));
       const layer = overlay.createPreview(sampleData).addTo(map);

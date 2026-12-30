@@ -60,6 +60,21 @@ function harness({
   let activeLayer;
   let chpLayer;
   let mapOptions;
+  const document = {
+    body: { insertAdjacentHTML() {} },
+    activeElement: null,
+    addEventListener() {},
+    getElementById: id => ({ 'snowplow-status': status, 'snowplow-legend': legendElement,
+      'snowplow-streets': streetDetails, 'snowplow-missing': missing,
+      'snowplow-missing-summary': missingSummary, 'snowplow-missing-names': missingNames })[id] ?? null,
+    createElement(tag) {
+      return { tag, children: [], attributes: {},
+        append(...children) { this.children.push(...children); },
+        prepend(...children) { this.children.unshift(...children); },
+        setAttribute(name, value) { this.attributes[name] = value; }
+      };
+    }
+  };
   const context = vm.createContext({
     AbortController,
     URL,
@@ -88,20 +103,7 @@ function harness({
       return id;
     },
     clearInterval: id => timers.delete(id),
-    document: {
-      body: { insertAdjacentHTML() {} },
-      addEventListener() {},
-      getElementById: id => ({ 'snowplow-status': status, 'snowplow-legend': legendElement,
-        'snowplow-streets': streetDetails, 'snowplow-missing': missing,
-        'snowplow-missing-summary': missingSummary, 'snowplow-missing-names': missingNames })[id] ?? null,
-      createElement(tag) {
-        return { tag, children: [], attributes: {},
-          append(...children) { this.children.push(...children); },
-          prepend(...children) { this.children.unshift(...children); },
-          setAttribute(name, value) { this.attributes[name] = value; }
-        };
-      }
-    },
+    document,
     L: {
       map: (id, options) => { mapOptions = options; return map; },
       tileLayer: () => ({ addTo() {} }),
@@ -118,13 +120,15 @@ function harness({
           const road = {
             feature, style: options.style(feature),
             events: {},
-            path: { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; } },
+            path: { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; },
+              focus() { document.activeElement = this; } },
             bindPopup(markup) { this.popup = markup; },
             on(event, callback) { this.events[event] = callback; },
             getElement() { return this.path; },
             openPopup() { this.popupOpen = true; },
             closePopup() { this.popupOpen = false; }
           };
+          road.toGeoJSON = () => feature;
           options.onEachFeature(feature, road);
           return road;
         };
@@ -137,6 +141,8 @@ function harness({
           },
           on(events) { this.events = events; },
           getLayers: () => roads.slice(),
+          // Mirrors Leaflet, which omits child layers that lack toGeoJSON.
+          toGeoJSON: () => ({ type: 'FeatureCollection', features: roads.filter(road => road.toGeoJSON).map(road => road.toGeoJSON()) }),
           getBounds: () => ({ isValid: () => roads.length > 0, streets: Array.from(roads, road => road.feature) }),
           clearLayers: () => { roads = []; },
           addData: data => { roads.push(...data.features.map(makeLayer)); },
@@ -154,10 +160,10 @@ function harness({
     vm.runInContext(chpScript, context);
     vm.runInContext(publicScript, context);
     return { map, layer: activeLayer, chpLayer, requests, timers, legend, status, fittedBounds, streetDetails, mapOptions,
-      missing, missingSummary, missingNames };
+      missing, missingSummary, missingNames, document };
   }
   const config = context.SnowplowOverlay.create(map, () => legend.push(config.showInLegend));
-  return { config, layer: config.layer, requests, timers, errors, legend };
+  return { config, layer: config.layer, requests, timers, errors, legend, document, snowplow: context.SnowplowOverlay };
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -192,8 +198,8 @@ test('snowplow feed renders all mapped statuses and the legend uses the same sty
   assert.equal(config.legendItems[2].weight, 6);
   assert.equal(new Set(roads.slice(0, 3).map(road => road.style.color)).size, 3);
   assert.equal(roads[0].style.dashArray, undefined);
-  assert.equal(roads[1].style.dashArray, '12 4');
-  assert.equal(roads[2].style.dashArray, '4 4');
+  assert.equal(roads[1].style.dashArray, '12 8');
+  assert.equal(roads[2].style.dashArray, '4 10');
   assert.equal(roads[1].style.color, roads[4].style.color);
   assert.equal(roads[4].style.dashArray, '1 8');
   assert.equal(roads[3].style.color, '#d55e00');
@@ -202,7 +208,8 @@ test('snowplow feed renders all mapped statuses and the legend uses the same sty
   assert.equal(roads[6].style.color, '#808080');
   assert.equal(roads[6].style.weight, 2);
   assert.equal(roads[6].style.dashArray, '12 6');
-  assert.deepEqual(roads.map(road => road.style.color), Array.from(config.legendItems, item => item.color));
+  assert.deepEqual(roads.map(road => road.style.color),
+    Array.from(config.legendItems).filter(item => !item.cinderOverlay).map(item => item.color));
   const popupText = road => road.popup.children.flatMap(child =>
     typeof child === 'string' ? [child] : child.tag === 'strong' ? [child.textContent] : []);
   assert.deepEqual(popupText(roads[0]), [
@@ -251,6 +258,18 @@ test('independent cindering decorates every road status without replacing its ba
   assert.match(text, /Date cindered:  12\/29\/2026/);
 });
 
+test('decorated roads export one feature per street from the live layer', async () => {
+  const { layer, requests } = harness();
+  layer.events.add();
+  const treated = street('Icy/Hazardous', 'Treated Road');
+  treated.properties.Cindered = 'YES';
+  requests[0].respond(collection(treated, street('Clear', 'Base Road')));
+  await flush();
+  assert.ok(layer.getLayers().length > 2);
+  assert.deepEqual(Array.from(layer.toGeoJSON().features, feature => feature.properties.Street),
+    ['Treated Road', 'Base Road']);
+});
+
 test('NO, missing and invalid cindering never acquire gritty dots from dates or a legacy status', async () => {
   const { layer, requests } = harness();
   layer.events.add();
@@ -274,6 +293,23 @@ test('NO, missing and invalid cindering never acquire gritty dots from dates or 
   assert.deepEqual(treatments, [' No', ' Unknown', ' Unknown', ' Unknown', ' No']);
 });
 
+test('poll refresh restores keyboard focus to the same street', async () => {
+  const { layer, requests, timers, document } = harness();
+  layer.events.add();
+  const feature = street('Unplowed', 'Focused Road');
+  requests[0].respond(collection(feature));
+  await flush();
+  const oldRoad = layer.getLayers()[0];
+  oldRoad.path.focus();
+  assert.equal(document.activeElement, oldRoad.path);
+
+  const { callback } = [...timers.values()].find(timer => timer.interval === 60000);
+  const refreshed = callback();
+  requests[1].respond(collection(street('Unplowed', 'Focused Road')));
+  await refreshed;
+  const newRoad = layer.getLayers()[0];
+  assert.equal(document.activeElement, newRoad.path);
+});
 test('roads expose textual details and open and close popups with the keyboard without trapping navigation', async () => {
   const { layer, requests } = harness();
   layer.events.add();
@@ -478,17 +514,17 @@ test('public map polls every minute and keeps the road-style legend visible acro
   assert.equal(feedUrl.searchParams.get('sheet'), 'Street Status');
   assert.equal(feedUrl.searchParams.get('range'), "'Street Status'!A1:F");
   assert.match(status.textContent, /Loading street status/);
-  const labels = ['Clear', 'Plowed', 'Unplowed', 'Icy / hazardous', 'Cindered (gritty dots over any status)',
-    'Not serviceable', 'Unknown status'];
-  assert.deepEqual(legend.slice(0, 7).map(item => item.children[0]), labels);
-  assert.equal(legend[7].children[1], 'CHP incident');
-  assert.match(legend[4].innerHTML, /stroke-dasharray="0 20"/);
+  const labels = ['Clear', 'Plowed', 'Unplowed', 'Icy / hazardous', 'Cindered (status only)',
+    'Cindered (gritty dots over any status)', 'Not serviceable', 'Unknown status'];
+  assert.deepEqual(legend.slice(0, 8).map(item => item.children[0]), labels);
+  assert.equal(legend[8].children[1], 'CHP incident');
+  assert.match(legend[5].innerHTML, /stroke-dasharray="0 20"/);
   assert.match(legend[3].innerHTML, /stroke="#d55e00" stroke-width="16"/);
-  assert.match(legend[4].innerHTML, /stroke-linecap="round"/);
-  assert.match(legend[4].innerHTML, /height="18"/);
-  assert.match(legend[4].innerHTML, /stroke="#1e293b" stroke-width="5"/);
-  assert.match(legend[4].innerHTML, /stroke="#1e293b" stroke-width="3"/);
-  assert.match(legend[4].innerHTML, /stroke-dashoffset="-10"/);
+  assert.match(legend[5].innerHTML, /stroke-linecap="round"/);
+  assert.match(legend[5].innerHTML, /height="18"/);
+  assert.match(legend[5].innerHTML, /stroke="#1e293b" stroke-width="5"/);
+  assert.match(legend[5].innerHTML, /stroke="#1e293b" stroke-width="3"/);
+  assert.match(legend[5].innerHTML, /stroke-dashoffset="-10"/);
 
   requests[0].respond(collection(street('Clear')));
   await flush();
@@ -501,14 +537,14 @@ test('public map polls every minute and keeps the road-style legend visible acro
   await failed;
   assert.match(status.textContent, /stale data/);
   assert.equal(layer.getLayers().length, 1);
-  assert.deepEqual(legend.slice(0, 7).map(item => item.children[0]), labels);
+  assert.deepEqual(legend.slice(0, 8).map(item => item.children[0]), labels);
 
   const recovered = callback();
   requests[2].respond(collection());
   await recovered;
   assert.equal(status.textContent, 'No streets reported.');
   assert.equal(layer.getLayers().length, 0);
-  assert.deepEqual(legend.slice(0, 7).map(item => item.children[0]), labels);
+  assert.deepEqual(legend.slice(0, 8).map(item => item.children[0]), labels);
 });
 
 test('public map lists unmapped street names apart from the status line until they resolve', async () => {
@@ -561,7 +597,7 @@ test('public map combines CHP empty and street loading and empty notices', async
 
 test('public map shows the road-style legend when Leaflet fails to load', () => {
   const { legend, status, requests } = harness({ publicPage: true, leafletUnavailable: true });
-  assert.equal(legend.length, 8);
+  assert.equal(legend.length, 9);
   assert.match(legend[3].innerHTML, /stroke-dasharray="2 6"/);
   assert.match(status.textContent, /Could not start the snowplow map/);
   assert.equal(requests.length, 0);

@@ -2,6 +2,8 @@
   const FEED_URL = 'https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-streetname-geojson/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As?location_column=Street&sheet=Street%20Status&range=%27Street%20Status%27%21A1%3AF';
   const REFRESH_INTERVAL_MS = 60000; // One minute between feed checks.
   const ROAD_WEIGHT = 4; // Default road stroke width in pixels.
+  const PLOWED_DASH = '12 8'; // Eight-pixel gaps stay wider than the four-pixel round stroke.
+  const UNPLOWED_DASH = '4 10'; // Ten-pixel gaps stay wider than the six-pixel round stroke.
   const UNPLOWED_WEIGHT = 6; // Wider stroke distinguishes unplowed roads without color.
   const ICY_WEIGHT = 6; // Solid core of an icy or hazardous road.
   const OUTLINE_WEIGHT = 7; // Wide enough for the SVG filter to cut out the center.
@@ -26,8 +28,8 @@
     className: 'snowplow-spikes' };
   const STYLES = new Map([
     ['clear', { label: 'Clear', color: '#009e73' }],
-    ['plowed', { label: 'Plowed', color: '#003b8e', dashArray: '12 4' }],
-    ['unplowed', { label: 'Unplowed', color: '#8b0000', weight: UNPLOWED_WEIGHT, dashArray: '4 4' }],
+    ['plowed', { label: 'Plowed', color: '#003b8e', dashArray: PLOWED_DASH }],
+    ['unplowed', { label: 'Unplowed', color: '#8b0000', weight: UNPLOWED_WEIGHT, dashArray: UNPLOWED_DASH }],
     ['icy/hazardous', { label: 'Icy / hazardous', color: ICY_COLOR, weight: ICY_WEIGHT, spikes: true }],
     ['cindered', { label: 'Cindered', color: '#003b8e', dashArray: '1 8' }],
     ['not serviceable', { label: 'Not serviceable', color: '#000000', weight: OUTLINE_WEIGHT, className: 'snowplow-road-outline' }],
@@ -253,10 +255,11 @@
    */
   function legendItems() {
     installOutlineFilters();
-    return Array.from(STYLES, ([key, style]) => ({
-      ...style, lineSwatch: true,
-      ...(key === 'cindered' ? { label: 'Cindered (gritty dots over any status)', color: '#003b8e', dashArray: null, cinderOverlay: true } : {})
-    }));
+    // Status-only Cindered records and the separate Cindered column draw differently, so list both.
+    return Array.from(STYLES).flatMap(([key, style]) => key !== 'cindered' ? [{ ...style, lineSwatch: true }] : [
+      { ...style, label: 'Cindered (status only)', lineSwatch: true, statusOnly: true },
+      { label: 'Cindered (gritty dots over any status)', color: style.color, lineSwatch: true, cinderOverlay: true }
+    ]);
   }
 
   /**
@@ -301,7 +304,12 @@
       Object.hasOwn(feature.properties, 'Cindered') && cinderStatus(feature.properties) === 'Yes');
     // Round zero-length dashes form alternating large and small circular grains.
     for (const group of [spikes, ...CINDER_STROKES.map(stroke => decorate(treated, stroke))]) {
-      group.getLayers().forEach(road => { group.removeLayer(road); layer.addLayer(road); });
+      group.getLayers().forEach(road => {
+        road.snowplowDecorative = true;
+        road.toGeoJSON = undefined; // Leaflet skips these, so exports keep one feature per street.
+        group.removeLayer(road);
+        layer.addLayer(road);
+      });
     }
     return layer;
   }
@@ -350,12 +358,18 @@
           if (feature.geometry === null) missingStreets.push(feature.properties.Street.trim());
           else features.push(feature);
         }
+        const focusedStreet = layer.getLayers().find(road => road.getElement() === document.activeElement)
+          ?.feature.properties.Street.trim();
         const updated = createPreview({ ...data, features });
         layer.clearLayers();
         updated.getLayers().forEach(road => {
           updated.removeLayer(road);
           layer.addLayer(road);
         });
+        if (focusedStreet) {
+          layer.getLayers().find(road => !road.snowplowDecorative &&
+            road.feature.properties.Street.trim() === focusedStreet)?.getElement()?.focus({ preventScroll: true });
+        }
         hasMappedRoads = features.length > 0;
         onData(data);
         nextUnmappedStreets = missingStreets;
