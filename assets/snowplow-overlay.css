@@ -1,19 +1,14 @@
-.snowplow-road-outline {
-  filter: url(#snowplow-road-outline-filter);
-}
-
-.legend-line-swatch .snowplow-road-outline {
-  filter: url(#snowplow-legend-outline-filter);
-}
-
-.snowplow-road {
+.snowplow-road,
+.snowplow-spikes {
   filter: drop-shadow(1px 0 0 white) drop-shadow(-1px 0 0 white)
     drop-shadow(0 1px 0 white) drop-shadow(0 -1px 0 white);
 }
 
-.snowplow-road.snowplow-road-outline {
-  filter: url(#snowplow-road-outline-filter) drop-shadow(1px 0 0 white)
-    drop-shadow(-1px 0 0 white) drop-shadow(0 1px 0 white) drop-shadow(0 -1px 0 white);
+/* Prototype key: each status sits beside its cindered variant. */
+#combination-key {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  column-gap: 1.5rem;
 }
 
 .leaflet-container .snowplow-road:focus {
@@ -42,6 +37,7 @@
 
 .snowplow-street-table th {
   font-weight: 650;
+  overflow-wrap: normal;
 }
 
 .snowplow-street-table .fa-solid {

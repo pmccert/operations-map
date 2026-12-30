@@ -144,8 +144,9 @@ The application operates without a dedicated backend server, resolving incident 
     sheet. The layer warning shall report how many streets have no mapped line
     and list their names in a collapsible section.
     The map and legend shall show Clear in solid teal green, Plowed in
-    long dark-blue dashes, Unplowed in thicker short burnt-orange dashes,
-    Not serviceable as a black outline, and Unknown in gray.
+    long dark-blue dashes, Unplowed in thicker short dark-red dashes,
+    Icy/hazardous as a solid orange line with perpendicular spikes, and blank
+    or unrecognized statuses as Unknown in gray.
     Independent Cindered YES values shall add alternating large and small
     white-backed charcoal dots over any base status; NO and unknown values
     shall add no treatment dots and remain

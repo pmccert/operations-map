@@ -7,14 +7,21 @@
     return;
   }
   const key = document.getElementById('combination-key');
-  for (const style of overlay.legendItems().filter(item => !item.cinderOverlay)) {
+  // Unknown is a data-failure fallback, not a sheet option, so it stays out of the combination grid.
+  const statuses = overlay.legendItems().filter(item => !item.cinderOverlay && item.label !== 'Unknown status');
+  for (const style of statuses) {
     for (const treated of [false, true]) {
       const item = document.createElement('li');
       item.innerHTML = overlay.legendSwatch({ ...style, cinderOverlay: treated });
-      item.append(`${style.label}${treated ? ' + cindered' : ' / no treatment dots'}`);
+      item.append(`${style.label}, ${treated ? 'cindered' : 'uncindered'}`);
       key.append(item);
     }
   }
+  const unknown = overlay.legendItems().find(item => item.label === 'Unknown status');
+  const unknownItem = document.createElement('li');
+  unknownItem.innerHTML = overlay.legendSwatch(unknown);
+  unknownItem.append('Unknown status (blank or unrecognized)');
+  key.append(unknownItem);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const map = L.map('snowplow-map', {
     zoomAnimation: !reducedMotion, fadeAnimation: !reducedMotion, markerZoomAnimation: !reducedMotion
@@ -36,9 +43,10 @@
       ['Acacia Way Lower', ['Plowed', 'YES', '09:57AM']],
       ['Adobe Lane', ['Clear', 'NO', '']],
       ['Cedarwood Drive', ['Clear', 'YES', '08:51AM']],
-      ['Freeman Drive Upper', ['Unplowed', 'YES', '09:57AM']],
+      // The next and last statuses are made up to show the icy style.
+      ['Freeman Drive Upper', ['Icy/Hazardous', 'YES', '09:57AM']],
       ['Ivory Lane', ['Unplowed', 'NO', '']],
-      ['Bark Way', ['Not Servicable', 'NO', '']]
+      ['Bark Way', ['Icy/Hazardous', 'NO', '']]
     ]);
     try {
       const response = await fetch('https://storage.googleapis.com/pmc-cert-stac-catalog/pmcpoa-snowplow-map/snowplow-map.geojson');
@@ -60,8 +68,7 @@
       const sampleData = { type: 'FeatureCollection', features };
       document.getElementById('snowplow-streets').replaceChildren(overlay.streetTable(sampleData));
       const layer = overlay.createPreview(sampleData).addTo(map);
-      map.getRenderer(layer).on('update', () => overlay.syncOutlineFilter(map));
-      overlay.syncOutlineFilter(map);
+
       const bounds = layer.getBounds();
       if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], animate: false }); // Pixels around sample roads.
       const mapped = new Set(features.filter(feature => feature.geometry !== null).map(feature => feature.properties.Street));

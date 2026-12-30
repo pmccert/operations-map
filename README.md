@@ -187,8 +187,9 @@ publicly accessible Google Sheet.
   the [CHP traffic incident page](https://cad.chp.ca.gov/Traffic.aspx) for source
   details.
   **Snowplow Status** uses solid teal green for clear streets, long dark-blue
-  dashes for plowed streets, and thick, short burnt-orange dashes for unplowed
-  streets. Status is not conveyed by color alone. White road backing separates
+  dashes for plowed streets, thick, short dark-red dashes for unplowed
+  streets, and a solid orange line with perpendicular spikes for icy/hazardous
+  streets. Those are the sheet's four status options. Status is not conveyed by color alone. White road backing separates
   the status strokes from variable basemap colors. The plowed blue (`#003b8e`)
   contrasts over 3:1 with the clear teal (`#009e73`). The independent
   **Cindered** column (`YES`/`NO`) adds white-backed charcoal dots over any
@@ -198,8 +199,7 @@ publicly accessible Google Sheet.
   texture, with white backing around both sizes. Road condition remains visible
   between the grains; dot size does not encode an amount of treatment.
   Legacy `Status: Cindered` records retain dotted blue styling.
-  Streets that are not serviceable (including the sheet's `Not Servicable`) use black outlines, and
-  unknown statuses use long gray dashes labeled "Unknown status".
+  Blank or unrecognized statuses use long gray dashes labeled "Unknown status".
   Select a street to see its name, **Status**, plowed/cindered dates, and
   update time. The GeoJSON service supplies lines and statuses from the
   [published snowplow sheet](https://docs.google.com/spreadsheets/u/1/d/e/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As/pubhtml).
@@ -216,7 +216,8 @@ publicly accessible Google Sheet.
   on December 29, 2026 it returned `Unexpected columns in the POA snowplow sheet`.
   [Cartography prototype](public/snowplow/prototype.html) shows six dated source
   rows on real catalog street geometry, not live conditions, with a combination
-  key for every base status with and without treatment dots.
+  key pairing each of the four statuses with its cindered variant. Its two
+  icy/hazardous statuses are made-up examples.
   Both public snowplow pages target **WCAG 2.2 AA**: a skip-map link leads to a
   semantic street table, including roads without mapped geometry; every mapped
   road has a textual accessible name and supports Enter/Space to open details
@@ -226,7 +227,8 @@ publicly accessible Google Sheet.
   last-good details after a failed live refresh.
   The street table pairs **Yes** cindering with a Font Awesome checkmark and
   **Plowed** status with a snowplow icon; readable text remains alongside both.
-  **Clear** status also has a checkmark after its text.
+  **Clear** status also has a checkmark after its text, and **Icy / hazardous**
+  has a warning triangle.
   A clear road or a plowing date alone does not imply reported plowing.
   Road colors contrast at least 3:1 against their white backing; charcoal
   treatment dots contrast over 14:1.

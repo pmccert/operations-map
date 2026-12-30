@@ -3,7 +3,7 @@
   const REFRESH_INTERVAL_MS = 60000; // One minute between feed checks.
   const ROAD_WEIGHT = 4; // Default road stroke width in pixels.
   const UNPLOWED_WEIGHT = 6; // Wider stroke distinguishes unplowed roads without color.
-  const OUTLINE_WEIGHT = 7; // Wide enough for the SVG filter to cut out the center.
+  const ICY_WEIGHT = 6; // Solid core of an icy or hazardous road.
   const UNKNOWN_WEIGHT = 2; // Thin stroke for roads without a recognized status.
   const CINDER_DASH = '0 20'; // Zero-length round dashes form circular dots on a twenty-pixel repeat.
   const CINDER_HALO_WEIGHT = 8; // White backing extends one and a half pixels around large dots.
@@ -18,12 +18,17 @@
     { color: '#1e293b', weight: CINDER_SMALL_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH,
       dashOffset: '-10' } // Shift small grains ten pixels along the road.
   ];
+  const ICY_COLOR = '#d55e00'; // Orange shared by the icy road core and its spikes.
+  const ICY_SPIKE_WEIGHT = 16; // Spikes reach five pixels beyond each side of the six-pixel core.
+  // Drawn beneath the road: butt-capped two-pixel dashes read as spikes on an eight-pixel repeat.
+  const ICY_SPIKES = { color: ICY_COLOR, weight: ICY_SPIKE_WEIGHT, lineCap: 'butt', dashArray: '2 6',
+    className: 'snowplow-spikes' };
   const STYLES = new Map([
     ['clear', { label: 'Clear', color: '#009e73' }],
     ['plowed', { label: 'Plowed', color: '#003b8e', dashArray: '12 4' }],
-    ['unplowed', { label: 'Unplowed', color: '#c04000', weight: UNPLOWED_WEIGHT, dashArray: '4 4' }],
+    ['unplowed', { label: 'Unplowed', color: '#8b0000', weight: UNPLOWED_WEIGHT, dashArray: '4 4' }],
+    ['icy/hazardous', { label: 'Icy / hazardous', color: ICY_COLOR, weight: ICY_WEIGHT, spikes: true }],
     ['cindered', { label: 'Cindered', color: '#003b8e', dashArray: '1 8' }],
-    ['not serviceable', { label: 'Not serviceable', color: '#000000', weight: OUTLINE_WEIGHT, className: 'snowplow-road-outline' }],
     ['unknown', { label: 'Unknown status', color: '#808080', weight: UNKNOWN_WEIGHT, dashArray: '12 6' }]
   ]);
 
@@ -32,8 +37,8 @@
    * @sideEffects None.
    */
   function statusStyle(status) {
-    const key = typeof status === 'string' ? status.trim().toLowerCase() : '';
-    return STYLES.get(key === 'not servicable' ? 'not serviceable' : key) || STYLES.get('unknown');
+    const key = typeof status === 'string' ? status.trim().toLowerCase().replace(/\s*\/\s*/, '/') : '';
+    return STYLES.get(key) || STYLES.get('unknown');
   }
 
   /**
@@ -124,7 +129,8 @@
   /**
    * Build a semantic, non-spatial alternative containing every reported street, including unmapped ones.
    * @pre The document exists; data is a decoded street FeatureCollection.
-   * @post Returns a detached table with scoped headers and decorative icons for Clear, Plowed, and Yes cindering.
+   * @post Returns a detached table with scoped headers and decorative icons for Clear, Plowed,
+   * Icy / hazardous, and Yes cindering.
    * Text labels remain available if icon fonts fail; source text is never parsed as HTML.
    * @throws {Error} If the feed violates the street GeoJSON contract.
    */
@@ -155,7 +161,8 @@
         const cell = document.createElement('td');
         cell.textContent = typeof value === 'string' && value.trim() ? value.trim() : 'Not reported';
         const iconClass = (label === 'Cindered' && value === 'Yes') || (label === 'Status' && value === 'Clear') ? 'fa-check'
-          : label === 'Status' && value === 'Plowed' ? 'fa-snowplow' : '';
+          : label === 'Status' && value === 'Plowed' ? 'fa-snowplow'
+            : label === 'Status' && value === 'Icy / hazardous' ? 'fa-triangle-exclamation' : '';
         if (iconClass) {
           const icon = document.createElement('i');
           icon.className = `fa-solid ${iconClass}`;
@@ -196,29 +203,6 @@
   }
 
   /**
-   * Install the stroke filters once per document before displaying the overlay or legend.
-   * @pre The document body exists.
-   * @sideEffects Adds hidden SVG definitions; the road filter region is synced by Leaflet events.
-   */
-  function installOutlineFilters() {
-    if (document.getElementById('snowplow-road-outline-filter')) return;
-    // Bounding-box units would give horizontal or vertical roads a zero-size filter region.
-    document.body.insertAdjacentHTML('afterbegin', `
-      <svg width="0" height="0" style="position: absolute;" aria-hidden="true" focusable="false">
-        <defs>
-          <filter id="snowplow-road-outline-filter" filterUnits="userSpaceOnUse" x="0" y="0" width="0" height="0">
-            <feMorphology in="SourceAlpha" operator="erode" radius="1.5" result="center" />
-            <feComposite in="SourceGraphic" in2="center" operator="out" />
-          </filter>
-          <filter id="snowplow-legend-outline-filter" filterUnits="userSpaceOnUse" x="0" y="0" width="28" height="18">
-            <feMorphology in="SourceAlpha" operator="erode" radius="1.5" result="center" />
-            <feComposite in="SourceGraphic" in2="center" operator="out" />
-          </filter>
-        </defs>
-      </svg>`);
-  }
-
-  /**
    * Render a decorative SVG sample from a trusted built-in legend style, not from feed data.
    * @returns {string} Markup with no accessible name; the adjacent label names the status.
    */
@@ -227,20 +211,22 @@
       <line x1="4" y1="9" x2="24" y2="9" stroke="${stroke.color}" stroke-width="${stroke.weight}"
         stroke-linecap="${stroke.lineCap}" stroke-dasharray="${stroke.dashArray}"
         stroke-dashoffset="${stroke.dashOffset}" />`).join('') : '';
-    return `<svg class="legend-line-swatch" width="28" height="18" aria-hidden="true" focusable="false">
+    const spikes = style.spikes ? `
+      <line x1="4" y1="9" x2="24" y2="9" stroke="${ICY_SPIKES.color}" stroke-width="${ICY_SPIKES.weight}"
+        stroke-linecap="${ICY_SPIKES.lineCap}" stroke-dasharray="${ICY_SPIKES.dashArray}" />` : '';
+    return `<svg class="legend-line-swatch" width="28" height="18" aria-hidden="true" focusable="false">${spikes}
       <line x1="4" y1="9" x2="24" y2="9" stroke="${style.color}"
         stroke-width="${style.weight ?? ROAD_WEIGHT}" stroke-linecap="round"
-        stroke-dasharray="${style.dashArray || 'none'}" class="${style.className || ''}" />
+        stroke-dasharray="${style.dashArray || 'none'}" />
       ${treatment}
     </svg>`;
   }
 
   /**
-   * Return fresh copies of the built-in legend styles and prepare their SVG filters.
-   * @pre The document body exists; Leaflet is not required.
+   * Return fresh copies of the built-in legend styles.
+   * @post Neither Leaflet nor the document is required.
    */
   function legendItems() {
-    installOutlineFilters();
     return Array.from(STYLES, ([key, style]) => ({
       ...style, lineSwatch: true,
       ...(key === 'cindered' ? { label: 'Cindered (gritty dots over any status)', color: '#003b8e', dashArray: null, cinderOverlay: true } : {})
@@ -248,57 +234,42 @@
   }
 
   /**
-   * Sync the shared road outline filter to a map's SVG viewport after rendering, pan, or zoom.
-   * @pre The map has an overlay pane and outline filter definitions have been installed.
-   * @post No change until Leaflet creates its renderer SVG.
-   * @sideEffects Updates only the road filter region, including horizontal and vertical line coverage.
-   */
-  function syncOutlineFilter(map) {
-    const viewBox = map.getPane('overlayPane').querySelector('svg')?.viewBox.baseVal;
-    const filter = document.getElementById('snowplow-road-outline-filter');
-    if (!viewBox || !filter) return;
-    ['x', 'y', 'width', 'height'].forEach(name => filter.setAttribute(name, String(viewBox[name])));
-  }
-
-  /**
-   * Build validated roads with independent cindering decoration above the unchanged status strokes.
-   * @pre Leaflet and the document body exist; data is a decoded FeatureCollection.
-   * @post Returns a detached layer; treatment strokes are noninteractive and share the base geometry.
+   * Build validated roads with cindering dots above, and icy spikes below, the status strokes.
+   * @pre Leaflet exists; data is a decoded FeatureCollection.
+   * @post Returns a detached layer; decorative strokes are noninteractive and share the base geometry.
+   * @invariant Spikes are created before base roads so Leaflet paints them underneath.
    * @throws {Error} If the input violates the street GeoJSON contract.
    */
   function createPreview(data) {
-    installOutlineFilters();
     const validated = validateGeoJson(data);
     const mapped = { ...validated, features: validated.features.filter(feature => feature.geometry !== null) };
+    const decorate = (features, stroke) => L.geoJSON({ ...mapped, features }, {
+      interactive: false,
+      style: () => ({ ...stroke }),
+      onEachFeature: () => {}
+    });
+    const spikes = decorate(mapped.features.filter(feature => roadStyle(feature.properties).spikes), ICY_SPIKES);
     const layer = L.geoJSON(mapped, {
-      style: feature => {
-        const style = roadStyle(feature.properties);
-        return { weight: ROAD_WEIGHT, lineCap: 'round', ...style,
-          className: `snowplow-road ${style.className || ''}`.trim() };
-      },
+      style: feature => ({ weight: ROAD_WEIGHT, lineCap: 'round', ...roadStyle(feature.properties),
+        className: 'snowplow-road' }),
       onEachFeature: bindStreetDetails
     });
-    const treated = { ...mapped, features: mapped.features.filter(feature =>
-      Object.hasOwn(feature.properties, 'Cindered') && cinderStatus(feature.properties) === 'Yes') };
+    const treated = mapped.features.filter(feature =>
+      Object.hasOwn(feature.properties, 'Cindered') && cinderStatus(feature.properties) === 'Yes');
     // Round zero-length dashes form alternating large and small circular grains.
-    for (const stroke of CINDER_STROKES) {
-      const grains = L.geoJSON(treated, {
-        interactive: false,
-        style: () => ({ ...stroke }),
-        onEachFeature: () => {}
-      });
-      grains.getLayers().forEach(road => { grains.removeLayer(road); layer.addLayer(road); });
+    for (const group of [spikes, ...CINDER_STROKES.map(stroke => decorate(treated, stroke))]) {
+      group.getLayers().forEach(road => { group.removeLayer(road); layer.addLayer(road); });
     }
     return layer;
   }
 
   /**
    * Create an inactive Leaflet snowplow layer and its legend and warning state.
-   * @pre Leaflet, the map, and the document body exist. The page's status UI is ready before activation.
+   * @pre Leaflet and the document exist. The page's status UI is ready before activation.
    * @param {object} map The Leaflet map the layer will be added to.
    * @param {Function} onUpdate Receives whether the warning changed after state is updated.
    * @param {Function} onData Optional callback receiving each validated successful feed, including unmapped streets.
-   * @sideEffects Installs SVG filters. Layer add/remove starts/stops feed polling and aborts obsolete requests.
+   * @sideEffects Layer add/remove starts/stops feed polling and aborts obsolete requests.
    */
   function create(map, onUpdate, onData = () => {}) {
     const styles = legendItems();
@@ -309,8 +280,6 @@
     let notice = '';
     let loadError = '';
     let unmappedStreets = [];
-    let renderer = null;
-    const syncFilter = () => syncOutlineFilter(map);
 
     /**
      * Fetch and apply one update only if this activation still owns the request.
@@ -367,16 +336,11 @@
 
     layer.on({
       add() {
-        renderer = map.getRenderer(layer);
-        renderer.on('update', syncFilter);
-        syncFilter();
         notice = 'Loading street status\u2026';
         refresh();
         timer = setInterval(refresh, REFRESH_INTERVAL_MS);
       },
       remove() {
-        renderer?.off('update', syncFilter);
-        renderer = null;
         clearInterval(timer);
         timer = null;
         request?.abort();
@@ -409,5 +373,5 @@
     };
   }
 
-  window.SnowplowOverlay = { create, createPreview, streetTable, syncOutlineFilter, legendItems, legendSwatch };
+  window.SnowplowOverlay = { create, createPreview, streetTable, legendItems, legendSwatch };
 })();
