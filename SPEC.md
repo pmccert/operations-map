@@ -148,7 +148,7 @@ The application operates without a dedicated backend server, resolving incident 
     Icy/hazardous as a solid orange line with repeated warning triangles,
     Not serviceable as a black outline, and blank or unrecognized statuses as
     Unknown in gray.
-    Clear and Plowed lines shall have no white border.
+    Clear and Plowed lines shall have a thinner white border than other roads.
     Independent Cindered YES values shall add evenly spaced, same-size
     white-backed charcoal dots over any base status; NO and unknown values
     shall add no treatment dots and remain

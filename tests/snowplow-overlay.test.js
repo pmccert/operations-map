@@ -383,8 +383,8 @@ test('rendered road patterns distinguish statuses without color and meet graphic
     const luminance = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
     luminances.set(road.style.label, luminance);
     assert.ok(1.05 / (luminance + 0.05) >= 3, `${road.style.label} must contrast at least 3:1 against white`);
-    assert.equal(road.style.className.includes('snowplow-road-plain'),
-      ['Clear', 'Plowed'].includes(road.style.label), 'Only Clear and Plowed drop the white border');
+    assert.equal(road.style.className.includes('snowplow-road-thin-border'),
+      ['Clear', 'Plowed'].includes(road.style.label), 'Only Clear and Plowed use the thinner border');
   }
   const clear = luminances.get('Clear');
   const plowed = luminances.get('Plowed');

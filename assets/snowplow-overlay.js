@@ -25,8 +25,8 @@
     <path d="M12 3 22 21H2Z" fill="${ICY_COLOR}" stroke="#000000" stroke-width="2" stroke-linejoin="round" />
     <path d="M12 9v6M12 18v.1" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" />`;
   const STYLES = new Map([
-    ['clear', { label: 'Clear', color: '#009e73', weight: CLEAR_WEIGHT, className: 'snowplow-road-plain' }],
-    ['plowed', { label: 'Plowed', color: '#003b8e', weight: PLOWED_WEIGHT, className: 'snowplow-road-plain' }],
+    ['clear', { label: 'Clear', color: '#009e73', weight: CLEAR_WEIGHT, className: 'snowplow-road-thin-border' }],
+    ['plowed', { label: 'Plowed', color: '#003b8e', weight: PLOWED_WEIGHT, className: 'snowplow-road-thin-border' }],
     ['unplowed', { label: 'Unplowed', color: '#8b0000', weight: UNPLOWED_WEIGHT }],
     ['icy/hazardous', { label: 'Icy / hazardous', color: ICY_COLOR, weight: ICY_WEIGHT, warning: true }],
     ['cindered', { label: 'Cindered', color: '#003b8e', dashArray: '1 8' }],
