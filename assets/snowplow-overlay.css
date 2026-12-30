@@ -16,6 +16,10 @@
     drop-shadow(-1px 0 0 white) drop-shadow(0 1px 0 white) drop-shadow(0 -1px 0 white);
 }
 
+.snowplow-road.snowplow-road-plain {
+  filter: none;
+}
+
 /* Prototype key: each status sits beside its cindered variant. */
 #combination-key {
   display: grid;

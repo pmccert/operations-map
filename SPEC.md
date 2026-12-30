@@ -148,7 +148,8 @@ The application operates without a dedicated backend server, resolving incident 
     Icy/hazardous as a solid orange line with repeated warning triangles,
     Not serviceable as a black outline, and blank or unrecognized statuses as
     Unknown in gray.
-    Independent Cindered YES values shall add alternating large and small
+    Clear and Plowed lines shall have no white border.
+    Independent Cindered YES values shall add evenly spaced, same-size
     white-backed charcoal dots over any base status; NO and unknown values
     shall add no treatment dots and remain
     distinguishable in the popup. Legacy Cindered statuses retain dotted blue.

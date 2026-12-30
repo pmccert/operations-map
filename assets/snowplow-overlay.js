@@ -11,15 +11,9 @@
   const CINDER_DASH = '0 20'; // Zero-length round dashes form circular dots on a twenty-pixel repeat.
   const CINDER_HALO_WEIGHT = 8; // White backing extends one and a half pixels around large dots.
   const CINDER_WEIGHT = 5; // Five-pixel charcoal dots form the larger grains.
-  const CINDER_SMALL_WEIGHT = 3; // Three-pixel dots alternate with the larger grains.
-  const CINDER_SMALL_HALO_WEIGHT = 6; // White backing extends one and a half pixels around small dots.
   const CINDER_STROKES = [
     { color: '#ffffff', weight: CINDER_HALO_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH, dashOffset: '0' },
-    { color: '#ffffff', weight: CINDER_SMALL_HALO_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH,
-      dashOffset: '-10' }, // Center the small-dot backing halfway through the twenty-pixel repeat.
-    { color: '#1e293b', weight: CINDER_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH, dashOffset: '0' },
-    { color: '#1e293b', weight: CINDER_SMALL_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH,
-      dashOffset: '-10' } // Shift small grains ten pixels along the road.
+    { color: '#1e293b', weight: CINDER_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH, dashOffset: '0' }
   ];
   const ICY_COLOR = '#d55e00'; // Orange shared by the icy road core and its warning triangle.
   const WARNING_SIZE = 24; // Warning triangle width and height in pixels on the map.
@@ -31,8 +25,8 @@
     <path d="M12 3 22 21H2Z" fill="${ICY_COLOR}" stroke="#000000" stroke-width="2" stroke-linejoin="round" />
     <path d="M12 9v6M12 18v.1" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" />`;
   const STYLES = new Map([
-    ['clear', { label: 'Clear', color: '#009e73', weight: CLEAR_WEIGHT }],
-    ['plowed', { label: 'Plowed', color: '#003b8e', weight: PLOWED_WEIGHT }],
+    ['clear', { label: 'Clear', color: '#009e73', weight: CLEAR_WEIGHT, className: 'snowplow-road-plain' }],
+    ['plowed', { label: 'Plowed', color: '#003b8e', weight: PLOWED_WEIGHT, className: 'snowplow-road-plain' }],
     ['unplowed', { label: 'Unplowed', color: '#8b0000', weight: UNPLOWED_WEIGHT }],
     ['icy/hazardous', { label: 'Icy / hazardous', color: ICY_COLOR, weight: ICY_WEIGHT, warning: true }],
     ['cindered', { label: 'Cindered', color: '#003b8e', dashArray: '1 8' }],

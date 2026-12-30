@@ -195,15 +195,14 @@ publicly accessible Google Sheet.
   dark-blue lines for plowed streets, wide solid dark-red lines for unplowed
   streets, and a solid orange line with repeated warning triangles for icy/hazardous
   streets. Streets that are not serviceable (including the sheet's
-  `Not Servicable`) use black outlines. Status is not conveyed by color alone. White road backing separates
-  the status strokes from variable basemap colors. The plowed blue (`#003b8e`)
+  `Not Servicable`) use black outlines. Status is not conveyed by color alone. A white border separates
+  status strokes from variable basemap colors, except Clear and Plowed, which
+  have none. The plowed blue (`#003b8e`)
   contrasts over 3:1 with the clear teal (`#009e73`). The independent
   **Cindered** column (`YES`/`NO`) adds white-backed charcoal dots over any
   road status without replacing its color. Blank or unrecognized treatment
   values are **Unknown**, not **No**; dates do not imply treatment.
-  Large and small circular dots alternate to give cindered roads a gritty
-  texture, with white backing around both sizes. Road condition remains visible
-  between the grains; dot size does not encode an amount of treatment.
+  Road condition remains visible between the dots.
   Legacy `Status: Cindered` records retain dotted blue styling.
   Blank or unrecognized statuses use long gray dashes labeled "Unknown status".
   Select a street to see its name, **Status**, plowed/cindered dates, and
@@ -236,8 +235,10 @@ publicly accessible Google Sheet.
   **Clear** status also has a checkmark after its text, and **Icy / hazardous**
   has a warning triangle.
   A clear road or a plowing date alone does not imply reported plowing.
-  Road colors contrast at least 3:1 against their white backing; charcoal
-  treatment dots contrast over 14:1.
+  Clear, Plowed, Unplowed, and Unknown colors contrast at least 3:1 against
+  white; charcoal treatment dots contrast over 14:1. Without a white border,
+  the thin Clear line falls below 3:1 where it meets gray or green basemap
+  areas, so the street table remains the accessible alternative.
   These measures are not a certification: real screen-reader/device testing
   and an independent accessibility audit remain necessary before claiming full
   conformance. The live-feed schema blocker still applies.
