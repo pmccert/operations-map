@@ -11,6 +11,9 @@ FORM: A read-only Operate surface for anonymous visitors on mobile and desktop.
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Snowplow Status | PMC CERT</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+    integrity="sha512-SnH5WK+bZxgPHs44uWIX+LLJAJ9/2PkPKZ5QiAj6Ta86w+fsb2TkcmfRyVX3pBnMFcV7oQPJkl9QevSCWr3W6A=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
   <script async src="../../assets/analytics.js"></script>
   <link rel="icon" href="../../assets/pmc-cert-logo.png" type="image/png">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -24,18 +27,26 @@ FORM: A read-only Operate surface for anonymous visitors on mobile and desktop.
   <script defer src="snowplow.js"></script>
 </head>
 <body>
+  <a class="snowplow-skip-link" href="#street-details">Skip map to street details</a>
   <main class="public-map">
     <header class="public-map-header">
       <a href="../">Public Maps</a>
       <h1>Pine Mountain Club Snowplow Status</h1>
     </header>
-    <div id="snowplow-map" role="region" aria-label="Snowplow status map"></div>
+    <div id="snowplow-map" role="region" aria-label="Snowplow status map" aria-describedby="map-instructions"></div>
     <section class="public-map-key" aria-labelledby="snowplow-legend-title">
       <h2 id="snowplow-legend-title">Road status legend</h2>
       <ul id="snowplow-legend" role="list"></ul>
+      <p>Road color shows status; alternating large and small white-backed dark dots show cindering independently as a gritty texture. Dots do not imply plowing or safe travel. Select a street to distinguish NO from unknown cindering.</p>
+      <p id="map-instructions">Clear: solid. Plowed: long dashes. Unplowed: thick short dashes. Tab to a road and press Enter or Space for details; Escape closes them. All street details are also in the table below.</p>
       <p id="snowplow-status" role="status">Loading street status&hellip;</p>
       <p>Street status checks every minute; CHP incidents check every five minutes. An unmarked road is not necessarily clear.</p>
       <p><a href="../#analytics-privacy">Analytics privacy</a></p>
+      <h2 id="street-details" tabindex="-1">Street details without the map</h2>
+      <div id="snowplow-streets" class="snowplow-table-scroll" tabindex="0" role="region" aria-labelledby="street-details">
+        <p>Street details are unavailable until the feed loads. Refresh failures retain the last successfully loaded details; check the status message above.</p>
+      </div>
+      <p><a href="https://docs.google.com/spreadsheets/d/e/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As/pubhtml">Source spreadsheet</a></p>
       <noscript><p>Enable JavaScript to view street status.</p></noscript>
     </section>
   </main>

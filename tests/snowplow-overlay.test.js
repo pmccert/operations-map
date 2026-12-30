@@ -28,7 +28,8 @@ function harness({
   publicPage = false,
   leafletUnavailable = false,
   chpFailure = false,
-  chpEmpty = false
+  chpEmpty = false,
+  reducedMotion = false
 } = {}) {
   const requests = [];
   const timers = new Map();
@@ -38,6 +39,7 @@ function harness({
   const oneTimeMapEvents = new Map();
   const legendElement = { append: item => legend.push(item) };
   const status = { textContent: 'Loading street status…' };
+  const streetDetails = { children: [], replaceChildren(...children) { this.children = children; } };
   const map = {
     setView() { return this; },
     fitBounds(bounds) { fittedBounds.push(bounds); },
@@ -52,9 +54,11 @@ function harness({
   };
   let activeLayer;
   let chpLayer;
+  let mapOptions;
   const context = vm.createContext({
     AbortController,
     URL,
+    matchMedia: () => ({ matches: reducedMotion }),
     console: { error: (...args) => errors.push(args) },
     fetch: (url, { signal }) => url.includes('chp-traffic-incidents-bakersfield-region')
       ? Promise.resolve(chpFailure
@@ -81,17 +85,22 @@ function harness({
     clearInterval: id => timers.delete(id),
     document: {
       body: { insertAdjacentHTML() {} },
-      getElementById: id => ({ 'snowplow-status': status, 'snowplow-legend': legendElement })[id] ?? null,
+      getElementById: id => ({ 'snowplow-status': status, 'snowplow-legend': legendElement,
+        'snowplow-streets': streetDetails })[id] ?? null,
       createElement(tag) {
-        return { tag, children: [], append(...children) { this.children.push(...children); } };
+        return { tag, children: [], attributes: {},
+          append(...children) { this.children.push(...children); },
+          prepend(...children) { this.children.unshift(...children); },
+          setAttribute(name, value) { this.attributes[name] = value; }
+        };
       }
     },
     L: {
-      map: () => map,
+      map: (id, options) => { mapOptions = options; return map; },
       tileLayer: () => ({ addTo() {} }),
       icon: options => options,
       marker: () => ({ bindPopup() {} }),
-      geoJSON(data, options) {
+      geoJSON(data, options = {}) {
         const makeLayer = feature => {
           if (options.pointToLayer) {
             const marker = options.pointToLayer(feature, feature.geometry.coordinates);
@@ -101,7 +110,13 @@ function harness({
           }
           const road = {
             feature, style: options.style(feature),
-            bindPopup(markup) { this.popup = markup; }
+            events: {},
+            path: { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; } },
+            bindPopup(markup) { this.popup = markup; },
+            on(event, callback) { this.events[event] = callback; },
+            getElement() { return this.path; },
+            openPopup() { this.popupOpen = true; },
+            closePopup() { this.popupOpen = false; }
           };
           options.onEachFeature(feature, road);
           return road;
@@ -131,7 +146,7 @@ function harness({
   if (publicPage) {
     vm.runInContext(chpScript, context);
     vm.runInContext(publicScript, context);
-    return { map, layer: activeLayer, chpLayer, requests, timers, legend, status, fittedBounds };
+    return { map, layer: activeLayer, chpLayer, requests, timers, legend, status, fittedBounds, streetDetails, mapOptions };
   }
   const config = context.SnowplowOverlay.create(map, () => legend.push(config.showInLegend));
   return { config, layer: config.layer, requests, timers, errors, legend };
@@ -160,16 +175,18 @@ test('snowplow feed renders all mapped statuses and the legend uses the same sty
   assert.deepEqual(roads.map(road => road.style.label),
     ['Clear', 'Plowed', 'Unplowed', 'Cindered', 'Not serviceable', 'Unknown status']);
   assert.equal(roads[0].style.color, '#009e73');
-  assert.equal(roads[1].style.color, '#0050c8');
+  assert.equal(roads[1].style.color, '#003b8e');
   assert.equal(roads[2].style.color, '#c04000');
   assert.equal(roads[2].style.weight, 6);
   assert.equal(config.legendItems[2].weight, 6);
   assert.equal(new Set(roads.slice(0, 3).map(road => road.style.color)).size, 3);
-  assert.ok(roads.slice(0, 3).every(road => !road.style.dashArray));
+  assert.equal(roads[0].style.dashArray, undefined);
+  assert.equal(roads[1].style.dashArray, '12 4');
+  assert.equal(roads[2].style.dashArray, '4 4');
   assert.equal(roads[1].style.color, roads[3].style.color);
   assert.equal(roads[3].style.dashArray, '1 8');
   assert.equal(roads[4].style.color, '#000000');
-  assert.equal(roads[4].style.className, 'snowplow-road-outline');
+  assert.equal(roads[4].style.className, 'snowplow-road snowplow-road-outline');
   assert.equal(roads[5].style.color, '#808080');
   assert.equal(roads[5].style.weight, 2);
   assert.equal(roads[5].style.dashArray, '12 6');
@@ -177,14 +194,169 @@ test('snowplow feed renders all mapped statuses and the legend uses the same sty
   const popupText = road => road.popup.children.flatMap(child =>
     typeof child === 'string' ? [child] : child.tag === 'strong' ? [child.textContent] : []);
   assert.deepEqual(popupText(roads[0]), [
-    '<Fixture & Road>', 'Status:', ' Clear', 'Date plowed:', ' 2/18/2026',
+    '<Fixture & Road>', 'Status:', ' Clear', 'Cindered:', ' Unknown', 'Date plowed:', ' 2/18/2026',
     'Date cindered:', ' N/A', 'Time updated:', ' 15:30'
   ]);
-  assert.deepEqual(popupText(roads[1]), ['<Fixture & Road>', 'Status:', ' Plowed']);
+  assert.deepEqual(popupText(roads[1]), ['<Fixture & Road>', 'Status:', ' Plowed', 'Cindered:', ' Unknown']);
   assert.equal(config.legendNotice(), '');
   assert.equal(config.loadWarning.summary, 'Street geometry unavailable for 1 street.');
   assert.deepEqual(Array.from(config.loadWarning.unmappedStreets), ['<No Line & Road>']);
   assert.equal(config.showInLegend, true);
+});
+
+test('independent cindering decorates every road status without replacing its base stroke', async () => {
+  const { layer, requests } = harness();
+  layer.events.add();
+  const features = ['Clear', 'Plowed', 'Unplowed', 'Not Servicable', 'unexpected'].map(status => ({
+    ...street(status), properties: { Street: 'Fixture Road', Status: status, Cindered: ' yes ',
+      'Date Plowed': '12/28/2026', 'Date Cindered': '12/29/2026', Time: '09:57AM' }
+  }));
+  requests[0].respond(collection(...features));
+  await flush();
+  const roads = layer.getLayers();
+  assert.deepEqual(roads.slice(0, 5).map(road => road.style.label),
+    ['Clear', 'Plowed', 'Unplowed', 'Not serviceable', 'Unknown status']);
+  assert.deepEqual(roads.slice(0, 5).map(road => road.style.color),
+    ['#009e73', '#003b8e', '#c04000', '#000000', '#808080']);
+  assert.equal(roads.length, 25);
+  assert.ok(roads.slice(5, 10).every(road => road.style.color === '#ffffff' && road.style.weight === 8
+    && road.style.dashArray === '0 20' && road.style.dashOffset === '0'));
+  assert.ok(roads.slice(10, 15).every(road => road.style.color === '#ffffff' && road.style.weight === 6
+    && road.style.dashArray === '0 20' && road.style.dashOffset === '-10'));
+  assert.ok(roads.slice(15, 20).every(road => road.style.color === '#1e293b' && road.style.weight === 5
+    && road.style.dashArray === '0 20' && road.style.lineCap === 'round' && road.style.dashOffset === '0'));
+  assert.ok(roads.slice(20).every(road => road.style.color === '#1e293b' && road.style.weight === 3
+    && road.style.dashOffset === '-10'
+    && road.style.dashArray === '0 20' && road.style.lineCap === 'round'));
+  assert.ok(roads.slice(5).every(road => !road.popup));
+  const text = roads[0].popup.children.map(child => typeof child === 'string' ? child : child.textContent || '').join(' ');
+  assert.match(text, /Cindered:  Yes/);
+  assert.match(text, /Date plowed:  12\/28\/2026/);
+  assert.match(text, /Date cindered:  12\/29\/2026/);
+});
+
+test('NO, missing and invalid cindering never acquire gritty dots from dates or a legacy status', async () => {
+  const { layer, requests } = harness();
+  layer.events.add();
+  const values = ['NO', '', 'maybe', undefined];
+  const features = values.map(value => {
+    const feature = street('Plowed');
+    feature.properties['Date Cindered'] = '12/29/2026';
+    if (value !== undefined) feature.properties.Cindered = value;
+    return feature;
+  });
+  const legacy = street('Cindered');
+  legacy.properties.Cindered = 'NO';
+  requests[0].respond(collection(...features, legacy));
+  await flush();
+  const roads = layer.getLayers();
+  assert.equal(roads.length, 5);
+  assert.equal(roads[4].style.label, 'Unknown status');
+  assert.notEqual(roads[4].style.dashArray, '1 8');
+  const treatments = roads.map(road => road.popup.children.findIndex(child => child.textContent === 'Cindered:'))
+    .map((index, roadIndex) => roads[roadIndex].popup.children[index + 1]);
+  assert.deepEqual(treatments, [' No', ' Unknown', ' Unknown', ' Unknown', ' No']);
+});
+
+test('roads expose textual details and open and close popups with the keyboard without trapping navigation', async () => {
+  const { layer, requests } = harness();
+  layer.events.add();
+  const feature = street('Unplowed', '<Test Road>');
+  feature.properties.Cindered = 'YES';
+  requests[0].respond(collection(feature));
+  await flush();
+  const road = layer.getLayers()[0];
+  road.events.add();
+  assert.equal(road.path.attributes.tabindex, '0');
+  assert.equal(road.path.attributes.role, 'button');
+  assert.match(road.path.attributes['aria-label'], /<Test Road>\. Status: Unplowed\. Cindered: Yes/);
+  for (const key of ['Enter', ' ', 'Escape', 'Tab', 'ArrowRight']) {
+    let prevented = false;
+    let stopped = false;
+    road.path.onkeydown({ key, preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } });
+    assert.equal(prevented, ['Enter', ' ', 'Escape'].includes(key));
+    assert.equal(stopped, prevented);
+    if (key === 'Enter' || key === ' ') assert.equal(road.popupOpen, true);
+    if (key === 'Escape') assert.equal(road.popupOpen, false);
+  }
+});
+
+test('rendered road patterns distinguish statuses without color and meet graphical contrast on white backing', async () => {
+  const { layer, requests } = harness();
+  layer.events.add();
+  requests[0].respond(collection(...['Clear', 'Plowed', 'Unplowed', 'Unknown'].map(status => street(status))));
+  await flush();
+  const roads = layer.getLayers();
+  assert.equal(new Set(roads.map(road => `${road.style.weight}:${road.style.dashArray || 'solid'}`)).size, 4);
+  const luminances = new Map();
+  for (const road of roads) {
+    const rgb = road.style.color.slice(1).match(/../g).map(value => parseInt(value, 16) / 255)
+      .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+    const luminance = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+    luminances.set(road.style.label, luminance);
+    assert.ok(1.05 / (luminance + 0.05) >= 3, `${road.style.label} must contrast at least 3:1 against its backing`);
+    assert.match(road.style.className, /snowplow-road/);
+  }
+  const clear = luminances.get('Clear');
+  const plowed = luminances.get('Plowed');
+  assert.ok((Math.max(clear, plowed) + 0.05) / (Math.min(clear, plowed) + 0.05) >= 3,
+    'Clear and Plowed must contrast at least 3:1 with each other');
+});
+
+test('public text alternative includes unmapped streets, distinguishes No from Unknown, and retains last-good data', async () => {
+  const { requests, timers, streetDetails, status } = harness({ publicPage: true });
+  const mapped = street('Plowed', '<Mapped & Road>');
+  mapped.properties.Cindered = 'NO';
+  const unmapped = { ...street('Unplowed', 'No Geometry Road'), geometry: null };
+  requests[0].respond(collection(mapped, unmapped));
+  await flush();
+  const table = streetDetails.children[0];
+  assert.equal(table.tag, 'table');
+  const [, head, body] = table.children;
+  assert.ok(head.children[0].children.every(cell => cell.scope === 'col'));
+  assert.equal(body.children[0].children[0].textContent, '<Mapped & Road>');
+  assert.equal(body.children[0].children[0].scope, 'row');
+  assert.equal(body.children[0].children[2].textContent, 'No');
+  assert.equal(body.children[1].children[2].textContent, 'Unknown');
+  assert.equal(body.children[1].children[6].textContent, 'Unavailable');
+  const { callback } = [...timers.values()].find(timer => timer.interval === 60000);
+  const failed = callback();
+  requests[1].respond(null, 503);
+  await failed;
+  assert.equal(streetDetails.children[0], table);
+  assert.match(status.textContent, /stale data/);
+});
+
+test('public map honors reduced-motion preferences without disabling zoom controls', () => {
+  const { mapOptions } = harness({ publicPage: true, reducedMotion: true });
+  assert.equal(mapOptions.zoomAnimation, false);
+  assert.equal(mapOptions.fadeAnimation, false);
+  assert.equal(mapOptions.markerZoomAnimation, false);
+  assert.notEqual(mapOptions.zoomControl, false);
+});
+
+test('street table adds decorative Font Awesome icons to clear, plowed, and confirmed cindering', async () => {
+  const { requests, streetDetails } = harness({ publicPage: true });
+  const features = ['Plowed', 'Clear', 'Unplowed'].map((Status, index) => ({
+    ...street(Status), properties: { Street: '<Fixture Road>', Status,
+      Cindered: ['YES', 'NO', 'maybe'][index], 'Date Plowed': '12/29/2026' }
+  }));
+  requests[0].respond(collection(...features));
+  await flush();
+  const rows = streetDetails.children[0].children[2].children;
+  const plowed = rows[0].children[1];
+  const cindered = rows[0].children[2];
+  assert.equal(plowed.textContent, 'Plowed');
+  assert.equal(plowed.children[0].className, 'fa-solid fa-snowplow');
+  assert.equal(cindered.textContent, 'Yes');
+  assert.equal(cindered.children[0].className, 'fa-solid fa-check');
+  assert.equal(plowed.children[0].attributes['aria-hidden'], 'true');
+  assert.equal(cindered.children[0].attributes['aria-hidden'], 'true');
+  assert.equal(rows[1].children[1].textContent, 'Clear');
+  assert.equal(rows[1].children[1].children[0].className, 'fa-solid fa-check');
+  assert.equal(rows[1].children[1].children[0].attributes['aria-hidden'], 'true');
+  assert.ok(rows.slice(1).every(row => !row.children[2].children.length));
+  assert.equal(rows[2].children[1].children.length, 0);
 });
 
 test('all-unmapped feeds hide the legend entry until mapped roads return', async () => {
@@ -285,10 +457,15 @@ test('public map polls every minute and keeps the road-style legend visible acro
   assert.equal(interval, 60000);
   assert.equal(requests.length, 1);
   assert.match(status.textContent, /Loading street status/);
-  const labels = ['Clear', 'Plowed', 'Unplowed', 'Cindered', 'Not serviceable', 'Unknown status'];
+  const labels = ['Clear', 'Plowed', 'Unplowed', 'Cindered (gritty dots over any status)', 'Not serviceable', 'Unknown status'];
   assert.deepEqual(legend.slice(0, 6).map(item => item.children[0]), labels);
   assert.equal(legend[6].children[1], 'CHP incident');
-  assert.match(legend[3].innerHTML, /stroke-dasharray="1 8"/);
+  assert.match(legend[3].innerHTML, /stroke-dasharray="0 20"/);
+  assert.match(legend[3].innerHTML, /stroke-linecap="round"/);
+  assert.match(legend[3].innerHTML, /height="18"/);
+  assert.match(legend[3].innerHTML, /stroke="#1e293b" stroke-width="5"/);
+  assert.match(legend[3].innerHTML, /stroke="#1e293b" stroke-width="3"/);
+  assert.match(legend[3].innerHTML, /stroke-dashoffset="-10"/);
 
   requests[0].respond(collection(street('Clear')));
   await flush();

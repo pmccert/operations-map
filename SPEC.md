@@ -144,8 +144,17 @@ The application operates without a dedicated backend server, resolving incident 
     sheet. The layer warning shall report how many streets have no mapped line
     and list their names in a collapsible section.
     The map and legend shall show Clear in solid teal green, Plowed in
-    solid dark blue, Unplowed in thicker burnt orange, Cindered in dotted
-    dark blue, Not serviceable as a black outline, and Unknown in gray.
+    long dark-blue dashes, Unplowed in thicker short burnt-orange dashes,
+    Not serviceable as a black outline, and Unknown in gray.
+    Independent Cindered YES values shall add alternating large and small
+    white-backed charcoal dots over any base status; NO and unknown values
+    shall add no treatment dots and remain
+    distinguishable in the popup. Legacy Cindered statuses retain dotted blue.
+    Headers are in row 1 and data starts in row 2; Date Plowed and Date Cindered
+    shall be read independently of Status and Cindered.
+    Public snowplow maps shall provide a semantic non-spatial street table,
+    visible keyboard focus, keyboard-operable road details, a skip-map link,
+    reduced-motion support, and status patterns independent of color.
     Selecting a street shall show its name, status, available plowed/cindered
     dates, and the feed's update time.
   * Snowplow status shall refresh every minute while enabled, independently of

@@ -30,7 +30,10 @@
 
   const center = [34.857, -119.155]; // Pine Mountain Club, in latitude/longitude.
   const startingZoom = 13; // Town overview until the feed supplies mapped streets.
-  const map = L.map('snowplow-map').setView(center, startingZoom);
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const map = L.map('snowplow-map', {
+    zoomAnimation: !reducedMotion, fadeAnimation: !reducedMotion, markerZoomAnimation: !reducedMotion
+  }).setView(center, startingZoom);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' +
       ' | <a href="https://pinemountainclub.org">PMCPOA</a>' +
@@ -68,7 +71,10 @@
       }
     }
   }
-  overlay = snowplow.create(map, updateStatus);
+  overlay = snowplow.create(map, updateStatus, data => {
+    const streets = document.getElementById('snowplow-streets');
+    streets.replaceChildren(snowplow.streetTable(data));
+  });
   overlay.layer.addTo(map);
   chpOverlay = chp.create(map, updateStatus);
   chpOverlay.layer.addTo(map);

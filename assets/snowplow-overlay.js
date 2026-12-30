@@ -5,11 +5,24 @@
   const UNPLOWED_WEIGHT = 6; // Wider stroke distinguishes unplowed roads without color.
   const OUTLINE_WEIGHT = 7; // Wide enough for the SVG filter to cut out the center.
   const UNKNOWN_WEIGHT = 2; // Thin stroke for roads without a recognized status.
+  const CINDER_DASH = '0 20'; // Zero-length round dashes form circular dots on a twenty-pixel repeat.
+  const CINDER_HALO_WEIGHT = 8; // White backing extends one and a half pixels around large dots.
+  const CINDER_WEIGHT = 5; // Five-pixel charcoal dots form the larger grains.
+  const CINDER_SMALL_WEIGHT = 3; // Three-pixel dots alternate with the larger grains.
+  const CINDER_SMALL_HALO_WEIGHT = 6; // White backing extends one and a half pixels around small dots.
+  const CINDER_STROKES = [
+    { color: '#ffffff', weight: CINDER_HALO_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH, dashOffset: '0' },
+    { color: '#ffffff', weight: CINDER_SMALL_HALO_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH,
+      dashOffset: '-10' }, // Center the small-dot backing halfway through the twenty-pixel repeat.
+    { color: '#1e293b', weight: CINDER_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH, dashOffset: '0' },
+    { color: '#1e293b', weight: CINDER_SMALL_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH,
+      dashOffset: '-10' } // Shift small grains ten pixels along the road.
+  ];
   const STYLES = new Map([
     ['clear', { label: 'Clear', color: '#009e73' }],
-    ['plowed', { label: 'Plowed', color: '#0050c8' }],
-    ['unplowed', { label: 'Unplowed', color: '#c04000', weight: UNPLOWED_WEIGHT }],
-    ['cindered', { label: 'Cindered', color: '#0050c8', dashArray: '1 8' }],
+    ['plowed', { label: 'Plowed', color: '#003b8e', dashArray: '12 4' }],
+    ['unplowed', { label: 'Unplowed', color: '#c04000', weight: UNPLOWED_WEIGHT, dashArray: '4 4' }],
+    ['cindered', { label: 'Cindered', color: '#003b8e', dashArray: '1 8' }],
     ['not serviceable', { label: 'Not serviceable', color: '#000000', weight: OUTLINE_WEIGHT, className: 'snowplow-road-outline' }],
     ['unknown', { label: 'Unknown status', color: '#808080', weight: UNKNOWN_WEIGHT, dashArray: '12 6' }]
   ]);
@@ -20,7 +33,31 @@
    */
   function statusStyle(status) {
     const key = typeof status === 'string' ? status.trim().toLowerCase() : '';
-    return STYLES.get(key) || STYLES.get('unknown');
+    return STYLES.get(key === 'not servicable' ? 'not serviceable' : key) || STYLES.get('unknown');
+  }
+
+  /**
+   * Read the independent YES/NO column, preserving legacy Cindered statuses only when the column is absent.
+   * @post Blank or unrecognized values are Unknown, never inferred from a treatment date.
+   * @sideEffects None.
+   */
+  function cinderStatus(properties) {
+    if (!Object.hasOwn(properties, 'Cindered')) {
+      return typeof properties.Status === 'string' && properties.Status.trim().toLowerCase() === 'cindered' ? 'Yes' : 'Unknown';
+    }
+    const value = typeof properties.Cindered === 'string' ? properties.Cindered.trim().toLowerCase() : '';
+    return value === 'yes' ? 'Yes' : value === 'no' ? 'No' : 'Unknown';
+  }
+
+  /**
+   * Resolve road condition separately from treatment; Cindered is a legacy status only without its own column.
+   * @post Unrecognized conditions remain Unknown even if treatment is YES.
+   * @sideEffects None.
+   */
+  function roadStyle(properties) {
+    const style = statusStyle(properties.Status);
+    return Object.hasOwn(properties, 'Cindered') && style === STYLES.get('cindered')
+      ? STYLES.get('unknown') : style;
   }
 
   /**
@@ -49,28 +86,113 @@
   }
 
   /**
+   * Return independent street detail fields for popups, accessible names, and the text alternative.
+   * @pre Properties belong to a validated street feature.
+   * @post Required status fields are explicit; absent dates and times are empty, not inferred.
+   * @sideEffects None.
+   */
+  function streetFields(properties) {
+    return [
+      ['Status', roadStyle(properties).label],
+      ['Cindered', cinderStatus(properties)],
+      ['Date plowed', properties['Date Plowed'] ?? properties['Date plowed'] ?? properties.Plowed],
+      ['Date cindered', properties['Date Cindered']],
+      ['Time updated', properties['Time updated'] ?? properties.Time]
+    ];
+  }
+
+  /**
    * Build a detached popup from validated street properties using text nodes for all feed values.
    * @returns {HTMLElement} The popup content; missing or blank optional values are omitted.
    */
   function streetPopup(properties) {
-    const { Street, Status, Plowed, Time } = properties;
+    const { Street } = properties;
     const popup = document.createElement('div');
     popup.className = 'incident-popup';
     const title = document.createElement('strong');
     title.textContent = Street.trim();
     popup.append(title);
-    for (const [label, value] of [
-      ['Status', statusStyle(Status).label],
-      ['Date plowed', properties['Date plowed'] ?? Plowed],
-      ['Date cindered', properties['Date Cindered']],
-      ['Time updated', properties['Time updated'] ?? Time]
-    ]) {
+    for (const [label, value] of streetFields(properties)) {
       if (typeof value !== 'string' || !value.trim()) continue;
       const heading = document.createElement('strong');
       heading.textContent = `${label}:`;
       popup.append(document.createElement('br'), heading, ` ${value.trim()}`);
     }
     return popup;
+  }
+
+  /**
+   * Build a semantic, non-spatial alternative containing every reported street, including unmapped ones.
+   * @pre The document exists; data is a decoded street FeatureCollection.
+   * @post Returns a detached table with scoped headers and decorative icons for Clear, Plowed, and Yes cindering.
+   * Text labels remain available if icon fonts fail; source text is never parsed as HTML.
+   * @throws {Error} If the feed violates the street GeoJSON contract.
+   */
+  function streetTable(data) {
+    validateGeoJson(data);
+    const table = document.createElement('table');
+    table.className = 'snowplow-street-table';
+    const caption = document.createElement('caption');
+    caption.textContent = data.features.length ? 'Reported street conditions and treatment' : 'No streets reported.';
+    const head = document.createElement('thead');
+    const headings = document.createElement('tr');
+    for (const label of ['Street', 'Status', 'Cindered', 'Date plowed', 'Date cindered', 'Time updated', 'Map geometry']) {
+      const cell = document.createElement('th');
+      cell.scope = 'col';
+      cell.textContent = label;
+      headings.append(cell);
+    }
+    head.append(headings);
+    const body = document.createElement('tbody');
+    for (const feature of data.features) {
+      const row = document.createElement('tr');
+      const name = document.createElement('th');
+      name.scope = 'row';
+      name.textContent = feature.properties.Street.trim();
+      row.append(name);
+      for (const [label, value] of [...streetFields(feature.properties),
+        ['Map geometry', feature.geometry === null ? 'Unavailable' : 'Available']]) {
+        const cell = document.createElement('td');
+        cell.textContent = typeof value === 'string' && value.trim() ? value.trim() : 'Not reported';
+        const iconClass = (label === 'Cindered' && value === 'Yes') || (label === 'Status' && value === 'Clear') ? 'fa-check'
+          : label === 'Status' && value === 'Plowed' ? 'fa-snowplow' : '';
+        if (iconClass) {
+          const icon = document.createElement('i');
+          icon.className = `fa-solid ${iconClass}`;
+          icon.setAttribute('aria-hidden', 'true');
+          cell.append(icon);
+        }
+        row.append(cell);
+      }
+      body.append(row);
+    }
+    table.append(caption, head, body);
+    return table;
+  }
+
+  /**
+   * Bind a text popup and keyboard-operable SVG road without intercepting map navigation keys.
+   * @pre The road is a Leaflet path for a validated feature.
+   * @post Enter/Space open details, Escape closes them, and focus has a full textual street description.
+   * @sideEffects Registers layer events and assigns SVG accessibility attributes after each addition.
+   */
+  function bindStreetDetails(feature, road) {
+    road.bindPopup(streetPopup(feature.properties));
+    road.on('add', () => {
+      const path = road.getElement();
+      path.setAttribute('tabindex', '0');
+      path.setAttribute('role', 'button');
+      path.setAttribute('aria-label', [feature.properties.Street.trim(), ...streetFields(feature.properties)
+        .filter(([, value]) => typeof value === 'string' && value.trim())
+        .map(([label, value]) => `${label}: ${value.trim()}`)].join('. '));
+      path.onkeydown = event => {
+        if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === 'Escape') road.closePopup();
+        else road.openPopup();
+      };
+    });
   }
 
   /**
@@ -88,7 +210,7 @@
             <feMorphology in="SourceAlpha" operator="erode" radius="1.5" result="center" />
             <feComposite in="SourceGraphic" in2="center" operator="out" />
           </filter>
-          <filter id="snowplow-legend-outline-filter" filterUnits="userSpaceOnUse" x="0" y="0" width="28" height="12">
+          <filter id="snowplow-legend-outline-filter" filterUnits="userSpaceOnUse" x="0" y="0" width="28" height="18">
             <feMorphology in="SourceAlpha" operator="erode" radius="1.5" result="center" />
             <feComposite in="SourceGraphic" in2="center" operator="out" />
           </filter>
@@ -101,10 +223,15 @@
    * @returns {string} Markup with no accessible name; the adjacent label names the status.
    */
   function legendSwatch(style) {
-    return `<svg class="legend-line-swatch" width="28" height="12" aria-hidden="true" focusable="false">
-      <line x1="4" y1="6" x2="24" y2="6" stroke="${style.color}"
+    const treatment = style.cinderOverlay ? CINDER_STROKES.map(stroke => `
+      <line x1="4" y1="9" x2="24" y2="9" stroke="${stroke.color}" stroke-width="${stroke.weight}"
+        stroke-linecap="${stroke.lineCap}" stroke-dasharray="${stroke.dashArray}"
+        stroke-dashoffset="${stroke.dashOffset}" />`).join('') : '';
+    return `<svg class="legend-line-swatch" width="28" height="18" aria-hidden="true" focusable="false">
+      <line x1="4" y1="9" x2="24" y2="9" stroke="${style.color}"
         stroke-width="${style.weight ?? ROAD_WEIGHT}" stroke-linecap="round"
         stroke-dasharray="${style.dashArray || 'none'}" class="${style.className || ''}" />
+      ${treatment}
     </svg>`;
   }
 
@@ -114,7 +241,55 @@
    */
   function legendItems() {
     installOutlineFilters();
-    return Array.from(STYLES.values(), style => ({ ...style, lineSwatch: true }));
+    return Array.from(STYLES, ([key, style]) => ({
+      ...style, lineSwatch: true,
+      ...(key === 'cindered' ? { label: 'Cindered (gritty dots over any status)', color: '#003b8e', dashArray: null, cinderOverlay: true } : {})
+    }));
+  }
+
+  /**
+   * Sync the shared road outline filter to a map's SVG viewport after rendering, pan, or zoom.
+   * @pre The map has an overlay pane and outline filter definitions have been installed.
+   * @post No change until Leaflet creates its renderer SVG.
+   * @sideEffects Updates only the road filter region, including horizontal and vertical line coverage.
+   */
+  function syncOutlineFilter(map) {
+    const viewBox = map.getPane('overlayPane').querySelector('svg')?.viewBox.baseVal;
+    const filter = document.getElementById('snowplow-road-outline-filter');
+    if (!viewBox || !filter) return;
+    ['x', 'y', 'width', 'height'].forEach(name => filter.setAttribute(name, String(viewBox[name])));
+  }
+
+  /**
+   * Build validated roads with independent cindering decoration above the unchanged status strokes.
+   * @pre Leaflet and the document body exist; data is a decoded FeatureCollection.
+   * @post Returns a detached layer; treatment strokes are noninteractive and share the base geometry.
+   * @throws {Error} If the input violates the street GeoJSON contract.
+   */
+  function createPreview(data) {
+    installOutlineFilters();
+    const validated = validateGeoJson(data);
+    const mapped = { ...validated, features: validated.features.filter(feature => feature.geometry !== null) };
+    const layer = L.geoJSON(mapped, {
+      style: feature => {
+        const style = roadStyle(feature.properties);
+        return { weight: ROAD_WEIGHT, lineCap: 'round', ...style,
+          className: `snowplow-road ${style.className || ''}`.trim() };
+      },
+      onEachFeature: bindStreetDetails
+    });
+    const treated = { ...mapped, features: mapped.features.filter(feature =>
+      Object.hasOwn(feature.properties, 'Cindered') && cinderStatus(feature.properties) === 'Yes') };
+    // Round zero-length dashes form alternating large and small circular grains.
+    for (const stroke of CINDER_STROKES) {
+      const grains = L.geoJSON(treated, {
+        interactive: false,
+        style: () => ({ ...stroke }),
+        onEachFeature: () => {}
+      });
+      grains.getLayers().forEach(road => { grains.removeLayer(road); layer.addLayer(road); });
+    }
+    return layer;
   }
 
   /**
@@ -122,19 +297,12 @@
    * @pre Leaflet, the map, and the document body exist. The page's status UI is ready before activation.
    * @param {object} map The Leaflet map the layer will be added to.
    * @param {Function} onUpdate Receives whether the warning changed after state is updated.
+   * @param {Function} onData Optional callback receiving each validated successful feed, including unmapped streets.
    * @sideEffects Installs SVG filters. Layer add/remove starts/stops feed polling and aborts obsolete requests.
    */
-  function create(map, onUpdate) {
+  function create(map, onUpdate, onData = () => {}) {
     const styles = legendItems();
-    const options = {
-      style: feature => ({
-        weight: ROAD_WEIGHT,
-        lineCap: 'round',
-        ...statusStyle(feature.properties.Status)
-      }),
-      onEachFeature: (feature, featureLayer) => featureLayer.bindPopup(streetPopup(feature.properties))
-    };
-    const layer = L.geoJSON(null, options);
+    const layer = L.geoJSON(null);
     let timer = null;
     let request = null;
     let hasMappedRoads = false;
@@ -142,17 +310,7 @@
     let loadError = '';
     let unmappedStreets = [];
     let renderer = null;
-
-    /**
-     * Sync the road outline filter with Leaflet's SVG viewBox as the map pans or zooms.
-     * @post No change if the renderer SVG has not been created yet.
-     */
-    function syncOutlineFilter() {
-      const viewBox = map.getPane('overlayPane').querySelector('svg')?.viewBox.baseVal;
-      const filter = document.getElementById('snowplow-road-outline-filter');
-      if (!viewBox || !filter) return;
-      ['x', 'y', 'width', 'height'].forEach(name => filter.setAttribute(name, String(viewBox[name])));
-    }
+    const syncFilter = () => syncOutlineFilter(map);
 
     /**
      * Fetch and apply one update only if this activation still owns the request.
@@ -178,13 +336,14 @@
           if (feature.geometry === null) missingStreets.push(feature.properties.Street.trim());
           else features.push(feature);
         }
-        const updated = L.geoJSON({ ...data, features }, options);
+        const updated = createPreview({ ...data, features });
         layer.clearLayers();
         updated.getLayers().forEach(road => {
           updated.removeLayer(road);
           layer.addLayer(road);
         });
         hasMappedRoads = features.length > 0;
+        onData(data);
         nextUnmappedStreets = missingStreets;
         nextNotice = data.features.length ? '' : 'No streets reported.';
       } catch (err) {
@@ -209,14 +368,14 @@
     layer.on({
       add() {
         renderer = map.getRenderer(layer);
-        renderer.on('update', syncOutlineFilter);
-        syncOutlineFilter();
+        renderer.on('update', syncFilter);
+        syncFilter();
         notice = 'Loading street status\u2026';
         refresh();
         timer = setInterval(refresh, REFRESH_INTERVAL_MS);
       },
       remove() {
-        renderer?.off('update', syncOutlineFilter);
+        renderer?.off('update', syncFilter);
         renderer = null;
         clearInterval(timer);
         timer = null;
@@ -250,5 +409,5 @@
     };
   }
 
-  window.SnowplowOverlay = { create, legendItems, legendSwatch };
+  window.SnowplowOverlay = { create, createPreview, streetTable, syncOutlineFilter, legendItems, legendSwatch };
 })();

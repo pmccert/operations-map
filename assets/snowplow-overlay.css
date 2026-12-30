@@ -5,3 +5,97 @@
 .legend-line-swatch .snowplow-road-outline {
   filter: url(#snowplow-legend-outline-filter);
 }
+
+.snowplow-road {
+  filter: drop-shadow(1px 0 0 white) drop-shadow(-1px 0 0 white)
+    drop-shadow(0 1px 0 white) drop-shadow(0 -1px 0 white);
+}
+
+.snowplow-road.snowplow-road-outline {
+  filter: url(#snowplow-road-outline-filter) drop-shadow(1px 0 0 white)
+    drop-shadow(-1px 0 0 white) drop-shadow(0 1px 0 white) drop-shadow(0 -1px 0 white);
+}
+
+.leaflet-container .snowplow-road:focus {
+  outline: 3px solid #1e293b;
+  outline-offset: 3px;
+}
+
+.snowplow-street-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 1rem;
+}
+
+.snowplow-street-table caption {
+  text-align: start;
+  padding-block: 0.5rem;
+}
+
+.snowplow-street-table th,
+.snowplow-street-table td {
+  padding: 0.5rem;
+  border-bottom: 1px solid #cbd5e1;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.snowplow-street-table th {
+  font-weight: 650;
+}
+
+.snowplow-street-table .fa-solid {
+  margin-inline-start: 0.375rem;
+}
+
+.snowplow-table-scroll {
+  overflow-x: auto;
+}
+
+.snowplow-table-scroll:focus-visible {
+  outline: 3px solid #1e293b;
+  outline-offset: -3px;
+}
+
+.snowplow-skip-link {
+  position: absolute;
+  inset-inline-start: 0.5rem;
+  top: -10rem;
+  z-index: 2000;
+  background: white;
+  padding: 0.75rem;
+}
+
+.snowplow-skip-link:focus {
+  top: 0.5rem;
+}
+
+.public-map-key summary {
+  padding-block: 0.75rem;
+  min-height: 24px;
+  cursor: pointer;
+}
+
+.public-map-key summary:focus-visible {
+  outline: 3px solid #1e293b;
+  outline-offset: 3px;
+}
+
+.public-map-key li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.public-map > * {
+  min-width: 0;
+}
+
+.public-map-key .legend-line-swatch {
+  flex: none;
+}
+
+.public-map .leaflet-control-zoom a,
+.public-map .leaflet-popup-close-button {
+  min-width: 44px;
+  min-height: 44px;
+}

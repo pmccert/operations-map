@@ -1,0 +1,79 @@
+(() => {
+  const status = document.getElementById('prototype-status');
+  const overlay = window.SnowplowOverlay;
+  if (!window.L || !overlay) {
+    status.textContent = 'Could not start the prototype. Reload to retry.';
+    console.error('The prototype requires Leaflet and SnowplowOverlay.');
+    return;
+  }
+  const key = document.getElementById('combination-key');
+  for (const style of overlay.legendItems().filter(item => !item.cinderOverlay)) {
+    for (const treated of [false, true]) {
+      const item = document.createElement('li');
+      item.innerHTML = overlay.legendSwatch({ ...style, cinderOverlay: treated });
+      item.append(`${style.label}${treated ? ' + cindered' : ' / no treatment dots'}`);
+      key.append(item);
+    }
+  }
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const map = L.map('snowplow-map', {
+    zoomAnimation: !reducedMotion, fadeAnimation: !reducedMotion, markerZoomAnimation: !reducedMotion
+  }).setView([34.857, -119.155], 13); // Town overview before sample geometry loads.
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> | Geometry: PMCPOA',
+    maxNativeZoom: 19, // Highest native tile zoom.
+    maxZoom: 20 // Preserve over-zoom for close road inspection.
+  }).addTo(map);
+
+  /**
+   * Load real catalog geometry and attach six explicitly dated rows from the published spreadsheet.
+   * @post Displays only matching sample streets; never presents catalog status values as current.
+   * @sideEffects Fetches geometry, renders roads, fits their bounds, and updates visible status.
+   * @throws Failures are logged and shown in the prototype status; missing streets are reported.
+   */
+  async function loadSamples() {
+    const samples = new Map([
+      ['Acacia Way Lower', ['Plowed', 'YES', '09:57AM']],
+      ['Adobe Lane', ['Clear', 'NO', '']],
+      ['Cedarwood Drive', ['Clear', 'YES', '08:51AM']],
+      ['Freeman Drive Upper', ['Unplowed', 'YES', '09:57AM']],
+      ['Ivory Lane', ['Unplowed', 'NO', '']],
+      ['Bark Way', ['Not Servicable', 'NO', '']]
+    ]);
+    try {
+      const response = await fetch('https://storage.googleapis.com/pmc-cert-stac-catalog/pmcpoa-snowplow-map/snowplow-map.geojson');
+      if (!response.ok) throw new Error(`Geometry request failed (${response.status}).`);
+      const data = await response.json();
+      if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+        throw new Error('Expected a geometry FeatureCollection.');
+      }
+      const features = data.features.filter(feature => samples.has(feature.properties?.Street?.trim()))
+        .map(feature => {
+          const name = feature.properties.Street.trim();
+          const [Status, Cindered, Time] = samples.get(name);
+          return { ...feature, properties: {
+            Street: name, Status, Cindered, Time,
+            'Date Cindered': Cindered === 'YES' ? '12/29/2026' : '',
+            'Date Plowed': ''
+          } };
+        });
+      const sampleData = { type: 'FeatureCollection', features };
+      document.getElementById('snowplow-streets').replaceChildren(overlay.streetTable(sampleData));
+      const layer = overlay.createPreview(sampleData).addTo(map);
+      map.getRenderer(layer).on('update', () => overlay.syncOutlineFilter(map));
+      overlay.syncOutlineFilter(map);
+      const bounds = layer.getBounds();
+      if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], animate: false }); // Pixels around sample roads.
+      const mapped = new Set(features.filter(feature => feature.geometry !== null).map(feature => feature.properties.Street));
+      const missing = [...samples.keys()].filter(name => !mapped.has(name));
+      status.textContent = missing.length
+        ? `Sample geometry unavailable: ${missing.join(', ')}.`
+        : 'Six sample streets loaded. Select a road for separate status and cindering fields. This prototype does not refresh.';
+    } catch (error) {
+      console.error('Snowplow prototype failed:', error);
+      status.textContent = `Could not load the prototype. ${error.message} Reload to retry.`;
+      document.getElementById('snowplow-streets').textContent = 'Sample street details unavailable. Use the source spreadsheet or reload to retry.';
+    }
+  }
+  loadSamples();
+})();
