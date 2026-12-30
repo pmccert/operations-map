@@ -150,6 +150,9 @@ The application operates without a dedicated backend server, resolving incident 
     white-backed charcoal dots over any base status; NO and unknown values
     shall add no treatment dots and remain
     distinguishable in the popup. Legacy Cindered statuses retain dotted blue.
+    The shared overlay shall select `sheet=Street Status` and request
+    `range='Street Status'!A1:F` from the GeoJSON service,
+    excluding auxiliary columns while retaining all following street rows.
     Headers are in row 1 and data starts in row 2; Date Plowed and Date Cindered
     shall be read independently of Status and Cindered.
     Public snowplow maps shall provide a semantic non-spatial street table,

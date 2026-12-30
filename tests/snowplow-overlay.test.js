@@ -160,7 +160,7 @@ test('snowplow feed renders all mapped statuses and the legend uses the same sty
   assert.equal(requests[0].url,
     'https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-streetname-geojson/' +
     '2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As' +
-    '?location_column=Street');
+    '?location_column=Street&sheet=Street%20Status&range=%27Street%20Status%27%21A1%3AF');
   const statuses = [' Clear ', 'Plowed', 'Unplowed', 'Cindered', 'Not serviceable', 'unrecognized'];
   const features = statuses.map(status => street(status, '<Fixture & Road>'));
   features[0].properties.Plowed = '2/18/2026';
@@ -456,6 +456,9 @@ test('public map polls every minute and keeps the road-style legend visible acro
   assert.ok([...timers.values()].some(timer => timer.interval === 300000));
   assert.equal(interval, 60000);
   assert.equal(requests.length, 1);
+  const feedUrl = new URL(requests[0].url);
+  assert.equal(feedUrl.searchParams.get('sheet'), 'Street Status');
+  assert.equal(feedUrl.searchParams.get('range'), "'Street Status'!A1:F");
   assert.match(status.textContent, /Loading street status/);
   const labels = ['Clear', 'Plowed', 'Unplowed', 'Cindered (gritty dots over any status)', 'Not serviceable', 'Unknown status'];
   assert.deepEqual(legend.slice(0, 6).map(item => item.children[0]), labels);

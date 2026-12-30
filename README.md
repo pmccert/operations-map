@@ -205,6 +205,13 @@ publicly accessible Google Sheet.
   [published snowplow sheet](https://docs.google.com/spreadsheets/u/1/d/e/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As/pubhtml).
   The revised sheet has headers in row 1, data starting in row 2, and columns
   `Street, Status, Cindered, Date Cindered, Date Plowed, Time`.
+  Both live maps explicitly select the `Street Status` tab and request
+  `'Street Status'!A1:F` through the GeoJSON service's `range` parameter,
+  including the header row and all following data rows while
+  excluding the notes and legend columns to the right.
+  The Sheets cache must allow this exact range rather than the old
+  `'Street Status'!A10:F` range; the scheduled snapshot refresh must use the new
+  range as well.
   The geometry service must accept this schema before live updates can resume;
   on December 29, 2026 it returned `Unexpected columns in the POA snowplow sheet`.
   [Cartography prototype](public/snowplow/prototype.html) shows six dated source
