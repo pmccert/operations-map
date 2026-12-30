@@ -423,7 +423,8 @@
           if (feature.geometry === null) missingStreets.push(feature.properties.Street.trim());
           else features.push(feature);
         }
-        const focusedStreet = layer.getLayers().find(road => road.getElement() === document.activeElement)
+        const focusedStreet = layer.getLayers().find(road => !road.snowplowDecorative &&
+          road.getElement() === document.activeElement)
           ?.feature.properties.Street.trim();
         const updated = createPreview({ ...data, features });
         layer.clearLayers();

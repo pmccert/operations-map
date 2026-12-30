@@ -329,6 +329,29 @@ test('NO, missing and invalid cindering never acquire gritty dots from dates or 
   assert.deepEqual(treatments, [' No', ' Unknown', ' Unknown', ' Unknown', ' No']);
 });
 
+test('unfocused refresh replaces icy and cindered roads and their decorations', async () => {
+  const { config, layer, requests, timers, errors, document } = harness();
+  layer.events.add();
+  const icy = street('Icy/Hazardous', 'Treated Road');
+  icy.properties.Cindered = 'YES';
+  requests[0].respond(collection(icy));
+  await flush();
+  const decorations = layer.getLayers().filter(road => road.snowplowDecorative);
+  assert.ok(decorations.some(road => typeof road.getElement !== 'function'));
+  assert.equal(document.activeElement, null);
+
+  const { callback } = [...timers.values()].find(timer => timer.interval === 60000);
+  const refreshed = callback();
+  requests[1].respond(collection(street('Clear', 'Treated Road')));
+  await refreshed;
+
+  assert.deepEqual(errors, []);
+  assert.equal(config.loadWarning.summary, '');
+  assert.equal(layer.getLayers().length, 1);
+  assert.equal(layer.getLayers()[0].style.label, 'Clear');
+  assert.equal(document.activeElement, null);
+});
+
 test('poll refresh restores keyboard focus to the same street', async () => {
   const { layer, requests, timers, document } = harness();
   layer.events.add();
