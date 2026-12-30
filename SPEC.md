@@ -145,8 +145,9 @@ The application operates without a dedicated backend server, resolving incident 
     and list their names in a collapsible section.
     The map and legend shall show Clear in solid teal green, Plowed in
     long dark-blue dashes, Unplowed in thicker short dark-red dashes,
-    Icy/hazardous as a solid orange line with perpendicular spikes, and blank
-    or unrecognized statuses as Unknown in gray.
+    Icy/hazardous as a solid orange line with perpendicular spikes,
+    Not serviceable as a black outline, and blank or unrecognized statuses as
+    Unknown in gray.
     Independent Cindered YES values shall add alternating large and small
     white-backed charcoal dots over any base status; NO and unknown values
     shall add no treatment dots and remain
@@ -173,7 +174,9 @@ The application operates without a dedicated backend server, resolving incident 
     public maps. `/public/snowplow/` shall show only the basemap and the
     read-only Snowplow Status overlay, without sign-in or setup. It shall load
     the same feed on opening, refresh every minute, and keep the shared
-    road-style legend visible regardless of feed status.
+    road-style legend visible regardless of feed status. Its map shall fill most
+    of the viewport, independent of content below it, and its street table shall
+    be in a keyboard-operable collapsible section that is closed by default.
 
 * **FR-3.5: User-Added Map Layers from a URL**
   * The setup dialog shall accept a layer title and URL, detect whether the URL

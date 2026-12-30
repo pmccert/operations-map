@@ -104,6 +104,11 @@ publicly accessible Google Sheet.
   [Snowplow Status map](public/snowplow/) (`/public/snowplow/`) is read-only
   and needs no sign-in. It shows the same street styles, legend, and details as
   the main map's snowplow overlay plus live Bakersfield CHP traffic incidents.
+  The map fills most of the screen; the street table is in a collapsed
+  **Street details without the map** section below the legend. The **(i)** button
+  beside the legend title explains the road styles and keyboard controls. If any
+  streets lack geometry, a notice beside **Analytics privacy** lists their names
+  on hover, focus, or tap.
   CHP markers refresh every five minutes and preserve the last valid snapshot
   if a refresh fails.
   It fits the view to the mapped streets when they first load, unless you've
@@ -189,7 +194,8 @@ publicly accessible Google Sheet.
   **Snowplow Status** uses solid teal green for clear streets, long dark-blue
   dashes for plowed streets, thick, short dark-red dashes for unplowed
   streets, and a solid orange line with perpendicular spikes for icy/hazardous
-  streets. Those are the sheet's four status options. Status is not conveyed by color alone. White road backing separates
+  streets. Streets that are not serviceable (including the sheet's
+  `Not Servicable`) use black outlines. Status is not conveyed by color alone. White road backing separates
   the status strokes from variable basemap colors. The plowed blue (`#003b8e`)
   contrasts over 3:1 with the clear teal (`#009e73`). The independent
   **Cindered** column (`YES`/`NO`) adds white-backed charcoal dots over any
@@ -216,7 +222,7 @@ publicly accessible Google Sheet.
   on December 29, 2026 it returned `Unexpected columns in the POA snowplow sheet`.
   [Cartography prototype](public/snowplow/prototype.html) shows six dated source
   rows on real catalog street geometry, not live conditions, with a combination
-  key pairing each of the four statuses with its cindered variant. Its two
+  key pairing each status with its cindered variant. Its two
   icy/hazardous statuses are made-up examples.
   Both public snowplow pages target **WCAG 2.2 AA**: a skip-map link leads to a
   semantic street table, including roads without mapped geometry; every mapped

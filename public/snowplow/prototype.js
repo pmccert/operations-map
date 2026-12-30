@@ -68,6 +68,8 @@
       const sampleData = { type: 'FeatureCollection', features };
       document.getElementById('snowplow-streets').replaceChildren(overlay.streetTable(sampleData));
       const layer = overlay.createPreview(sampleData).addTo(map);
+      map.getRenderer(layer).on('update', () => overlay.syncOutlineFilter(map));
+      overlay.syncOutlineFilter(map);
 
       const bounds = layer.getBounds();
       if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], animate: false }); // Pixels around sample roads.

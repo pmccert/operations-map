@@ -4,6 +4,7 @@
   const ROAD_WEIGHT = 4; // Default road stroke width in pixels.
   const UNPLOWED_WEIGHT = 6; // Wider stroke distinguishes unplowed roads without color.
   const ICY_WEIGHT = 6; // Solid core of an icy or hazardous road.
+  const OUTLINE_WEIGHT = 7; // Wide enough for the SVG filter to cut out the center.
   const UNKNOWN_WEIGHT = 2; // Thin stroke for roads without a recognized status.
   const CINDER_DASH = '0 20'; // Zero-length round dashes form circular dots on a twenty-pixel repeat.
   const CINDER_HALO_WEIGHT = 8; // White backing extends one and a half pixels around large dots.
@@ -29,6 +30,7 @@
     ['unplowed', { label: 'Unplowed', color: '#8b0000', weight: UNPLOWED_WEIGHT, dashArray: '4 4' }],
     ['icy/hazardous', { label: 'Icy / hazardous', color: ICY_COLOR, weight: ICY_WEIGHT, spikes: true }],
     ['cindered', { label: 'Cindered', color: '#003b8e', dashArray: '1 8' }],
+    ['not serviceable', { label: 'Not serviceable', color: '#000000', weight: OUTLINE_WEIGHT, className: 'snowplow-road-outline' }],
     ['unknown', { label: 'Unknown status', color: '#808080', weight: UNKNOWN_WEIGHT, dashArray: '12 6' }]
   ]);
 
@@ -38,7 +40,7 @@
    */
   function statusStyle(status) {
     const key = typeof status === 'string' ? status.trim().toLowerCase().replace(/\s*\/\s*/, '/') : '';
-    return STYLES.get(key) || STYLES.get('unknown');
+    return STYLES.get(key === 'not servicable' ? 'not serviceable' : key) || STYLES.get('unknown');
   }
 
   /**
@@ -203,6 +205,29 @@
   }
 
   /**
+   * Install the stroke filters once per document before displaying the overlay or legend.
+   * @pre The document body exists.
+   * @sideEffects Adds hidden SVG definitions; the road filter region is synced by Leaflet events.
+   */
+  function installOutlineFilters() {
+    if (document.getElementById('snowplow-road-outline-filter')) return;
+    // Bounding-box units would give horizontal or vertical roads a zero-size filter region.
+    document.body.insertAdjacentHTML('afterbegin', `
+      <svg width="0" height="0" style="position: absolute;" aria-hidden="true" focusable="false">
+        <defs>
+          <filter id="snowplow-road-outline-filter" filterUnits="userSpaceOnUse" x="0" y="0" width="0" height="0">
+            <feMorphology in="SourceAlpha" operator="erode" radius="1.5" result="center" />
+            <feComposite in="SourceGraphic" in2="center" operator="out" />
+          </filter>
+          <filter id="snowplow-legend-outline-filter" filterUnits="userSpaceOnUse" x="0" y="0" width="28" height="18">
+            <feMorphology in="SourceAlpha" operator="erode" radius="1.5" result="center" />
+            <feComposite in="SourceGraphic" in2="center" operator="out" />
+          </filter>
+        </defs>
+      </svg>`);
+  }
+
+  /**
    * Render a decorative SVG sample from a trusted built-in legend style, not from feed data.
    * @returns {string} Markup with no accessible name; the adjacent label names the status.
    */
@@ -217,16 +242,17 @@
     return `<svg class="legend-line-swatch" width="28" height="18" aria-hidden="true" focusable="false">${spikes}
       <line x1="4" y1="9" x2="24" y2="9" stroke="${style.color}"
         stroke-width="${style.weight ?? ROAD_WEIGHT}" stroke-linecap="round"
-        stroke-dasharray="${style.dashArray || 'none'}" />
+        stroke-dasharray="${style.dashArray || 'none'}" class="${style.className || ''}" />
       ${treatment}
     </svg>`;
   }
 
   /**
-   * Return fresh copies of the built-in legend styles.
-   * @post Neither Leaflet nor the document is required.
+   * Return fresh copies of the built-in legend styles and prepare their SVG filters.
+   * @pre The document body exists; Leaflet is not required.
    */
   function legendItems() {
+    installOutlineFilters();
     return Array.from(STYLES, ([key, style]) => ({
       ...style, lineSwatch: true,
       ...(key === 'cindered' ? { label: 'Cindered (gritty dots over any status)', color: '#003b8e', dashArray: null, cinderOverlay: true } : {})
@@ -234,13 +260,27 @@
   }
 
   /**
+   * Sync the shared road outline filter to a map's SVG viewport after rendering, pan, or zoom.
+   * @pre The map has an overlay pane and outline filter definitions have been installed.
+   * @post No change until Leaflet creates its renderer SVG.
+   * @sideEffects Updates only the road filter region, including horizontal and vertical line coverage.
+   */
+  function syncOutlineFilter(map) {
+    const viewBox = map.getPane('overlayPane').querySelector('svg')?.viewBox.baseVal;
+    const filter = document.getElementById('snowplow-road-outline-filter');
+    if (!viewBox || !filter) return;
+    ['x', 'y', 'width', 'height'].forEach(name => filter.setAttribute(name, String(viewBox[name])));
+  }
+
+  /**
    * Build validated roads with cindering dots above, and icy spikes below, the status strokes.
-   * @pre Leaflet exists; data is a decoded FeatureCollection.
+   * @pre Leaflet and the document body exist; data is a decoded FeatureCollection.
    * @post Returns a detached layer; decorative strokes are noninteractive and share the base geometry.
    * @invariant Spikes are created before base roads so Leaflet paints them underneath.
    * @throws {Error} If the input violates the street GeoJSON contract.
    */
   function createPreview(data) {
+    installOutlineFilters();
     const validated = validateGeoJson(data);
     const mapped = { ...validated, features: validated.features.filter(feature => feature.geometry !== null) };
     const decorate = (features, stroke) => L.geoJSON({ ...mapped, features }, {
@@ -250,8 +290,11 @@
     });
     const spikes = decorate(mapped.features.filter(feature => roadStyle(feature.properties).spikes), ICY_SPIKES);
     const layer = L.geoJSON(mapped, {
-      style: feature => ({ weight: ROAD_WEIGHT, lineCap: 'round', ...roadStyle(feature.properties),
-        className: 'snowplow-road' }),
+      style: feature => {
+        const style = roadStyle(feature.properties);
+        return { weight: ROAD_WEIGHT, lineCap: 'round', ...style,
+          className: `snowplow-road ${style.className || ''}`.trim() };
+      },
       onEachFeature: bindStreetDetails
     });
     const treated = mapped.features.filter(feature =>
@@ -280,6 +323,8 @@
     let notice = '';
     let loadError = '';
     let unmappedStreets = [];
+    let renderer = null;
+    const syncFilter = () => syncOutlineFilter(map);
 
     /**
      * Fetch and apply one update only if this activation still owns the request.
@@ -325,7 +370,8 @@
       } finally {
         if (request === controller) request = null;
       }
-      const warningChanged = loadError !== nextError || unmappedStreets.length !== nextUnmappedStreets.length;
+      const warningChanged = loadError !== nextError ||
+        unmappedStreets.join('\n') !== nextUnmappedStreets.join('\n');
       unmappedStreets = nextUnmappedStreets;
       if (notice !== nextNotice || warningChanged || hadMappedRoads !== hasMappedRoads) {
         notice = nextNotice;
@@ -336,11 +382,16 @@
 
     layer.on({
       add() {
+        renderer = map.getRenderer(layer);
+        renderer.on('update', syncFilter);
+        syncFilter();
         notice = 'Loading street status\u2026';
         refresh();
         timer = setInterval(refresh, REFRESH_INTERVAL_MS);
       },
       remove() {
+        renderer?.off('update', syncFilter);
+        renderer = null;
         clearInterval(timer);
         timer = null;
         request?.abort();
@@ -366,12 +417,15 @@
         const geometryWarning = count
           ? `Street geometry unavailable for ${count} ${count === 1 ? 'street' : 'streets'}.`
           : '';
-        return { summary: [loadError, geometryWarning].filter(Boolean).join(' '), unmappedStreets };
+        return {
+          summary: [loadError, geometryWarning].filter(Boolean).join(' '),
+          loadError, geometryWarning, unmappedStreets
+        };
       },
       get showInLegend() { return hasMappedRoads || (!loadError && !unmappedStreets.length); },
       legendNotice: () => notice
     };
   }
 
-  window.SnowplowOverlay = { create, createPreview, streetTable, legendItems, legendSwatch };
+  window.SnowplowOverlay = { create, createPreview, streetTable, syncOutlineFilter, legendItems, legendSwatch };
 })();
