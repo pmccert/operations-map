@@ -263,7 +263,7 @@
     // Status-only Cindered records and the separate Cindered column draw differently, so list both.
     return Array.from(STYLES).flatMap(([key, style]) => key !== 'cindered' ? [{ ...style, lineSwatch: true }] : [
       { ...style, label: 'Cindered (status only)', lineSwatch: true, statusOnly: true },
-      { label: 'Cindered (gritty dots over any status)', color: style.color, lineSwatch: true, cinderOverlay: true }
+      { label: 'Cindered (dots over any status)', color: style.color, lineSwatch: true, cinderOverlay: true }
     ]);
   }
 

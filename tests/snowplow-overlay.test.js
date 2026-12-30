@@ -556,7 +556,7 @@ test('public map polls every minute and keeps the road-style legend visible acro
   assert.equal(feedUrl.searchParams.get('range'), "'Street Status'!A1:F");
   assert.match(status.textContent, /Loading street status/);
   const labels = ['Clear', 'Plowed', 'Unplowed', 'Icy / hazardous', 'Cindered (status only)',
-    'Cindered (gritty dots over any status)', 'Not serviceable', 'Unknown status'];
+    'Cindered (dots over any status)', 'Not serviceable', 'Unknown status'];
   assert.deepEqual(legend.slice(0, 8).map(item => item.children[0]), labels);
   assert.equal(legend[8].children[1], 'CHP incident');
   assert.match(legend[5].innerHTML, /stroke-dasharray="0 20"/);
