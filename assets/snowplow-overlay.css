@@ -16,12 +16,6 @@
     drop-shadow(-1px 0 0 white) drop-shadow(0 1px 0 white) drop-shadow(0 -1px 0 white);
 }
 
-.snowplow-road.snowplow-road-thin-border {
-  /* 0.75px border, a little thinner than the 1px border on other roads. */
-  filter: drop-shadow(0.75px 0 0 white) drop-shadow(-0.75px 0 0 white)
-    drop-shadow(0 0.75px 0 white) drop-shadow(0 -0.75px 0 white);
-}
-
 /* Prototype key: each status sits beside its cindered variant. */
 #combination-key {
   display: grid;

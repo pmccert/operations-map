@@ -8,9 +8,9 @@
   const ICY_WEIGHT = 6; // Solid core of an icy or hazardous road.
   const OUTLINE_WEIGHT = 7; // Wide enough for the SVG filter to cut out the center.
   const UNKNOWN_WEIGHT = 2; // Thin stroke for roads without a recognized status.
-  const CINDER_DASH = '0 20'; // Zero-length round dashes form circular dots on a twenty-pixel repeat.
-  const CINDER_HALO_WEIGHT = 8; // White backing extends one and a half pixels around large dots.
-  const CINDER_WEIGHT = 5; // Five-pixel charcoal dots form the larger grains.
+  const CINDER_DASH = '0 14'; // Zero-length round dashes form circular dots on a fourteen-pixel repeat.
+  const CINDER_HALO_WEIGHT = 7; // White backing extends one and a half pixels around each dot.
+  const CINDER_WEIGHT = 4; // Four-pixel charcoal dots.
   const CINDER_STROKES = [
     { color: '#ffffff', weight: CINDER_HALO_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH, dashOffset: '0' },
     { color: '#1e293b', weight: CINDER_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH, dashOffset: '0' }
@@ -25,8 +25,8 @@
     <path d="M12 3 22 21H2Z" fill="${ICY_COLOR}" stroke="#000000" stroke-width="2" stroke-linejoin="round" />
     <path d="M12 9v6M12 18v.1" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" />`;
   const STYLES = new Map([
-    ['clear', { label: 'Clear', color: '#009e73', weight: CLEAR_WEIGHT, className: 'snowplow-road-thin-border' }],
-    ['plowed', { label: 'Plowed', color: '#003b8e', weight: PLOWED_WEIGHT, className: 'snowplow-road-thin-border' }],
+    ['clear', { label: 'Clear', color: '#009e73', weight: CLEAR_WEIGHT }],
+    ['plowed', { label: 'Plowed', color: '#003b8e', weight: PLOWED_WEIGHT }],
     ['unplowed', { label: 'Unplowed', color: '#8b0000', weight: UNPLOWED_WEIGHT }],
     ['icy/hazardous', { label: 'Icy / hazardous', color: ICY_COLOR, weight: ICY_WEIGHT, warning: true }],
     ['cindered', { label: 'Cindered', color: '#003b8e', dashArray: '1 8' }],

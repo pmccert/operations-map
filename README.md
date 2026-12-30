@@ -195,9 +195,8 @@ publicly accessible Google Sheet.
   dark-blue lines for plowed streets, wide solid dark-red lines for unplowed
   streets, and a solid orange line with repeated warning triangles for icy/hazardous
   streets. Streets that are not serviceable (including the sheet's
-  `Not Servicable`) use black outlines. Status is not conveyed by color alone. A white border separates
-  status strokes from variable basemap colors; it is a little thinner on Clear
-  and Plowed. The plowed blue (`#003b8e`)
+  `Not Servicable`) use black outlines. Status is not conveyed by color alone. White road backing separates
+  the status strokes from variable basemap colors. The plowed blue (`#003b8e`)
   contrasts over 3:1 with the clear teal (`#009e73`). The independent
   **Cindered** column (`YES`/`NO`) adds white-backed charcoal dots over any
   road status without replacing its color. Blank or unrecognized treatment

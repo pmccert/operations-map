@@ -255,10 +255,10 @@ test('independent cindering decorates every road status without replacing its ba
   assert.equal(roads.length, 16);
   const [trail] = roads.splice(15, 1); // The triangles come last so they sit above the dots.
   assert.equal(trail.snowplowDecorative, true);
-  assert.ok(roads.slice(5, 10).every(road => road.style.color === '#ffffff' && road.style.weight === 8
-    && road.style.dashArray === '0 20' && road.style.dashOffset === '0'));
-  assert.ok(roads.slice(10).every(road => road.style.color === '#1e293b' && road.style.weight === 5
-    && road.style.dashArray === '0 20' && road.style.lineCap === 'round' && road.style.dashOffset === '0'));
+  assert.ok(roads.slice(5, 10).every(road => road.style.color === '#ffffff' && road.style.weight === 7
+    && road.style.dashArray === '0 14' && road.style.dashOffset === '0'));
+  assert.ok(roads.slice(10).every(road => road.style.color === '#1e293b' && road.style.weight === 4
+    && road.style.dashArray === '0 14' && road.style.lineCap === 'round' && road.style.dashOffset === '0'));
   assert.ok(roads.slice(5).every(road => !road.popup));
   const text = roads[0].popup.children.map(child => typeof child === 'string' ? child : child.textContent || '').join(' ');
   assert.match(text, /Cindered:  Yes/);
@@ -369,7 +369,7 @@ test('roads expose textual details and open and close popups with the keyboard w
   }
 });
 
-test('rendered road patterns distinguish statuses without color and meet graphical contrast against white roads', async () => {
+test('rendered road patterns distinguish statuses without color and meet graphical contrast on white backing', async () => {
   const { layer, requests } = harness();
   layer.events.add();
   requests[0].respond(collection(...['Clear', 'Plowed', 'Unplowed', 'Unknown'].map(status => street(status))));
@@ -382,9 +382,8 @@ test('rendered road patterns distinguish statuses without color and meet graphic
       .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
     const luminance = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
     luminances.set(road.style.label, luminance);
-    assert.ok(1.05 / (luminance + 0.05) >= 3, `${road.style.label} must contrast at least 3:1 against white`);
-    assert.equal(road.style.className.includes('snowplow-road-thin-border'),
-      ['Clear', 'Plowed'].includes(road.style.label), 'Only Clear and Plowed use the thinner border');
+    assert.ok(1.05 / (luminance + 0.05) >= 3, `${road.style.label} must contrast at least 3:1 against its backing`);
+    assert.match(road.style.className, /snowplow-road/);
   }
   const clear = luminances.get('Clear');
   const plowed = luminances.get('Plowed');
@@ -555,11 +554,11 @@ test('public map polls every minute and keeps the road-style legend visible acro
     'Cindered (dots over any status)', 'Not serviceable', 'Unknown status'];
   assert.deepEqual(legend.slice(0, 8).map(item => item.children[0]), labels);
   assert.equal(legend[8].children[1], 'CHP incident');
-  assert.match(legend[5].innerHTML, /stroke-dasharray="0 20"/);
+  assert.match(legend[5].innerHTML, /stroke-dasharray="0 14"/);
   assert.match(legend[3].innerHTML, /<path d="M12 3 22 21H2Z" fill="#d55e00"/);
   assert.match(legend[5].innerHTML, /stroke-linecap="round"/);
   assert.match(legend[5].innerHTML, /height="18"/);
-  assert.match(legend[5].innerHTML, /stroke="#1e293b" stroke-width="5"/);
+  assert.match(legend[5].innerHTML, /stroke="#1e293b" stroke-width="4"/);
   assert.doesNotMatch(legend[5].innerHTML, /stroke="#1e293b" stroke-width="3"/);
 
   requests[0].respond(collection(street('Clear')));
