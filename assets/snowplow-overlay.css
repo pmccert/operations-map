@@ -6,8 +6,7 @@
   filter: url(#snowplow-legend-outline-filter);
 }
 
-.snowplow-road,
-.snowplow-spikes {
+.snowplow-road {
   filter: drop-shadow(1px 0 0 white) drop-shadow(-1px 0 0 white)
     drop-shadow(0 1px 0 white) drop-shadow(0 -1px 0 white);
 }

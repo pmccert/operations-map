@@ -191,9 +191,9 @@ publicly accessible Google Sheet.
   history or an authoritative road closure notice; consult
   the [CHP traffic incident page](https://cad.chp.ca.gov/Traffic.aspx) for source
   details.
-  **Snowplow Status** uses solid teal green for clear streets, long dark-blue
-  dashes for plowed streets, thick, short dark-red dashes for unplowed
-  streets, and a solid orange line with perpendicular spikes for icy/hazardous
+  **Snowplow Status** uses thin solid teal green for clear streets, medium solid
+  dark-blue lines for plowed streets, wide solid dark-red lines for unplowed
+  streets, and a solid orange line with repeated warning triangles for icy/hazardous
   streets. Streets that are not serviceable (including the sheet's
   `Not Servicable`) use black outlines. Status is not conveyed by color alone. White road backing separates
   the status strokes from variable basemap colors. The plowed blue (`#003b8e`)

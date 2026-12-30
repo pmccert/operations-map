@@ -2,9 +2,9 @@
   const FEED_URL = 'https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-streetname-geojson/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As?location_column=Street&sheet=Street%20Status&range=%27Street%20Status%27%21A1%3AF';
   const REFRESH_INTERVAL_MS = 60000; // One minute between feed checks.
   const ROAD_WEIGHT = 4; // Default road stroke width in pixels.
-  const PLOWED_DASH = '12 8'; // Eight-pixel gaps stay wider than the four-pixel round stroke.
-  const UNPLOWED_DASH = '4 10'; // Ten-pixel gaps stay wider than the six-pixel round stroke.
-  const UNPLOWED_WEIGHT = 6; // Wider stroke distinguishes unplowed roads without color.
+  const PLOWED_WEIGHT = 6; // Twice the clear width distinguishes plowed roads without color.
+  const CLEAR_WEIGHT = 3; // Clear roads recede behind roads that still need attention.
+  const UNPLOWED_WEIGHT = 9; // Three times the clear width distinguishes unplowed roads without color.
   const ICY_WEIGHT = 6; // Solid core of an icy or hazardous road.
   const OUTLINE_WEIGHT = 7; // Wide enough for the SVG filter to cut out the center.
   const UNKNOWN_WEIGHT = 2; // Thin stroke for roads without a recognized status.
@@ -21,16 +21,20 @@
     { color: '#1e293b', weight: CINDER_SMALL_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH,
       dashOffset: '-10' } // Shift small grains ten pixels along the road.
   ];
-  const ICY_COLOR = '#d55e00'; // Orange shared by the icy road core and its spikes.
-  const ICY_SPIKE_WEIGHT = 16; // Spikes reach five pixels beyond each side of the six-pixel core.
-  // Drawn beneath the road: butt-capped two-pixel dashes read as spikes on an eight-pixel repeat.
-  const ICY_SPIKES = { color: ICY_COLOR, weight: ICY_SPIKE_WEIGHT, lineCap: 'butt', dashArray: '2 6',
-    className: 'snowplow-spikes' };
+  const ICY_COLOR = '#d55e00'; // Orange shared by the icy road core and its warning triangle.
+  const WARNING_SIZE = 24; // Warning triangle width and height in pixels on the map.
+  const WARNING_SPACING = 56; // Screen pixels between triangle centers, leaving room for cinder dots.
+  const WARNING_SWATCH_SIZE = 16; // Small enough to leave cinder dots visible at both ends of a swatch.
+  const WARNING_Z_OFFSET = -1000; // Keeps warning triangles underneath incident markers.
+  // Black edge separates the triangle from the basemap; white exclamation point reads against the fill.
+  const WARNING_SHAPE = `
+    <path d="M12 3 22 21H2Z" fill="${ICY_COLOR}" stroke="#000000" stroke-width="2" stroke-linejoin="round" />
+    <path d="M12 9v6M12 18v.1" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" />`;
   const STYLES = new Map([
-    ['clear', { label: 'Clear', color: '#009e73' }],
-    ['plowed', { label: 'Plowed', color: '#003b8e', dashArray: PLOWED_DASH }],
-    ['unplowed', { label: 'Unplowed', color: '#8b0000', weight: UNPLOWED_WEIGHT, dashArray: UNPLOWED_DASH }],
-    ['icy/hazardous', { label: 'Icy / hazardous', color: ICY_COLOR, weight: ICY_WEIGHT, spikes: true }],
+    ['clear', { label: 'Clear', color: '#009e73', weight: CLEAR_WEIGHT }],
+    ['plowed', { label: 'Plowed', color: '#003b8e', weight: PLOWED_WEIGHT }],
+    ['unplowed', { label: 'Unplowed', color: '#8b0000', weight: UNPLOWED_WEIGHT }],
+    ['icy/hazardous', { label: 'Icy / hazardous', color: ICY_COLOR, weight: ICY_WEIGHT, warning: true }],
     ['cindered', { label: 'Cindered', color: '#003b8e', dashArray: '1 8' }],
     ['not serviceable', { label: 'Not serviceable', color: '#000000', weight: OUTLINE_WEIGHT, className: 'snowplow-road-outline' }],
     ['unknown', { label: 'Unknown status', color: '#808080', weight: UNKNOWN_WEIGHT, dashArray: '12 6' }]
@@ -221,7 +225,7 @@
             <feMorphology in="SourceAlpha" operator="erode" radius="1.5" result="center" />
             <feComposite in="SourceGraphic" in2="center" operator="out" />
           </filter>
-          <filter id="snowplow-legend-outline-filter" filterUnits="userSpaceOnUse" x="0" y="0" width="28" height="18">
+          <filter id="snowplow-legend-outline-filter" filterUnits="userSpaceOnUse" x="0" y="0" width="44" height="18">
             <feMorphology in="SourceAlpha" operator="erode" radius="1.5" result="center" />
             <feComposite in="SourceGraphic" in2="center" operator="out" />
           </filter>
@@ -235,17 +239,18 @@
    */
   function legendSwatch(style) {
     const treatment = style.cinderOverlay ? CINDER_STROKES.map(stroke => `
-      <line x1="4" y1="9" x2="24" y2="9" stroke="${stroke.color}" stroke-width="${stroke.weight}"
+      <line x1="4" y1="9" x2="40" y2="9" stroke="${stroke.color}" stroke-width="${stroke.weight}"
         stroke-linecap="${stroke.lineCap}" stroke-dasharray="${stroke.dashArray}"
         stroke-dashoffset="${stroke.dashOffset}" />`).join('') : '';
-    const spikes = style.spikes ? `
-      <line x1="4" y1="9" x2="24" y2="9" stroke="${ICY_SPIKES.color}" stroke-width="${ICY_SPIKES.weight}"
-        stroke-linecap="${ICY_SPIKES.lineCap}" stroke-dasharray="${ICY_SPIKES.dashArray}" />` : '';
-    return `<svg class="legend-line-swatch" width="28" height="18" aria-hidden="true" focusable="false">${spikes}
-      <line x1="4" y1="9" x2="24" y2="9" stroke="${style.color}"
+    const warning = style.warning ? `
+      <svg x="14" y="1" width="${WARNING_SWATCH_SIZE}" height="${WARNING_SWATCH_SIZE}" viewBox="0 0 24 24">${WARNING_SHAPE}
+      </svg>` : '';
+    return `<svg class="legend-line-swatch" width="44" height="18" aria-hidden="true" focusable="false">
+      <line x1="4" y1="9" x2="40" y2="9" stroke="${style.color}"
         stroke-width="${style.weight ?? ROAD_WEIGHT}" stroke-linecap="round"
-        stroke-dasharray="${style.dashArray || 'none'}" class="${style.className || ''}" />
-      ${treatment}
+        stroke-dasharray="${style.dashArray || 'none'}"
+        class="${style.className || ''}" />
+      ${treatment}${warning}
     </svg>`;
   }
 
@@ -276,10 +281,72 @@
   }
 
   /**
-   * Build validated roads with cindering dots above, and icy spikes below, the status strokes.
+   * Space warning positions evenly along a road in screen pixels at the map's current zoom.
+   * @pre The map has a view; geometry is a validated LineString or MultiLineString.
+   * @post Returns at least one position, falling back to the middle of the longest part of a short road.
+   * @sideEffects None.
+   */
+  function warningPositions(map, { type, coordinates }) {
+    const parts = (type === 'LineString' ? [coordinates] : coordinates).map(part => {
+      const points = part.map(([longitude, latitude]) => map.project([latitude, longitude]));
+      const lengths = points.slice(1).map((point, i) => Math.hypot(point.x - points[i].x, point.y - points[i].y));
+      return { points, lengths, total: lengths.reduce((sum, length) => sum + length, 0) };
+    });
+    const along = ({ points, lengths }, distance) => {
+      let i = 0;
+      while (i < lengths.length - 1 && distance > lengths[i]) distance -= lengths[i++];
+      const ratio = lengths[i] ? distance / lengths[i] : 0;
+      const [start, end] = [points[i], points[i + 1]];
+      return map.unproject([start.x + (end.x - start.x) * ratio, start.y + (end.y - start.y) * ratio]);
+    };
+    const positions = parts.flatMap(part => {
+      const count = Math.round(part.total / WARNING_SPACING);
+      // The half-step offset centers the triangles, leaving equal room at both ends.
+      return Array.from({ length: count }, (_, i) => along(part, (i + 0.5) * part.total / count));
+    });
+    if (positions.length) return positions;
+    const longest = parts.reduce((best, part) => part.total > best.total ? part : best);
+    return [along(longest, longest.total / 2)];
+  }
+
+  /**
+   * Build a group of noninteractive warning triangles that respaces itself after each zoom.
+   * @pre Leaflet exists; features have validated line geometry.
+   * @post Markers exist only while the group has been added to a map; roads underneath stay clickable.
+   * @sideEffects Subscribes to the map's zoomend event while added.
+   */
+  function warningTrail(features) {
+    const trail = L.featureGroup();
+    const icon = L.divIcon({
+      className: 'snowplow-warning',
+      iconSize: [WARNING_SIZE, WARNING_SIZE],
+      html: `<svg width="${WARNING_SIZE}" height="${WARNING_SIZE}" viewBox="0 0 24 24"
+        aria-hidden="true" focusable="false">${WARNING_SHAPE}</svg>`
+    });
+    let map = null;
+    const redraw = () => {
+      trail.clearLayers();
+      for (const position of features.flatMap(feature => warningPositions(map, feature.geometry))) {
+        trail.addLayer(L.marker(position, { icon, interactive: false, keyboard: false, zIndexOffset: WARNING_Z_OFFSET }));
+      }
+    };
+    trail.on('add', event => {
+      if (event.propagatedFrom) return; // Feature groups also relay each child marker's add event.
+      map = trail._map;
+      map.on('zoomend', redraw);
+      redraw();
+    });
+    trail.on('remove', event => {
+      if (!event.propagatedFrom) map.off('zoomend', redraw);
+    });
+    return trail;
+  }
+
+  /**
+   * Build validated roads with cindering dots above the status strokes and warning triangles on icy roads.
    * @pre Leaflet and the document body exist; data is a decoded FeatureCollection.
-   * @post Returns a detached layer; decorative strokes are noninteractive and share the base geometry.
-   * @invariant Spikes are created before base roads so Leaflet paints them underneath.
+   * @post Returns a detached layer; decorations are noninteractive and omitted from GeoJSON export.
+   * @invariant Triangles paint above the dots, so cindered icy roads show dots between triangles.
    * @throws {Error} If the input violates the street GeoJSON contract.
    */
   function createPreview(data) {
@@ -291,7 +358,6 @@
       style: () => ({ ...stroke }),
       onEachFeature: () => {}
     });
-    const spikes = decorate(mapped.features.filter(feature => roadStyle(feature.properties).spikes), ICY_SPIKES);
     const layer = L.geoJSON(mapped, {
       style: feature => {
         const style = roadStyle(feature.properties);
@@ -302,15 +368,20 @@
     });
     const treated = mapped.features.filter(feature =>
       Object.hasOwn(feature.properties, 'Cindered') && cinderStatus(feature.properties) === 'Yes');
+    const addDecoration = item => {
+      item.snowplowDecorative = true;
+      item.toGeoJSON = undefined; // Leaflet skips these, so exports keep one feature per street.
+      layer.addLayer(item);
+    };
     // Round zero-length dashes form alternating large and small circular grains.
-    for (const group of [spikes, ...CINDER_STROKES.map(stroke => decorate(treated, stroke))]) {
+    for (const group of CINDER_STROKES.map(stroke => decorate(treated, stroke))) {
       group.getLayers().forEach(road => {
-        road.snowplowDecorative = true;
-        road.toGeoJSON = undefined; // Leaflet skips these, so exports keep one feature per street.
         group.removeLayer(road);
-        layer.addLayer(road);
+        addDecoration(road);
       });
     }
+    const hazards = mapped.features.filter(feature => roadStyle(feature.properties).warning);
+    if (hazards.length) addDecoration(warningTrail(hazards));
     return layer;
   }
 

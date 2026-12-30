@@ -143,9 +143,9 @@ The application operates without a dedicated backend server, resolving incident 
     lines and statuses from the GeoJSON service for the published snowplow
     sheet. The layer warning shall report how many streets have no mapped line
     and list their names in a collapsible section.
-    The map and legend shall show Clear in solid teal green, Plowed in
-    long dark-blue dashes, Unplowed in thicker short dark-red dashes,
-    Icy/hazardous as a solid orange line with perpendicular spikes,
+    The map and legend shall show Clear in thin solid teal green, Plowed in
+    a solid dark-blue line at least twice as wide as Clear, Unplowed as a solid dark-red line at least three times as wide as Clear,
+    Icy/hazardous as a solid orange line with repeated warning triangles,
     Not serviceable as a black outline, and blank or unrecognized statuses as
     Unknown in gray.
     Independent Cindered YES values shall add alternating large and small
