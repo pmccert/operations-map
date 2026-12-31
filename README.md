@@ -248,8 +248,8 @@ publicly accessible Google Sheet.
   The layer's info button shows the published STAC metadata without leaving
   the map. STAC layer info includes an **Information courtesy of** credit
   using the Item's published producer names, when available.
-  The layer loads when enabled and refreshes every minute, even if
-  incident-sheet refresh is off.
+  The layer loads when enabled and then refreshes at the **Auto-refresh**
+  interval. With Auto-refresh off, it loads only when enabled.
   If loading fails or streets have no mapped line, an orange warning triangle
   replaces the info icon in the layers menu. Select it to see the warning
   and STAC metadata. Expand **Streets with missing geometry** in the warning

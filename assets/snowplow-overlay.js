@@ -1,6 +1,6 @@
 (() => {
   const FEED_URL = 'https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-streetname-geojson/1rL5mpL36_uWzgFXcMfQU1D_7SmSXSo9ndKQ7uEwBKCs?location_column=Street&sheet=Street%20Status&range=%27Street%20Status%27%21A1%3AF';
-  const REFRESH_INTERVAL_MS = 60000; // One minute between feed checks.
+  const DEFAULT_REFRESH_INTERVAL_MS = 60000; // One minute between feed checks unless the page chooses another.
   const ROAD_WEIGHT = 4; // Default road stroke width in pixels.
   const PLOWED_WEIGHT = 6; // Twice the clear width distinguishes plowed roads without color.
   const CLEAR_WEIGHT = 3; // Clear roads recede behind roads that still need attention.
@@ -408,6 +408,7 @@
     const styles = legendItems();
     const layer = L.geoJSON(null);
     let timer = null;
+    let refreshIntervalMs = DEFAULT_REFRESH_INTERVAL_MS;
     let request = null;
     let hasMappedRoads = false;
     let notice = '';
@@ -565,6 +566,30 @@
       }
     }
 
+    /** Replace any running feed timer; an interval of 0 leaves polling off. */
+    function schedulePolling() {
+      clearInterval(timer);
+      timer = refreshIntervalMs > 0 ? setInterval(refresh, refreshIntervalMs) : null;
+    }
+
+    /**
+     * Change how often the enabled layer checks the feed.
+     * @pre ms is a finite, non-negative number of milliseconds; 0 turns polling off.
+     * @post An enabled layer polls at the new interval, and fetches at once if polling was off.
+     * Enabling the layer still loads the feed once while polling is off.
+     * @sideEffects May replace the polling timer and start a feed request.
+     * @throws {Error} If ms is not a finite, non-negative number.
+     */
+    function setRefreshInterval(ms) {
+      if (!Number.isFinite(ms) || ms < 0) throw new Error(`Invalid snowplow refresh interval: ${ms}`);
+      if (ms === refreshIntervalMs) return;
+      const wasOff = refreshIntervalMs === 0;
+      refreshIntervalMs = ms;
+      if (!renderer) return;
+      schedulePolling();
+      if (wasOff) refresh();
+    }
+
     layer.on({
       add() {
         renderer = map.getRenderer(layer);
@@ -572,7 +597,7 @@
         syncFilter();
         notice = 'Loading street status\u2026';
         refresh();
-        timer = setInterval(refresh, REFRESH_INTERVAL_MS);
+        schedulePolling();
       },
       remove() {
         renderer?.off('update', syncFilter);
@@ -593,6 +618,7 @@
     return {
       id: 'snowplow-status',
       layer,
+      setRefreshInterval,
       activated: false,
       loadsOnAdd: true,
       icon: 'fa-solid fa-snowplow',

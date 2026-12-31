@@ -94,7 +94,7 @@ function harness() {
     sheetIdCounter: 1, sheets: [], vectorLayers: [],
     customFeatures: [], mapIsReadOnly: true, showClosedIncidents: true,
     hiddenCategoryMappings: new Set(), hiddenThirdPartyRamps: new Set(), hiddenSheetCategories: new Set(),
-    thirdPartyLayers: {}, incidentMarkers: {}, sharedMapState: {},
+    thirdPartyLayers: { 'Snowplow Status': { setRefreshInterval() {} } }, incidentMarkers: {}, sharedMapState: {},
     currentBaseLayer: { options: {} }, baseLayers: {},
     mapInformationToggle: Object.assign(new Element(), { firstElementChild: new Element() }),
     map: { getZoom: () => 13, hasLayer: () => false, setView: () => {},
