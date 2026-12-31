@@ -1,0 +1,48 @@
+<!doctype html>
+<!--
+THESIS: Road condition and treatment are independent facts, not competing statuses.
+OWN-WORLD: Preserve the operational map palette; charcoal dots with white backing mark cindering.
+STORY: Read the road color first, then its treatment texture, then select it for source details.
+FIRST VIEWPORT: Explicit prototype notice, real street geometry, and a compact combination key.
+FORM: Read-only Operate prototype with six dated source rows, not a live road advisory.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Snowplow cartography prototype | PMC CERT</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+    integrity="sha512-SnH5WK+bZxgPHs44uWIX+LLJAJ9/2PkPKZ5QiAj6Ta86w+fsb2TkcmfRyVX3pBnMFcV7oQPJkl9QevSCWr3W6A=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="../public-maps.css">
+  <link rel="stylesheet" href="../../assets/snowplow-overlay.css">
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script defer src="../../assets/snowplow-overlay.js"></script>
+  <script defer src="prototype.js"></script>
+</head>
+<body>
+  <a class="snowplow-skip-link" href="#street-details">Skip map to street details</a>
+  <main class="public-map">
+    <header class="public-map-header">
+      <a href="./">Live snowplow map</a>
+      <h1>Plowing + cindering</h1>
+      <p>Cartography prototype. Six reported rows captured December 29, 2026; not live conditions. The icy / hazardous statuses on Freeman Drive Upper and Bark Way are made-up examples.</p>
+    </header>
+    <div id="snowplow-map" role="region" aria-label="Sample snowplow combinations on real street geometry" aria-describedby="map-instructions"></div>
+    <section class="public-map-key" aria-labelledby="key-title">
+      <h2 id="key-title">Road patterns show status. Dots show cindering.</h2>
+      <ul id="combination-key" role="list"></ul>
+      <p>Dots mark cindered roads. Dots do not mean a road is plowed or safe. No dots means NO or unknown; select a road to distinguish them.</p>
+      <p id="map-instructions">Clear: thin solid. Plowed: medium solid. Unplowed: wide solid. Icy / hazardous: solid with warning triangles. Tab to a road and press Enter or Space for details; Escape closes them. All details are also in the table below.</p>
+      <p id="prototype-status" role="status">Loading sample street geometry&hellip;</p>
+      <p><a href="https://docs.google.com/spreadsheets/d/1rL5mpL36_uWzgFXcMfQU1D_7SmSXSo9ndKQ7uEwBKCs/edit?gid=0">Source spreadsheet</a></p>
+      <h2 id="street-details" tabindex="-1">Street details without the map</h2>
+      <div id="snowplow-streets" class="snowplow-table-scroll" tabindex="0" role="region" aria-labelledby="street-details">
+        <p>Sample street details are loading.</p>
+      </div>
+      <noscript><p>Enable JavaScript to load the prototype, or use the source spreadsheet for street details.</p></noscript>
+    </section>
+  </main>
+</body>
+</html>

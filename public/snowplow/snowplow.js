@@ -22,6 +22,9 @@
     legend.append(item);
   }
   const status = document.getElementById('snowplow-status');
+  const missing = document.getElementById('snowplow-missing');
+  const missingSummary = document.getElementById('snowplow-missing-summary');
+  const missingNames = document.getElementById('snowplow-missing-names');
   if (!window.L || !snowplow || !chp) {
     status.textContent = 'Could not start the snowplow map. Reload the page to try again.';
     console.error('The snowplow map requires Leaflet, the snowplow overlay, and the CHP overlay.');
@@ -30,7 +33,10 @@
 
   const center = [34.857, -119.155]; // Pine Mountain Club, in latitude/longitude.
   const startingZoom = 13; // Town overview until the feed supplies mapped streets.
-  const map = L.map('snowplow-map').setView(center, startingZoom);
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const map = L.map('snowplow-map', {
+    zoomAnimation: !reducedMotion, fadeAnimation: !reducedMotion, markerZoomAnimation: !reducedMotion
+  }).setView(center, startingZoom);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' +
       ' | <a href="https://pinemountainclub.org">PMCPOA</a>' +
@@ -47,12 +53,17 @@
   /**
    * Combine snowplow and CHP warnings and notices for the public status line.
    * @pre Both overlay configs have been created.
-   * @post Sets the status element to all active warnings and nonblank feed notices.
-   * @sideEffects Updates the public status DOM text.
+   * @post Sets the status element to all active load errors and nonblank feed notices, and shows the
+   * missing-geometry notice with its street names only while streets are unmapped.
+   * @sideEffects Updates the public status and missing-geometry DOM text.
    */
   function updateStatus() {
+    const { loadError, geometryWarning, unmappedStreets } = overlay.loadWarning;
+    missing.hidden = !unmappedStreets.length;
+    missingSummary.textContent = geometryWarning;
+    missingNames.textContent = unmappedStreets.join(', ');
     const messages = [
-      overlay.loadWarning.summary,
+      loadError,
       chpOverlay?.loadWarning.summary,
       overlay.legendNotice(),
       chpOverlay?.legendNotice()
@@ -68,8 +79,20 @@
       }
     }
   }
-  overlay = snowplow.create(map, updateStatus);
+  overlay = snowplow.create(map, updateStatus, data => {
+    const streets = document.getElementById('snowplow-streets');
+    streets.replaceChildren(snowplow.streetTable(data));
+  });
   overlay.layer.addTo(map);
   chpOverlay = chp.create(map, updateStatus);
   chpOverlay.layer.addTo(map);
+
+  // Tooltip content must be dismissible without moving the pointer or focus.
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') missing.classList.add('dismissed');
+  });
+  for (const type of ['mouseleave', 'focusout', 'click']) {
+    missing.addEventListener(type, () => missing.classList.remove('dismissed'));
+  }
+  missingSummary.addEventListener('click', () => missingSummary.focus());
 })();

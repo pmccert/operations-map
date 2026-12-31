@@ -47,7 +47,7 @@ p {
 
 .public-map {
   display: grid;
-  grid-template-rows: auto minmax(14rem, 1fr) auto;
+  grid-template-rows: auto auto 1fr;
   min-height: 100vh;
   min-height: 100dvh;
 }
@@ -68,6 +68,9 @@ p {
 }
 
 #snowplow-map {
+  /* 80% of the viewport, leaving room to scroll to the legend; 24rem keeps it usable on short screens. */
+  height: max(24rem, 80vh);
+  height: max(24rem, 80dvh);
   background: #e2e8f0;
 }
 
