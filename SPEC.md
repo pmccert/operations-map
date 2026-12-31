@@ -164,8 +164,9 @@ The application operates without a dedicated backend server, resolving incident 
     provide a semantic street table.
     Selecting a street shall show its name, status, available plowed/cindered
     dates, and the feed's update time.
-  * Snowplow status shall refresh every minute while enabled, independently of
-    incident-sheet polling. Failed refreshes shall keep the last successfully
+  * On the main map, enabled Snowplow status shall refresh at the Auto-refresh
+    interval, whether or not incident sheets are configured. When Auto-refresh
+    is Off, it shall load once when enabled and not poll. Failed refreshes shall keep the last successfully
     loaded roads visible. Load errors and missing street geometry shall replace
     the layer menu's info icon with an orange warning triangle that opens the
     STAC Item metadata and warning details, including whether the data is

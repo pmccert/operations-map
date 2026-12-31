@@ -8842,6 +8842,7 @@ const ALL_FA_ICONS = [
       pollIntervalMs = Number.isInteger(parsed.pollIntervalMs) && parsed.pollIntervalMs >= 0
         ? normalizePollIntervalMs(parsed.pollIntervalMs)
         : DEFAULT_POLL_INTERVAL_MS;
+      thirdPartyLayers['Snowplow Status'].setRefreshInterval(pollIntervalMs);
       const refreshSelect = document.getElementById('select-refresh-interval');
       if (refreshSelect) refreshSelect.value = String(pollIntervalMs);
       if (parsed.geocoder && typeof parsed.geocoder.url === 'string') {
@@ -12783,6 +12784,7 @@ const ALL_FA_ICONS = [
    */
   function updatePollInterval(ms) {
     pollIntervalMs = normalizePollIntervalMs(ms);
+    thirdPartyLayers['Snowplow Status'].setRefreshInterval(pollIntervalMs);
     if (pollTimer !== null) {
       clearInterval(pollTimer);
       pollTimer = null;
@@ -15726,6 +15728,7 @@ const ALL_FA_ICONS = [
       pollIntervalMs = DEFAULT_POLL_INTERVAL_MS;
     }
   }
+  thirdPartyLayers['Snowplow Status'].setRefreshInterval(pollIntervalMs);
   let shouldAutoLoadMapState = false;
   const startupInitializationPromise = loadDisasterModes()
     .then(function () {

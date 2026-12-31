@@ -86,6 +86,7 @@ function harness({ fieldTeamMode = false } = {}) {
     map: { removeLayer: marker => removed.push(marker), invalidateSize() {} },
     pollTimer: null,
     pollIntervalMs: 30000,
+    thirdPartyLayers: { 'Snowplow Status': { setRefreshInterval(ms) { this.intervalMs = ms; } } },
     hasLoadedMap: true,
     normalizePollIntervalMs: ms => ms,
     statusBar: getNode('status-bar'),
@@ -255,6 +256,7 @@ test('all failed sheets remain stale until each recovers; ages advance with poll
   assert.equal(Object.keys(h.app.incidentMarkers).length, 2);
   assert.equal(h.timers.size, 1);
   h.app.updatePollInterval(0);
+  assert.equal(h.app.thirdPartyLayers['Snowplow Status'].intervalMs, 0);
   h.app.setStatus('Unrelated map action');
   h.advance(300000);
   assert.match(h.node('sheet-data-warning').content.textContent, /5 min ago/);
