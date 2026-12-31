@@ -615,6 +615,37 @@ test('snowplow refresh runs while visible, keeps stale roads on failure, and rec
   assert.equal(layer.getLayers().length, 0);
 });
 
+test('snowplow polling follows the chosen interval, including off', async () => {
+  const { config, layer, requests, timers } = harness();
+  const intervals = () => [...timers.values()].map(timer => timer.interval);
+  config.setRefreshInterval(0);
+  assert.equal(requests.length, 0);
+  layer.events.add();
+  assert.equal(requests.length, 1);
+  assert.deepEqual(intervals(), []);
+  requests[0].respond(collection(street('Clear')));
+  await flush();
+
+  config.setRefreshInterval(15000);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(intervals(), [15000]);
+  requests[1].respond(collection(street('Plowed')));
+  await flush();
+
+  config.setRefreshInterval(30000);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(intervals(), [30000]);
+  config.setRefreshInterval(0);
+  assert.deepEqual(intervals(), []);
+  assert.throws(() => config.setRefreshInterval(-1), /Invalid snowplow refresh interval/);
+
+  layer.events.remove();
+  config.setRefreshInterval(15000);
+  assert.deepEqual(intervals(), []);
+  layer.events.add();
+  assert.deepEqual(intervals(), [15000]);
+});
+
 test('public map polls every minute and keeps the road-style legend visible across feed states', async () => {
   const { layer, chpLayer, requests, timers, legend, status } = harness({ publicPage: true });
   const { callback, interval } = [...timers.values()].find(timer => timer.interval === 60000);

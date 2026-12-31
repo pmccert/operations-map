@@ -10,7 +10,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="app-version" content="540b8bc" />
+  <meta name="app-version" content="686a7db" />
   <title>PMC CERT Map</title>
   <script async src="assets/analytics.js"></script>
   <link rel="stylesheet" href="assets/snowplow-overlay.css" />
@@ -419,7 +419,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       display: flex;
       align-items: center;
       justify-content: center;
-      z-index: 1000;
+      z-index: 1010; /* Keep dialogs above the toolbar and Leaflet controls. */
     }
     .modal-overlay.hidden, .hidden { display: none !important; }
 
@@ -1766,7 +1766,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       position: fixed;
       top: calc(10px + var(--sheet-warning-height, 0px));
       left: 50px;
-      z-index: 500;
+      z-index: 1001; /* Keep the toolbar above Leaflet controls. */
     }
     body.shared-map-active #toolbar { top: calc(62px + var(--sheet-warning-height, 0px)); }
     @media (max-width: 680px) {
@@ -1774,6 +1774,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
     .toolbar-menu {
       position: relative;
+      z-index: 1; /* Keep actions above the search form and its suggestions. */
     }
     .toolbar-menu-trigger {
       list-style: none;
@@ -1874,6 +1875,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       border-radius: 5px;
       box-shadow: 0 1px 4px rgba(0,0,0,0.2);
       position: relative;
+      z-index: 0; /* Keep suggestions within the search form's stacking context. */
     }
     .location-search-input {
       width: min(250px, calc(100vw - 150px));
@@ -2841,8 +2843,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     </div>
     <div class="commit-info-details">
       <div>Commit: <a href="https://github.com/phargogh/pmccert-map-data-from-google-sheet/commit/11b0c42" target="_blank" rel="noopener noreferrer">11b0c42</a></div>
-      <div>Commit timestamp: <time id="commit-date">2026-12-31 14:09:07 -0800</time></div>
-      <div>Built: <time id="build-date">2026-12-31T22:09:38Z</time> (<span id="build-age">calculating age...</span>)</div>
+      <div>Commit timestamp: <time id="commit-date">2026-12-31 14:56:07 -0800</time></div>
+      <div>Built: <time id="build-date">2026-12-31T23:55:22Z</time> (<span id="build-age">calculating age...</span>)</div>
       <div>Website: <a href="https://pmccert.com" target="_blank" rel="noopener noreferrer">pmccert.com</a></div>
     </div>
     <button type="button" id="commit-info-done" class="btn-secondary">Close</button>
@@ -8840,6 +8842,7 @@ const ALL_FA_ICONS = [
       pollIntervalMs = Number.isInteger(parsed.pollIntervalMs) && parsed.pollIntervalMs >= 0
         ? normalizePollIntervalMs(parsed.pollIntervalMs)
         : DEFAULT_POLL_INTERVAL_MS;
+      thirdPartyLayers['Snowplow Status'].setRefreshInterval(pollIntervalMs);
       const refreshSelect = document.getElementById('select-refresh-interval');
       if (refreshSelect) refreshSelect.value = String(pollIntervalMs);
       if (parsed.geocoder && typeof parsed.geocoder.url === 'string') {
@@ -12781,6 +12784,7 @@ const ALL_FA_ICONS = [
    */
   function updatePollInterval(ms) {
     pollIntervalMs = normalizePollIntervalMs(ms);
+    thirdPartyLayers['Snowplow Status'].setRefreshInterval(pollIntervalMs);
     if (pollTimer !== null) {
       clearInterval(pollTimer);
       pollTimer = null;
@@ -15724,6 +15728,7 @@ const ALL_FA_ICONS = [
       pollIntervalMs = DEFAULT_POLL_INTERVAL_MS;
     }
   }
+  thirdPartyLayers['Snowplow Status'].setRefreshInterval(pollIntervalMs);
   let shouldAutoLoadMapState = false;
   const startupInitializationPromise = loadDisasterModes()
     .then(function () {
