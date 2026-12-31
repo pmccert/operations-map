@@ -68,6 +68,16 @@
   }
 
   /**
+   * Return the complete Leaflet stroke style for a street, clearing obsolete dash patterns.
+   * @pre Properties belong to a validated street feature.
+   */
+  function roadStroke(properties) {
+    const style = roadStyle(properties);
+    return { weight: ROAD_WEIGHT, lineCap: 'round', ...style, dashArray: style.dashArray || null,
+      className: `snowplow-road ${style.className || ''}`.trim() };
+  }
+
+  /**
    * Validate decoded feed data before replacing displayed roads.
    * @returns {object} The input FeatureCollection, allowing null geometry for unmapped streets.
    * @throws {Error} If a feature lacks a street name or its non-null geometry is not a valid WGS84 line.
@@ -180,6 +190,19 @@
   }
 
   /**
+   * Update the accessible name of an attached road from its current properties.
+   * @pre Feature and road describe the same validated street.
+   * @sideEffects Updates the SVG path when present.
+   */
+  function updateStreetName(feature, road) {
+    const path = road.getElement();
+    if (!path) return;
+    path.setAttribute('aria-label', [feature.properties.Street.trim(), ...streetFields(feature.properties)
+      .filter(([, value]) => typeof value === 'string' && value.trim())
+      .map(([label, value]) => `${label}: ${value.trim()}`)].join('. '));
+  }
+
+  /**
    * Bind a text popup and keyboard-operable SVG road without intercepting map navigation keys.
    * @pre The road is a Leaflet path for a validated feature.
    * @post Enter/Space open details, Escape closes them, and focus has a full textual street description.
@@ -191,9 +214,7 @@
       const path = road.getElement();
       path.setAttribute('tabindex', '0');
       path.setAttribute('role', 'button');
-      path.setAttribute('aria-label', [feature.properties.Street.trim(), ...streetFields(feature.properties)
-        .filter(([, value]) => typeof value === 'string' && value.trim())
-        .map(([label, value]) => `${label}: ${value.trim()}`)].join('. '));
+      updateStreetName(feature, road);
       path.onkeydown = event => {
         if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Escape') return;
         event.preventDefault();
@@ -353,11 +374,7 @@
       onEachFeature: () => {}
     });
     const layer = L.geoJSON(mapped, {
-      style: feature => {
-        const style = roadStyle(feature.properties);
-        return { weight: ROAD_WEIGHT, lineCap: 'round', ...style,
-          className: `snowplow-road ${style.className || ''}`.trim() };
-      },
+      style: feature => roadStroke(feature.properties),
       onEachFeature: bindStreetDetails
     });
     const treated = mapped.features.filter(feature =>
@@ -397,7 +414,107 @@
     let loadError = '';
     let unmappedStreets = [];
     let renderer = null;
+    let roads = [];
+    let warningLayer = null;
     const syncFilter = () => syncOutlineFilter(map);
+
+    /**
+     * Reconcile reported streets without replacing geometry for existing street occurrences.
+     * @pre Features are validated, mapped streets. Duplicate names are matched in feed order.
+     * @post Existing road paths retain their original geometry and focus; new and removed streets
+     * are added and removed. Status, popup, accessible name, treatment dots, and warnings stay current.
+     * @sideEffects Mutates Leaflet layers and DOM paths; geometry changes require reactivation.
+     */
+    function updateRoads(features) {
+      const previous = new Map();
+      for (const record of roads) {
+        const key = record.feature.properties.Street.trim();
+        if (!previous.has(key)) previous.set(key, []);
+        previous.get(key).push(record);
+      }
+      const next = [];
+      const added = [];
+      let restackDecorations = false;
+      for (const feature of features) {
+        const key = feature.properties.Street.trim();
+        const record = previous.get(key)?.shift();
+        if (!record) {
+          added.push(feature);
+          continue;
+        }
+        const oldProperties = record.feature.properties;
+        const oldStyle = roadStyle(oldProperties);
+        const oldCindered = cinderStatus(oldProperties);
+        record.feature.properties = feature.properties;
+        if (roadStyle(feature.properties) !== oldStyle) {
+          record.road.setStyle(roadStroke(feature.properties));
+          record.road.getElement()?.classList.toggle('snowplow-road-outline',
+            roadStyle(feature.properties).className === 'snowplow-road-outline');
+        }
+        if (JSON.stringify(oldProperties) !== JSON.stringify(feature.properties)) {
+          record.road.setPopupContent(streetPopup(feature.properties));
+          updateStreetName(record.feature, record.road);
+        }
+        if (oldCindered !== cinderStatus(feature.properties) ||
+            Object.hasOwn(oldProperties, 'Cindered') !== Object.hasOwn(feature.properties, 'Cindered')) {
+          restackDecorations = true;
+          for (const decoration of record.decorations) layer.removeLayer(decoration);
+          record.decorations = [];
+          if (Object.hasOwn(feature.properties, 'Cindered') && cinderStatus(feature.properties) === 'Yes') {
+            for (const stroke of CINDER_STROKES) {
+              const decoration = L.geoJSON({ type: 'FeatureCollection', features: [record.feature] },
+                { interactive: false, style: () => ({ ...stroke }), onEachFeature: () => {} });
+              for (const path of decoration.getLayers()) {
+                decoration.removeLayer(path);
+                path.snowplowDecorative = true;
+                path.toGeoJSON = undefined;
+                layer.addLayer(path);
+                record.decorations.push(path);
+              }
+            }
+          }
+        }
+        next.push(record);
+      }
+      for (const records of previous.values()) {
+        for (const record of records) {
+          layer.removeLayer(record.road);
+          for (const decoration of record.decorations) layer.removeLayer(decoration);
+        }
+      }
+      if (added.length) {
+        restackDecorations = true;
+        const preview = createPreview({ type: 'FeatureCollection', features: added });
+        const records = new Map(added.map(feature => [feature, { feature, road: null, decorations: [] }]));
+        for (const item of preview.getLayers()) {
+          if (!item.feature) continue;
+          const record = records.get(item.feature);
+          if (item.snowplowDecorative) record.decorations.push(item);
+          else record.road = item;
+          preview.removeLayer(item);
+          layer.addLayer(item);
+        }
+        next.push(...records.values());
+      }
+      if (restackDecorations) {
+        for (const index of CINDER_STROKES.keys()) {
+          for (const record of next) record.decorations[index]?.bringToFront();
+        }
+      }
+      const oldHazards = roads.filter(record => record.hazard).map(record => record.road);
+      const hazards = next.filter(record => roadStyle(record.feature.properties).warning);
+      if (oldHazards.length !== hazards.length || oldHazards.some((road, index) => road !== hazards[index].road)) {
+        if (warningLayer) layer.removeLayer(warningLayer);
+        warningLayer = hazards.length ? warningTrail(hazards.map(record => record.feature)) : null;
+        if (warningLayer) {
+          warningLayer.snowplowDecorative = true;
+          warningLayer.toGeoJSON = undefined;
+          layer.addLayer(warningLayer);
+        }
+      }
+      for (const record of next) record.hazard = Boolean(roadStyle(record.feature.properties).warning);
+      roads = next;
+    }
 
     /**
      * Fetch and apply one update only if this activation still owns the request.
@@ -423,19 +540,7 @@
           if (feature.geometry === null) missingStreets.push(feature.properties.Street.trim());
           else features.push(feature);
         }
-        const focusedStreet = layer.getLayers().find(road => !road.snowplowDecorative &&
-          road.getElement() === document.activeElement)
-          ?.feature.properties.Street.trim();
-        const updated = createPreview({ ...data, features });
-        layer.clearLayers();
-        updated.getLayers().forEach(road => {
-          updated.removeLayer(road);
-          layer.addLayer(road);
-        });
-        if (focusedStreet) {
-          layer.getLayers().find(road => !road.snowplowDecorative &&
-            road.feature.properties.Street.trim() === focusedStreet)?.getElement()?.focus({ preventScroll: true });
-        }
+        updateRoads(features);
         hasMappedRoads = features.length > 0;
         onData(data);
         nextUnmappedStreets = missingStreets;
@@ -481,6 +586,8 @@
         loadError = '';
         unmappedStreets = [];
         layer.clearLayers();
+        roads = [];
+        warningLayer = null;
       }
     });
     return {
