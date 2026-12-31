@@ -140,9 +140,9 @@ The application operates without a dedicated backend server, resolving incident 
     appear as entries in the legend while enabled, and be hideable from that
     legend without changing configured Google Sheet incidents.
   * The optional Snowplow Status overlay shall load Pine Mountain Club street
-    lines and statuses from the GeoJSON service for the published snowplow
-    sheet. The layer warning shall report how many streets have no mapped line
-    and list their names in a collapsible section.
+    lines and statuses from the GeoJSON service, which reads the original
+    snowplow sheet through the Sheets cache. The layer warning shall report how
+    many streets have no mapped line and list their names in a collapsible section.
     The map and legend shall show Clear in thin solid teal green, Plowed in
     a solid dark-blue line at least twice as wide as Clear, Unplowed as a solid dark-red line at least three times as wide as Clear,
     Icy/hazardous as a solid orange line with repeated warning triangles,
