@@ -650,8 +650,11 @@ test('plotting errors do not replace the last-good cache or record success', asy
 test('freshness stays runtime-only while map snapshots retain the last-good rows', async () => {
   const h = harness();
   const sheet = h.addSheet('a');
-  h.responses.set('a', rows('Snapshot incident'));
+  const linkedRows = rows('Snapshot incident');
+  linkedRows.rowLinks = [[], [[], [], [{ start: 0, end: 8, uri: 'https://example.test/' }]]];
+  h.responses.set('a', linkedRows);
   await h.app.fetchAndPlot();
+  assert.equal(h.app.incidentMarkers.a__0._incident.fields[2].links[0].uri, 'https://example.test/');
   h.responses.set('a', new Error('Offline'));
   await h.app.fetchAndPlot();
   const baseLayer = {};
@@ -669,6 +672,7 @@ test('freshness stays runtime-only while map snapshots retain the last-good rows
   const snapshot = h.app.mapSnapshot();
   assert.equal(snapshot.version, 2);
   assert.equal(snapshot.sheets[0].rows, sheet.lastRows);
+  assert.equal(JSON.parse(JSON.stringify(snapshot)).sheets[0].rowLinks[1][2][0].uri, 'https://example.test/');
   h.app.persistAppState();
   for (const state of [snapshot, h.app.savedState]) {
     const serialized = JSON.stringify(state);
