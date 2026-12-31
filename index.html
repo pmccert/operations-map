@@ -1774,6 +1774,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
     .toolbar-menu {
       position: relative;
+      z-index: 1; /* Keep actions above the search form and its suggestions. */
     }
     .toolbar-menu-trigger {
       list-style: none;
@@ -1874,6 +1875,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       border-radius: 5px;
       box-shadow: 0 1px 4px rgba(0,0,0,0.2);
       position: relative;
+      z-index: 0; /* Keep suggestions within the search form's stacking context. */
     }
     .location-search-input {
       width: min(250px, calc(100vw - 150px));
