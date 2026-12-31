@@ -79,10 +79,7 @@
       }
     }
   }
-  overlay = snowplow.create(map, updateStatus, data => {
-    const streets = document.getElementById('snowplow-streets');
-    streets.replaceChildren(snowplow.streetTable(data));
-  });
+  overlay = snowplow.create(map, updateStatus);
   overlay.layer.addTo(map);
   chpOverlay = chp.create(map, updateStatus);
   chpOverlay.layer.addTo(map);

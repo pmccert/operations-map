@@ -175,15 +175,6 @@
   display: block;
 }
 
-.snowplow-street-details {
-  margin-block-start: 0.75rem;
-  border-block: 1px solid #cbd5e1;
-}
-
-.snowplow-street-details summary h2 {
-  display: inline;
-}
-
 .public-map-key li {
   min-width: 0;
   overflow-wrap: anywhere;
