@@ -143,9 +143,23 @@ The application operates without a dedicated backend server, resolving incident 
     lines and statuses from the GeoJSON service for the published snowplow
     sheet. The layer warning shall report how many streets have no mapped line
     and list their names in a collapsible section.
-    The map and legend shall show Clear in solid teal green, Plowed in
-    solid dark blue, Unplowed in thicker burnt orange, Cindered in dotted
-    dark blue, Not serviceable as a black outline, and Unknown in gray.
+    The map and legend shall show Clear in thin solid teal green, Plowed in
+    a solid dark-blue line at least twice as wide as Clear, Unplowed as a solid dark-red line at least three times as wide as Clear,
+    Icy/hazardous as a solid orange line with repeated warning triangles,
+    Not serviceable as a black outline, and blank or unrecognized statuses as
+    Unknown in gray.
+    Independent Cindered YES values shall add evenly spaced, same-size
+    white-backed charcoal dots over any base status; NO and unknown values
+    shall add no treatment dots and remain
+    distinguishable in the popup. Legacy Cindered statuses retain dotted blue.
+    The shared overlay shall select `sheet=Street Status` and request
+    `range='Street Status'!A1:F` from the GeoJSON service,
+    excluding auxiliary columns while retaining all following street rows.
+    Headers are in row 1 and data starts in row 2; Date Plowed and Date Cindered
+    shall be read independently of Status and Cindered.
+    Public snowplow maps shall provide a semantic non-spatial street table,
+    visible keyboard focus, keyboard-operable road details, a skip-map link,
+    reduced-motion support, and status patterns independent of color.
     Selecting a street shall show its name, status, available plowed/cindered
     dates, and the feed's update time.
   * Snowplow status shall refresh every minute while enabled, independently of
@@ -160,7 +174,9 @@ The application operates without a dedicated backend server, resolving incident 
     public maps. `/public/snowplow/` shall show only the basemap and the
     read-only Snowplow Status overlay, without sign-in or setup. It shall load
     the same feed on opening, refresh every minute, and keep the shared
-    road-style legend visible regardless of feed status.
+    road-style legend visible regardless of feed status. Its map shall fill most
+    of the viewport, independent of content below it, and its street table shall
+    be in a keyboard-operable collapsible section that is closed by default.
 
 * **FR-3.5: User-Added Map Layers from a URL**
   * The setup dialog shall accept a layer title and URL, detect whether the URL

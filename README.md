@@ -104,6 +104,11 @@ publicly accessible Google Sheet.
   [Snowplow Status map](public/snowplow/) (`/public/snowplow/`) is read-only
   and needs no sign-in. It shows the same street styles, legend, and details as
   the main map's snowplow overlay plus live Bakersfield CHP traffic incidents.
+  The map fills most of the screen; the street table is in a collapsed
+  **Street details without the map** section below the legend. The **(i)** button
+  beside the legend title explains the road styles and keyboard controls. If any
+  streets lack geometry, a notice beside **Analytics privacy** lists their names
+  on hover, focus, or tap.
   CHP markers refresh every five minutes and preserve the last valid snapshot
   if a refresh fails.
   It fits the view to the mapped streets when they first load, unless you've
@@ -186,14 +191,54 @@ publicly accessible Google Sheet.
   history or an authoritative road closure notice; consult
   the [CHP traffic incident page](https://cad.chp.ca.gov/Traffic.aspx) for source
   details.
-  **Snowplow Status** uses teal green for clear streets, dark blue for plowed
-  streets, and burnt orange with a thicker line for unplowed streets, which
-  helps distinguish these statuses for color-blind users. Cindered streets
-  use dotted dark blue, streets that are not serviceable use black outlines, and
-  unknown statuses use long gray dashes labeled "Unknown status".
+  **Snowplow Status** uses thin solid teal green for clear streets, medium solid
+  dark-blue lines for plowed streets, wide solid dark-red lines for unplowed
+  streets, and a solid orange line with repeated warning triangles for icy/hazardous
+  streets. Streets that are not serviceable (including the sheet's
+  `Not Servicable`) use black outlines. Status is not conveyed by color alone. White road backing separates
+  the status strokes from variable basemap colors. The plowed blue (`#003b8e`)
+  contrasts over 3:1 with the clear teal (`#009e73`). The independent
+  **Cindered** column (`YES`/`NO`) adds white-backed charcoal dots over any
+  road status without replacing its color. Blank or unrecognized treatment
+  values are **Unknown**, not **No**; dates do not imply treatment.
+  Road condition remains visible between the dots.
+  Legacy `Status: Cindered` records retain dotted blue styling.
+  Blank or unrecognized statuses use long gray dashes labeled "Unknown status".
   Select a street to see its name, **Status**, plowed/cindered dates, and
   update time. The GeoJSON service supplies lines and statuses from the
   [published snowplow sheet](https://docs.google.com/spreadsheets/u/1/d/e/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As/pubhtml).
+  The revised sheet has headers in row 1, data starting in row 2, and columns
+  `Street, Status, Cindered, Date Cindered, Date Plowed, Time`.
+  Both live maps explicitly select the `Street Status` tab and request
+  `'Street Status'!A1:F` through the GeoJSON service's `range` parameter,
+  including the header row and all following data rows while
+  excluding the notes and legend columns to the right.
+  The Sheets cache must allow this exact range rather than the old
+  `'Street Status'!A10:F` range; the scheduled snapshot refresh must use the new
+  range as well.
+  The geometry service must accept this schema before live updates can resume;
+  on December 29, 2026 it returned `Unexpected columns in the POA snowplow sheet`.
+  [Cartography prototype](public/snowplow/prototype.html) shows six dated source
+  rows on real catalog street geometry, not live conditions, with a combination
+  key pairing each status with its cindered variant. Its two
+  icy/hazardous statuses are made-up examples.
+  Both public snowplow pages target **WCAG 2.2 AA**: a skip-map link leads to a
+  semantic street table, including roads without mapped geometry; every mapped
+  road has a textual accessible name and supports Enter/Space to open details
+  and Escape to close them. Keyboard focus is visible, zoom/close controls have
+  44-pixel targets, and public map animations honor reduced-motion preferences.
+  The table preserves explicit **No** versus **Unknown** cindering and retains
+  last-good details after a failed live refresh.
+  The street table pairs **Yes** cindering with a Font Awesome checkmark and
+  **Plowed** status with a snowplow icon; readable text remains alongside both.
+  **Clear** status also has a checkmark after its text, and **Icy / hazardous**
+  has a warning triangle.
+  A clear road or a plowing date alone does not imply reported plowing.
+  Road colors contrast at least 3:1 against their white backing; charcoal
+  treatment dots contrast over 14:1.
+  These measures are not a certification: real screen-reader/device testing
+  and an independent accessibility audit remain necessary before claiming full
+  conformance. The live-feed schema blocker still applies.
   The layer's info button shows the published STAC metadata without leaving
   the map. STAC layer info includes an **Information courtesy of** credit
   using the Item's published producer names, when available.
