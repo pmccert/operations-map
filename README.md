@@ -206,8 +206,10 @@ publicly accessible Google Sheet.
   Legacy `Status: Cindered` records retain dotted blue styling.
   Blank or unrecognized statuses use long gray dashes labeled "Unknown status".
   Select a street to see its name, **Status**, plowed/cindered dates, and
-  update time. The GeoJSON service supplies lines and statuses from the
-  [published snowplow sheet](https://docs.google.com/spreadsheets/u/1/d/e/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As/pubhtml).
+  update time. The GeoJSON service reads the original snowplow sheet through
+  the Sheets cache for both live maps. The public map links to the
+  [published sheet](https://docs.google.com/spreadsheets/u/1/d/e/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As/pubhtml)
+  for non-map details; that published copy is not the maps' data source.
   The revised sheet has headers in row 1, data starting in row 2, and columns
   `Street, Status, Cindered, Date Cindered, Date Plowed, Time`.
   Both live maps explicitly select the `Street Status` tab and request
@@ -217,8 +219,6 @@ publicly accessible Google Sheet.
   The Sheets cache must allow this exact range rather than the old
   `'Street Status'!A10:F` range; the scheduled snapshot refresh must use the new
   range as well.
-  The geometry service must accept this schema before live updates can resume;
-  on December 29, 2026 it returned `Unexpected columns in the POA snowplow sheet`.
   [Cartography prototype](public/snowplow/prototype.html) shows six dated source
   rows on real catalog street geometry, not live conditions, with a combination
   key pairing each status with its cindered variant. Its two

@@ -191,7 +191,7 @@ test('snowplow feed renders all mapped statuses and the legend uses the same sty
   layer.events.add();
   assert.equal(requests[0].url,
     'https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-streetname-geojson/' +
-    '2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As' +
+    '1rL5mpL36_uWzgFXcMfQU1D_7SmSXSo9ndKQ7uEwBKCs' +
     '?location_column=Street&sheet=Street%20Status&range=%27Street%20Status%27%21A1%3AF');
   const statuses = [' Clear ', 'Plowed', 'Unplowed', ' Icy / Hazardous ', 'Cindered', 'Not serviceable',
     'unrecognized'];
@@ -623,6 +623,7 @@ test('public map polls every minute and keeps the road-style legend visible acro
   assert.equal(interval, 60000);
   assert.equal(requests.length, 1);
   const feedUrl = new URL(requests[0].url);
+  assert.equal(feedUrl.pathname, '/sheet-to-streetname-geojson/1rL5mpL36_uWzgFXcMfQU1D_7SmSXSo9ndKQ7uEwBKCs');
   assert.equal(feedUrl.searchParams.get('sheet'), 'Street Status');
   assert.equal(feedUrl.searchParams.get('range'), "'Street Status'!A1:F");
   assert.match(status.textContent, /Loading street status/);
