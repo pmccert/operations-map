@@ -157,9 +157,11 @@ The application operates without a dedicated backend server, resolving incident 
     excluding auxiliary columns while retaining all following street rows.
     Headers are in row 1 and data starts in row 2; Date Plowed and Date Cindered
     shall be read independently of Status and Cindered.
-    Public snowplow maps shall provide a semantic non-spatial street table,
-    visible keyboard focus, keyboard-operable road details, a skip-map link,
-    reduced-motion support, and status patterns independent of color.
+    Public snowplow maps shall provide visible keyboard focus,
+    keyboard-operable road details, a skip-map link, reduced-motion support,
+    and status patterns independent of color. The live map shall link to the
+    source spreadsheet for non-spatial street details; the prototype shall
+    provide a semantic street table.
     Selecting a street shall show its name, status, available plowed/cindered
     dates, and the feed's update time.
   * Snowplow status shall refresh every minute while enabled, independently of
@@ -174,9 +176,10 @@ The application operates without a dedicated backend server, resolving incident 
     public maps. `/public/snowplow/` shall show only the basemap and the
     read-only Snowplow Status overlay, without sign-in or setup. It shall load
     the same feed on opening, refresh every minute, and keep the shared
-    road-style legend visible regardless of feed status. Its map shall fill most
-    of the viewport, independent of content below it, and its street table shall
-    be in a keyboard-operable collapsible section that is closed by default.
+    road-style legend visible regardless of feed status. Existing roads shall
+    retain their geometry during refresh while styles and details update;
+    new and removed streets shall be reflected. Its map shall fill most
+    of the viewport, independent of content below it.
 
 * **FR-3.5: User-Added Map Layers from a URL**
   * The setup dialog shall accept a layer title and URL, detect whether the URL

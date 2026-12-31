@@ -104,8 +104,8 @@ publicly accessible Google Sheet.
   [Snowplow Status map](public/snowplow/) (`/public/snowplow/`) is read-only
   and needs no sign-in. It shows the same street styles, legend, and details as
   the main map's snowplow overlay plus live Bakersfield CHP traffic incidents.
-  The map fills most of the screen; the street table is in a collapsed
-  **Street details without the map** section below the legend. The **(i)** button
+  The map fills most of the screen; a link below the legend opens the source
+  spreadsheet for non-map street details. The **(i)** button
   beside the legend title explains the road styles and keyboard controls. If any
   streets lack geometry, a notice beside **Analytics privacy** lists their names
   on hover, focus, or tap.
@@ -113,7 +113,8 @@ publicly accessible Google Sheet.
   if a refresh fails.
   It fits the view to the mapped streets when they first load, unless you've
   already moved the map. It checks the feed every minute without resetting the
-  view.
+  view. Existing road geometry is retained during refresh; reload the page to
+  pick up changed geometry. New and removed streets are reflected on refresh.
   If a refresh fails, it keeps any displayed streets and marks them as stale.
   An unmarked road is not necessarily clear.
 * **Every row is a distinct incident** — each data row is plotted as its own marker.
@@ -222,14 +223,15 @@ publicly accessible Google Sheet.
   rows on real catalog street geometry, not live conditions, with a combination
   key pairing each status with its cindered variant. Its two
   icy/hazardous statuses are made-up examples.
-  Both public snowplow pages target **WCAG 2.2 AA**: a skip-map link leads to a
-  semantic street table, including roads without mapped geometry; every mapped
-  road has a textual accessible name and supports Enter/Space to open details
+  Both public snowplow pages target **WCAG 2.2 AA**: every mapped road has a
+  textual accessible name and supports Enter/Space to open details
   and Escape to close them. Keyboard focus is visible, zoom/close controls have
   44-pixel targets, and public map animations honor reduced-motion preferences.
-  The table preserves explicit **No** versus **Unknown** cindering and retains
-  last-good details after a failed live refresh.
-  The street table pairs **Yes** cindering with a Font Awesome checkmark and
+  The live map links to the source spreadsheet for non-map details, including
+  streets without mapped geometry; the prototype retains a semantic street
+  table. Popups preserve explicit **No** versus **Unknown** cindering and retain
+  last-good details after a failed live refresh. The prototype street table pairs
+  **Yes** cindering with a Font Awesome checkmark and
   **Plowed** status with a snowplow icon; readable text remains alongside both.
   **Clear** status also has a checkmark after its text, and **Icy / hazardous**
   has a warning triangle.
