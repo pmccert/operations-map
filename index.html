@@ -8223,7 +8223,8 @@ const ALL_FA_ICONS = [
         categoryEnabled: sheet.categoryEnabled === true,
         severityEnabled: sheet.severityEnabled === true,
         severityLevels: sheet.severityLevels,
-        rows: Array.isArray(sheet.lastRows) ? sheet.lastRows : []
+        rows: Array.isArray(sheet.lastRows) ? sheet.lastRows : [],
+        rowLinks: Array.isArray(sheet.lastRowLinks) ? sheet.lastRowLinks : []
       }))
     };
   }
@@ -8667,7 +8668,8 @@ const ALL_FA_ICONS = [
         : [],
       visible: value.visible !== false,
       importedRows: rows,
-      lastRows: rows
+      lastRows: rows,
+      lastRowLinks: Array.isArray(value.rowLinks) ? value.rowLinks : []
     };
   }
 
@@ -9706,12 +9708,11 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * fetch google sheet rows.
-   *
-   * @pre External identifiers, URLs, files, and authentication state are supplied in the documented shape.
-   * @post Returns validated external data or completes the requested synchronization/UI operation.
-   * @sideEffects May perform network or file I/O and update application state, the map, or status UI.
-   * @throws {Error} Throws/rejects on invalid responses, authentication failures, or unavailable dependencies; no failure is silently discarded.
+   * Fetch formatted sheet rows and their hyperlink metadata through the Sheets API.
+   * @pre The identifiers and access token identify a readable spreadsheet.
+   * @post Returns string rows with a parallel `rowLinks` array, indexed by row and column.
+   * @sideEffects Performs authenticated network requests.
+   * @throws {Error} If a request fails or the grid response is malformed.
    */
   async function fetchGoogleSheetRows(spreadsheetId, gid, accessToken) {
     const meta = await fetchGoogleSheetMetadata(
@@ -9722,7 +9723,8 @@ const ALL_FA_ICONS = [
     const sheetTitle = getGoogleSheetTitle(meta, gid);
 
     const range = `'${sheetTitle.replace(/'/g, "''")}'!A:ZZ`;
-    const valuesUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}?valueRenderOption=FORMATTED_VALUE`;
+    const fields = 'sheets(data(rowData(values(formattedValue,hyperlink,textFormatRuns(startIndex,format(link(uri)))))))';
+    const valuesUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?includeGridData=true&ranges=${encodeURIComponent(range)}&fields=${encodeURIComponent(fields)}`;
     const valuesResp = await fetch(valuesUrl, {
       headers: {
         'Authorization': `Bearer ${accessToken}`,
@@ -9731,10 +9733,30 @@ const ALL_FA_ICONS = [
     });
     if (!valuesResp.ok) throw new Error(`Google Sheets values failed with HTTP ${valuesResp.status}`);
     const data = await valuesResp.json();
-    if (!data || typeof data !== 'object' || (data.values !== undefined && !Array.isArray(data.values))) {
-      throw new Error('Google Sheets values response was invalid.');
+    if (!data || !Array.isArray(data.sheets) || !data.sheets[0] ||
+        (data.sheets[0].data !== undefined && !Array.isArray(data.sheets[0].data)) ||
+        (data.sheets[0].data?.[0]?.rowData !== undefined &&
+          !Array.isArray(data.sheets[0].data[0].rowData))) {
+      throw new Error('Google Sheets grid response was invalid.');
     }
-    return data.values || [];
+    const gridRows = data.sheets[0].data?.[0]?.rowData || [];
+    const rows = gridRows.map(row => (Array.isArray(row?.values) ? row.values : [])
+      .map(cell => typeof cell?.formattedValue === 'string' ? cell.formattedValue : ''));
+    rows.rowLinks = gridRows.map(row => (Array.isArray(row?.values) ? row.values : [])
+      .map(cell => {
+        const text = typeof cell?.formattedValue === 'string' ? cell.formattedValue : '';
+        const runs = Array.isArray(cell?.textFormatRuns) ? cell.textFormatRuns : [];
+        const links = runs.flatMap((run, index) => {
+          const uri = run?.format?.link?.uri;
+          const start = run?.startIndex ?? 0;
+          const end = runs[index + 1]?.startIndex ?? text.length;
+          return typeof uri === 'string' ? [{ start, end, uri }] : [];
+        });
+        return links.length ? links : typeof cell?.hyperlink === 'string'
+          ? [{ start: 0, end: text.length, uri: cell.hyperlink }]
+          : [];
+      }));
+    return rows;
   }
 
   /**
@@ -10048,6 +10070,7 @@ const ALL_FA_ICONS = [
   async function fetchSheetRows(sheet) {
     if (!sheet.rawUrl && Array.isArray(sheet.importedRows) && sheet.importedRows.length > 1) {
       const rows = sheet.importedRows;
+      if (Array.isArray(sheet.lastRowLinks)) rows.rowLinks = sheet.lastRowLinks;
       delete sheet.importedRows;
       return rows;
     }
@@ -11130,6 +11153,59 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Render a sheet field as escaped text and safe, external hyperlinks.
+   * @param {*} value Formatted cell value.
+   * @param {*} links Optional Sheets link ranges using UTF-16 offsets.
+   * @pre Ranges and values may originate from an untrusted sheet or saved map.
+   * @post Returns HTML preserving the field text; only HTTP(S), mailto, and tel URLs are linked.
+   * @sideEffects None.
+   */
+  function renderSheetFieldValue(value, links) {
+    const text = String(value ?? '');
+    const anchor = (label, uri) => {
+      try {
+        const url = new URL(uri);
+        if (!['http:', 'https:', 'mailto:', 'tel:'].includes(url.protocol)) return escHtml(label);
+        if ((url.protocol === 'http:' || url.protocol === 'https:') && (url.username || url.password)) {
+          return escHtml(label);
+        }
+        return `<a href="${escHtml(url.href)}" target="_blank" rel="noopener noreferrer">${escHtml(label)}</a>`;
+      } catch {
+        return escHtml(label);
+      }
+    };
+    const linkPlainText = part => {
+      const urlPattern = /https?:\/\/[^\s<>"']+/gi;
+      let output = '';
+      let offset = 0;
+      for (const match of part.matchAll(urlPattern)) {
+        let candidate = match[0].replace(/[.,;:!?]+$/, '');
+        for (const [open, close] of [['(', ')'], ['[', ']']]) {
+          while (candidate.endsWith(close) &&
+              candidate.split(close).length > candidate.split(open).length) {
+            candidate = candidate.slice(0, -1);
+          }
+        }
+        output += escHtml(part.slice(offset, match.index));
+        output += anchor(candidate, candidate);
+        offset = match.index + candidate.length;
+      }
+      return output + escHtml(part.slice(offset));
+    };
+    let output = '';
+    let offset = 0;
+    for (const link of Array.isArray(links) ? links : []) {
+      if (!link || !Number.isInteger(link.start) || !Number.isInteger(link.end) ||
+          link.start < offset || link.end <= link.start || link.end > text.length ||
+          typeof link.uri !== 'string') continue;
+      output += linkPlainText(text.slice(offset, link.start));
+      output += anchor(text.slice(link.start, link.end), link.uri);
+      offset = link.end;
+    }
+    return output + linkPlainText(text.slice(offset));
+  }
+
+  /**
    * sanitize legend color.
    *
    * @pre Input has the documented primitive, array, or object shape; malformed optional values are handled explicitly.
@@ -11225,7 +11301,7 @@ const ALL_FA_ICONS = [
     const sheetColor = normalizeHexColor(sheet.color) || COLOR_PALETTE[0];
     const badgeBg = incident.isOpen ? sheetColor : normalizeHexColor(sheet.closedColor) || '#7F8C8D';
     const fieldsHtml = incident.fields.map(field =>
-      `<tr><th scope="row">${escHtml(field.name)}</th><td>${escHtml(field.value)}</td></tr>`
+      `<tr><th scope="row">${escHtml(field.name)}</th><td>${renderSheetFieldValue(field.value, field.links)}</td></tr>`
     ).join('');
     let locationLine;
     if (incident.matchType === 'exact') {
@@ -11578,7 +11654,9 @@ const ALL_FA_ICONS = [
     const categoryCol = sheet.categoryEnabled === true ? sheet.columnMapping.category : null;
     const severityCol = sheet.columnMapping.severity;
 
-    const dataRows = rows.slice(1).filter(row => {
+    const rowLinks = Array.isArray(rows.rowLinks) ? rows.rowLinks
+      : rows === sheet.lastRows || rows === sheet.importedRows ? sheet.lastRowLinks : [];
+    const dataRows = rows.slice(1).map((row, index) => ({ row, rowIndex: index + 1 })).filter(({ row }) => {
       if (!Array.isArray(row)) return false;
       if (fieldTeamMode) {
         return row.some(value => String(value === null || value === undefined ? '' : value).trim() !== '');
@@ -11592,7 +11670,7 @@ const ALL_FA_ICONS = [
     const plottedIncidents = [];
 
     for (let idx = 0; idx < dataRows.length; idx++) {
-      const row = dataRows[idx];
+      const { row, rowIndex } = dataRows[idx];
       const key = `${sheet.id}__${idx}`;
       if (currentKeys) currentKeys.add(key);
 
@@ -11682,7 +11760,8 @@ const ALL_FA_ICONS = [
           : [],
         fields: Array.from({ length: Math.max(row.length, sheet.headers ? sheet.headers.length : 0) }, (_, fieldIdx) => ({
           name: (sheet.headers && sheet.headers[fieldIdx]) || `Column ${colLetter(fieldIdx)}`,
-          value: row[fieldIdx] || ''
+          value: row[fieldIdx] || '',
+          links: Array.isArray(rowLinks?.[rowIndex]) ? rowLinks[rowIndex][fieldIdx] : []
         })),
         isOpen,
         categoryValue,
@@ -11828,6 +11907,7 @@ const ALL_FA_ICONS = [
       if (sheet) {
         delete sheet.lastRows;
         delete sheet.importedRows;
+        delete sheet.lastRowLinks;
       }
     }
     const configuredIds = new Set(sheets.filter(sheet => sheetRefreshSource(sheet)).map(sheet => sheet.id));
@@ -11962,7 +12042,10 @@ const ALL_FA_ICONS = [
         const stats = await plotSheetRows(activeSheet, rows, keys, isCurrent);
         if (!stats || !isCurrent()) return null;
         removeObsoleteSheetMarkers(sheet.id, keys);
-        sheets.find(candidate => candidate.id === sheet.id).lastRows = rows;
+        const currentSheet = sheets.find(candidate => candidate.id === sheet.id);
+        currentSheet.lastRowLinks = Array.isArray(rows.rowLinks) ? rows.rowLinks
+          : rows === currentSheet.lastRows || rows === currentSheet.importedRows ? currentSheet.lastRowLinks : [];
+        currentSheet.lastRows = rows;
         state.plot = stats;
         if (isLiveFetch) {
           state.lastSuccessAt = Date.now();
@@ -12462,7 +12545,7 @@ const ALL_FA_ICONS = [
       name.scope = 'row';
       name.textContent = field.name;
       const value = document.createElement('td');
-      value.textContent = field.value;
+      value.innerHTML = renderSheetFieldValue(field.value, field.links);
       row.appendChild(name);
       row.appendChild(value);
       fieldTeamDetailsFields.appendChild(row);
@@ -15576,6 +15659,7 @@ const ALL_FA_ICONS = [
         );
         if (current && Array.isArray(current.lastRows)) {
           restored.lastRows = current.lastRows;
+          restored.lastRowLinks = current.lastRowLinks;
           if (!Array.isArray(current.importedRows)) delete restored.importedRows;
         }
         return restored;

@@ -59,6 +59,10 @@ publicly accessible Google Sheet.
   back to the Google Maps Geocoding API (if configured). Results are cached locally.
 * **Private Google Sheet access** — sign in with Google from the setup dialog or
   toolbar to read sheets that are not publicly shared.
+* **Sheet hyperlinks** — incident field details link plain HTTP(S) URLs. When signed
+  in with Google, embedded cell hyperlinks and linked text within a cell are also
+  preserved, including in saved and shared maps. CSV exports do not contain
+  embedded link destinations, so those links require Google sign-in.
 * **Google Drive shared map state** — create or open a shared map JSON file in
   Google Drive and load it by URL (`?mapFileId=...`). Shared-map URLs skip the
   startup sheet dialog while loading, and Drive permissions still control who

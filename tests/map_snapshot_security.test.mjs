@@ -59,7 +59,7 @@ const functions = [
   'normalizeHexColor', 'reportStyleWarning', 'normalizeStyleColor', 'validateIconClass',
   'normalizeStyleIcon', 'normalizeCategoryOptions', 'normalizeCategorySource', 'formatIconLabel', 'normalizeClosedStatusValues',
   'createSheet', 'validateImportedSheet', 'normalizeImportedCustomFeatures', 'normalizePresetSheet',
-  'normalizeDisasterModesData', 'normalizeFaClass', 'escHtml', 'sanitizeLegendColor',
+  'normalizeDisasterModesData', 'normalizeFaClass', 'escHtml', 'renderSheetFieldValue', 'sanitizeLegendColor',
   'buildDivIcon', 'popupHtml', 'buildIconPicker', 'parseGoogleSheetDetails', 'getSheetBrowserUrl', 'renderSheetCard',
   'renderSheetShortcut', 'legendStyleToggle', 'updateLegend',
   'updateMapAlerts', 'normalizeVectorLayerConfig', 'normalizeVectorLayerConfigs',
