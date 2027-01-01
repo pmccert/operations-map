@@ -6,6 +6,7 @@ import { validateCatalog } from '../assets/map-defaults.mjs';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const disasterModes = JSON.parse(readFileSync(new URL('../assets/disaster-modes.json', import.meta.url), 'utf8'));
+const demoSnapshot = JSON.parse(readFileSync(new URL('../assets/demo-map.json', import.meta.url), 'utf8'));
 const payload = 'red"><img src=x onerror="globalThis.__styleXss=true">';
 const iconPayload = `fa-solid fa-fire" onmouseover="globalThis.__styleXss=true`;
 const invalidValues = [payload, iconPayload, "'><svg onload=alert(1)>",
@@ -23,6 +24,63 @@ function functionSource(name, source = html) {
   assert.ok(end, `Missing end of production function ${name}`);
   return rest.slice(0, end.index + end[0].length);
 }
+
+test('demo fixture is self-contained and rejects live sources and unresolved locations', () => {
+  const { context: c } = harness();
+  assert.doesNotThrow(() => c.validateDemoSnapshot(demoSnapshot));
+  for (const change of [
+    fixture => { fixture.sheets[0].rawUrl = 'https://example.com/incidents.csv'; },
+    fixture => { fixture.sheets[0].rows[1][0] = 'Unresolved address'; },
+    fixture => { fixture.pollIntervalMs = 30000; }
+  ]) {
+    const fixture = structuredClone(demoSnapshot);
+    change(fixture);
+    assert.throws(() => c.validateDemoSnapshot(fixture), /sample incidents with coordinates and no live sources/);
+  }
+});
+
+test('plotting demo sheets passes bundled rows explicitly while normal refresh ignores source-less sheets', async () => {
+  const { context: c } = harness();
+  const sheet = { importedRows: demoSnapshot.sheets[0].rows };
+  const calls = [];
+  c.sheets = [sheet];
+  c.reconcileSheetRefreshStates = () => {};
+  c.updateMapAlerts = () => {};
+  c.syncSharedMapAfterLocalChange = () => {};
+  c.refreshSheetData = (...args) => calls.push(args);
+  assert.equal((await c.fetchAndPlot()).success, true);
+  assert.deepEqual(calls, []);
+  assert.equal((await c.fetchAndPlot(true)).success, true);
+  assert.deepEqual(calls, [[sheet, sheet.importedRows]]);
+});
+
+test('demo legend exposes named, enabled sample sheet and category filters', () => {
+  const { context: c, elements } = harness();
+  c.demoMode = true;
+  c.sheets = demoSnapshot.sheets.map((sheet, index) => c.validateImportedSheet(sheet, index));
+  c.updateLegend();
+  const legend = elements.get('map-legend-box').innerHTML;
+  assert.match(legend, /<input[^>]+aria-label="Show Sample resources"[^>]+ checked\s+\/>/);
+  assert.match(legend, /<input[^>]+aria-label="Show Road access in Sample incidents"[^>]+ checked\s+\/>/);
+});
+
+test('demo custom features expose escaped details instead of the editor', () => {
+  const { context: c } = harness();
+  const layer = {
+    bindPopup(html) { this.popup = html; },
+    bindTooltip() {},
+    on() { assert.fail('Demo features must not open the editor'); },
+    addTo() {}
+  };
+  c.demoMode = true;
+  c.customFeatureLayers = {};
+  c.L.marker = () => layer;
+  c.renderCustomFeature({ id: 'demo', type: 'point', coordinates: [34, -119],
+    label: payload, description: payload, color: '#123456' });
+  assert.ok(layer.popup.includes('&lt;img'));
+  assert.ok(!layer.popup.includes('<img'));
+  assert.equal(c.customFeatureLayers.demo, layer);
+});
 
 /** Return an actual array constant declaration, rejecting source-layout drift. */
 function arraySource(name) {
@@ -69,7 +127,8 @@ const functions = [
   'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
   'setIconInputValidity', 'confirmIconSelection', 'selectIconTile', 'renderSeverityGradient',
   'mixHexColors', 'mapStyleWarningMessage', 'connectSharedMapFile', 'applyDisasterModeSelection',
-  'setSheetCategorySource', 'exportPresetSheet', 'cleanHeaders', 'autoDetectColumns', 'resolveSheetColumnMapping'
+  'setSheetCategorySource', 'exportPresetSheet', 'cleanHeaders', 'autoDetectColumns', 'resolveSheetColumnMapping',
+  'validateDemoSnapshot', 'parseCoordinatePair', 'fetchAndPlot', 'renderCustomFeature'
 ];
 
 /**
@@ -92,7 +151,7 @@ function harness() {
     L: { divIcon: config => config },
     mapStyleWarnings: new Set(), sheetRefreshStates: new Map(), pollTimer: null,
     sheetIdCounter: 1, sheets: [], vectorLayers: [],
-    customFeatures: [], mapIsReadOnly: true, showClosedIncidents: true,
+    customFeatures: [], mapIsReadOnly: true, demoMode: false, showClosedIncidents: true,
     hiddenCategoryMappings: new Set(), hiddenThirdPartyRamps: new Set(), hiddenSheetCategories: new Set(),
     thirdPartyLayers: { 'Snowplow Status': { setRefreshInterval() {} } }, incidentMarkers: {}, sharedMapState: {},
     currentBaseLayer: { options: {} }, baseLayers: {},

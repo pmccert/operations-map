@@ -301,6 +301,13 @@ publicly accessible Google Sheet.
 
 ## Setup
 
+To try the map without signing in or connecting a sheet, choose **Explore demo**
+in map setup, or add `?demo=1` to the map URL. The demo uses a fictional local
+emergency: open markers for details, use the legend to filter incidents and
+resources, or switch basemaps. Use **Exit demo** to return to your regular map.
+Demo filters reset on reload and never change your saved map. Editing, sharing,
+exporting, and live data refresh are unavailable in the demo.
+
 ### 1. Generate the address geocoder file
 
 Use `scripts/fetch_addresses.py` to pull address data from OpenStreetMap for

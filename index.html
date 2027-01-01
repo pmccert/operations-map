@@ -15,9 +15,6 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   <script async src="assets/analytics.js"></script>
   <link rel="stylesheet" href="assets/snowplow-overlay.css" />
 
-  <!-- Google Identity Services (GIS) -->
-  <script id="google-gis-client" src="https://accounts.google.com/gsi/client" async defer></script>
-
   <!-- Font Awesome 6 Free (CDN) -->
   <link
     rel="stylesheet"
@@ -1805,6 +1802,19 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       font-weight: 700;
       white-space: nowrap;
     }
+    #demo-banner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 4px 16px;
+      padding: 8px 16px;
+      background: #e8f0fe;
+      color: #17365d;
+    }
+    #demo-banner a { color: inherit; }
+    #demo-status:empty { display: none; }
+    body.demo-mode #toolbar { display: none; }
     @media (max-width: 680px) {
       #shared-map-mode-banner {
         flex: none;
@@ -2536,6 +2546,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       Choose a startup disaster mode, then configure any Google Sheets below. You
       can add multiple sheets, each with its own icon, color, and column mapping.
     </p>
+    <p id="demo-entry" class="hidden"><a href="?demo=1">Explore demo</a> with fictional incidents.</p>
 
     <div class="disaster-mode-section">
       <label class="field-label" style="margin-bottom: 8px;">Startup disaster mode</label>
@@ -2837,6 +2848,11 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 
 <!-- Map container and shared access mode -->
 <div id="map-layout">
+  <div id="demo-banner" class="hidden">
+    <strong>Demo mode &mdash; sample data</strong>
+    <span id="demo-status" role="status"></span>
+    <a href="?">Exit demo</a>
+  </div>
   <div id="shared-map-mode-banner" class="hidden" role="status" aria-live="polite">
     <strong id="shared-map-mode-title"></strong>
     <span id="shared-map-mode-description"></span>
@@ -3096,6 +3112,18 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   // The admin page embeds the map with ?preseteditor=1 to reuse Manage Sheets without saving map state.
   const presetEditorMode = !fieldTeamMode && window.parent !== window && urlParams.get('preseteditor') === '1';
   if (presetEditorMode) document.body.classList.add('preset-editor-mode');
+  const demoMode = !fieldTeamMode && !presetEditorMode && !openedFromSharedMapUrl &&
+    urlParams.get('demo') === '1';
+  if (demoMode) {
+    document.body.classList.add('demo-mode');
+    document.getElementById('demo-banner').classList.remove('hidden');
+  } else {
+    if (!fieldTeamMode && !presetEditorMode) document.getElementById('demo-entry').classList.remove('hidden');
+    const gisScript = document.createElement('script');
+    gisScript.id = 'google-gis-client';
+    gisScript.src = 'https://accounts.google.com/gsi/client';
+    document.head.appendChild(gisScript);
+  }
   let fieldTeamSheetId = null;
   let fieldTeamAssignmentColumn = -1;
   let fieldTeamAssignmentColumnChecked = false;
@@ -3196,7 +3224,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
   }
 
-  const savedAppState = fieldTeamMode || presetEditorMode ? null : readAppState();
+  const savedAppState = fieldTeamMode || presetEditorMode || demoMode ? null : readAppState();
   let savedGeocoderUrl = '';
   let savedGeocoderOverridden = false;
   let localAddressesData = null;
@@ -5306,7 +5334,7 @@ const ALL_FA_ICONS = [
   let genasysZonesPendingBounds = null;
 
   baseLayers['OpenStreetMap'].addTo(map);
-  mapLayersControl = L.control.layers({}, thirdPartyOverlayLayers, { position: 'topright', collapsed: false });
+  mapLayersControl = L.control.layers({}, demoMode ? {} : thirdPartyOverlayLayers, { position: 'topright', collapsed: false });
   mapLayersControl.addTo(map);
   mapLayersControlAttached = true;
   if (savedAppState && typeof savedAppState.baseLayer === 'string' && baseLayers[savedAppState.baseLayer]) {
@@ -5380,6 +5408,10 @@ const ALL_FA_ICONS = [
       : null;
     if (!overlayContainer) {
       throw new Error('Could not find the third-party layers control.');
+    }
+    if (demoMode) {
+      if (baseLayerContainer.parentElement !== controlContainer) controlContainer.prepend(baseLayerContainer);
+      return;
     }
     if (overlayContainer.parentElement !== thirdPartyScrollContent) {
       controlContainer.prepend(baseLayerContainer);
@@ -6987,7 +7019,7 @@ const ALL_FA_ICONS = [
   let hasLoadedMap = false;
   let customFeatures = [];
   let customFeatureLayers = {};
-  let mapIsReadOnly = fieldTeamMode || forcedViewerMode || openedFromSharedMapUrl;
+  let mapIsReadOnly = fieldTeamMode || forcedViewerMode || openedFromSharedMapUrl || demoMode;
   let customFeatureDrawControl = null;
   let customFeatureDrawControlAttached = false;
   sharedMapState = {
@@ -7046,7 +7078,7 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects only for invalid required data or unrecoverable I/O; recoverable failures are diagnosed.
    */
   function saveCustomFeatures() {
-    if (presetEditorMode) return;
+    if (presetEditorMode || demoMode) return;
     try {
       localStorage.setItem('pmc_custom_features', JSON.stringify(customFeatures));
     } catch (err) {
@@ -7452,7 +7484,7 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
    */
   function persistAppState() {
-    if (fieldTeamMode || presetEditorMode) return;
+    if (fieldTeamMode || presetEditorMode || demoMode) return;
     writeAppState({
       disasterModeId: selectedDisasterModeId,
       sheets: sheets.map(sheet => ({
@@ -7885,7 +7917,7 @@ const ALL_FA_ICONS = [
       }
     }
     if (mapLayersControl) {
-      if (mapIsReadOnly && mapLayersControlAttached) {
+      if (mapIsReadOnly && !demoMode && mapLayersControlAttached) {
         map.removeControl(mapLayersControl);
         mapLayersControlAttached = false;
       } else if (!mapIsReadOnly && !mapLayersControlAttached) {
@@ -9333,6 +9365,7 @@ const ALL_FA_ICONS = [
    * apply map snapshot.
    *
    * @pre Referenced DOM elements, map layers, and application state are initialized; arguments satisfy the documented shape.
+   *      `options.bundledDemo` requires a snapshot accepted by `validateDemoSnapshot`.
    * @post Replaces the configured map and invalidates prior refresh work before yielding to asynchronous setup.
    * @sideEffects May mutate DOM, Leaflet layers, timers, persisted state, or shared-map synchronization state.
    * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
@@ -9459,12 +9492,16 @@ const ALL_FA_ICONS = [
       geocoderIndex = null;
       hasLoadedMap = false;
       renderSheetsModal();
-      await checkLocalAddresses();
-      await handleSubmit({
+      if (!options.bundledDemo) await checkLocalAddresses();
+      const result = await handleSubmit({
         allowReadOnly: true,
         skipSharedWrite: options.skipSharedWrite === true,
+        bundledDemo: options.bundledDemo === true,
         resetSheetData: true
       });
+      if (options.bundledDemo && !result.success) {
+        throw new Error(result.message || errorMsgEl.textContent || 'Sample incidents could not be plotted.');
+      }
       if (!errorMsgEl.textContent && !options.silent) {
         setStatus(options.remote
           ? 'Shared map updated from Google Drive.'
@@ -9992,7 +10029,7 @@ const ALL_FA_ICONS = [
         : '';
       itemsHtml += `
         <div class="legend-item" title="${escHtml(sheet.name)}">
-          <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" ${sheet.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
+          <input type="checkbox" class="legend-layer-toggle" aria-label="Show ${escHtml(sheet.name)}" data-sheet-id="${escHtml(sheet.id)}" ${sheet.visible !== false ? 'checked' : ''} ${mapIsReadOnly && !demoMode ? 'disabled' : ''} />
           <span class="legend-icon" style="background-color: ${legendSheetColor};"><i class="${escHtml(sheet.icon.fa)}"></i></span>
           <span class="legend-sheet-name">${escHtml(sheet.name)}</span>
           ${renderSheetShortcut(sheet.name, sheet.rawUrl)}
@@ -10012,7 +10049,7 @@ const ALL_FA_ICONS = [
           : '';
         categoriesHtml += `
           <div class="legend-item legend-category-item" title="${escHtml(sheet.name)}: ${escHtml(category.value)}">
-            <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" data-category-value="${escHtml(category.value)}" ${category.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
+            <input type="checkbox" class="legend-layer-toggle" aria-label="Show ${escHtml(category.value)} in ${escHtml(sheet.name)}" data-sheet-id="${escHtml(sheet.id)}" data-category-value="${escHtml(category.value)}" ${category.visible !== false ? 'checked' : ''} ${mapIsReadOnly && !demoMode ? 'disabled' : ''} />
             <span class="legend-icon" style="background-color: ${categoryColor};"><i class="${escHtml(category.icon.fa)}"></i></span>
             <span class="legend-sheet-name">${escHtml(category.value)}</span>
             ${mappingToggleHtml}
@@ -10104,7 +10141,7 @@ const ALL_FA_ICONS = [
       <div class="legend-status-section" style="margin-top: 6px; padding-top: 6px; border-top: 1px solid #ddd;">
         <div class="legend-item">
           <label class="legend-checkbox-label" for="toggle-closed-incidents" title="Show or hide closed incidents">
-            <input type="checkbox" id="toggle-closed-incidents" ${showClosedIncidents ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
+            <input type="checkbox" id="toggle-closed-incidents" ${showClosedIncidents ? 'checked' : ''} ${mapIsReadOnly && !demoMode ? 'disabled' : ''} />
             ${closedLegendItemsHtml}
             <span>Closed</span>
           </label>
@@ -11867,9 +11904,14 @@ const ALL_FA_ICONS = [
     if (feature.type !== 'point') {
       layer = L.featureGroup([layer, iconLayer]);
     }
-    layer.on('click', function () {
-      openCustomFeatureEditor(feature.id);
-    });
+    if (demoMode) {
+      layer.bindPopup(`<strong>${escHtml(feature.label || 'Sample feature')}</strong>` +
+        (feature.description ? `<p>${escHtml(feature.description)}</p>` : ''));
+    } else {
+      layer.on('click', function () {
+        openCustomFeatureEditor(feature.id);
+      });
+    }
     if (feature.label) {
       layer.bindTooltip(escHtml(feature.label), {
         permanent: true,
@@ -12070,7 +12112,8 @@ const ALL_FA_ICONS = [
   }
 
   document.addEventListener('change', function (e) {
-    if (mapIsReadOnly && (e.target?.id === 'toggle-closed-incidents' || e.target?.dataset?.thirdPartyLayer)) {
+    if (mapIsReadOnly && (e.target?.dataset?.thirdPartyLayer ||
+        (!demoMode && e.target?.id === 'toggle-closed-incidents'))) {
       return;
     }
     if (e.target && e.target.id === 'toggle-closed-incidents') {
@@ -13328,14 +13371,15 @@ const ALL_FA_ICONS = [
   /**
    * Fetches and plots all configured sheets.
    *
-   * @pre Sheets with URLs are configured and the map is initialized.
+   * @param {boolean} [bundledDemo=false] Use only the rows embedded in the demo snapshot.
+   * @pre The map is initialized; sheets have URLs or, for the demo, validated bundled rows.
    * @post Resolves to a success result only when every configured sheet loads and plots successfully; otherwise returns the failure message.
    * @sideEffects Fetches sheet data, updates map markers, and reports status.
    * @throws This function reports fetch and plotting failures in its result rather than rejecting.
    */
-  async function fetchAndPlot() {
+  async function fetchAndPlot(bundledDemo = false) {
     reconcileSheetRefreshStates();
-    const validSheets = sheets.filter(s => s.rawUrl || s.csvUrl);
+    const validSheets = bundledDemo ? sheets : sheets.filter(s => s.rawUrl || s.csvUrl);
     if (validSheets.length === 0) return { success: true };
 
     try {
@@ -13344,7 +13388,10 @@ const ALL_FA_ICONS = [
       for (const sheet of validSheets) {
         try {
           if (!sheets.includes(sheet)) continue;
-          await refreshSheetData(sheet);
+          if (bundledDemo && !Array.isArray(sheet.importedRows)) {
+            throw new Error('Bundled sample rows are missing.');
+          }
+          await refreshSheetData(sheet, bundledDemo ? sheet.importedRows : undefined);
         } catch (sheetErr) {
           console.error(`Error fetching sheet "${sheet.name}":`, sheetErr);
           sheetErrors.push(`Could not load "${sheet.name}": ${sheetErr.message}`);
@@ -13356,7 +13403,7 @@ const ALL_FA_ICONS = [
       if (sheetErrors.length > 0) {
         return { success: false, message: sheetErrors.join(' ') };
       }
-      syncSharedMapAfterLocalChange('sheet-refresh');
+      if (!bundledDemo) syncSharedMapAfterLocalChange('sheet-refresh');
       return { success: true };
     } catch (err) {
       setStatus(`Error: ${err.message}`);
@@ -13369,6 +13416,7 @@ const ALL_FA_ICONS = [
    * Starts the initial sheet fetch and recurring refresh timer.
    *
    * @param {boolean} [resetSheetData=false] Discard the prior dataset when loading a map snapshot.
+   * @param {boolean} [bundledDemo=false] Plot bundled rows without network refresh or a timer.
    * @pre The map and its configured sheets are initialized.
    * @post Resolves to the result of the initial sheet fetch; subsequent fetches run at the configured polling interval
    *       while map setup is closed.
@@ -13376,14 +13424,14 @@ const ALL_FA_ICONS = [
    * Reconciles removed/replaced sources and replaces the polling timer.
    * @throws This function reports initial fetch failures in its result rather than rejecting.
    */
-  function startPolling(resetSheetData = false) {
+  function startPolling(resetSheetData = false, bundledDemo = false) {
     if (resetSheetData) {
       sheetRefreshStates.clear();
       clearMarkers();
     }
-    const initialFetch = fetchAndPlot();
+    const initialFetch = fetchAndPlot(bundledDemo);
     if (pollTimer !== null) clearInterval(pollTimer);
-    if (pollIntervalMs > 0) {
+    if (!bundledDemo && pollIntervalMs > 0) {
       pollTimer = setInterval(pollSheetsUnlessEditingSetup, pollIntervalMs);
     }
     return initialFetch;
@@ -16188,7 +16236,7 @@ const ALL_FA_ICONS = [
     sheetModal.classList.add('hidden');
     updateLegend();
     setStatus('');
-    const result = await startPolling(options.resetSheetData === true);
+    const result = await startPolling(options.resetSheetData === true, options.bundledDemo === true);
     if (!result.success) {
       sheetModal.classList.remove('hidden');
       showError(result.message);
@@ -16344,8 +16392,57 @@ const ALL_FA_ICONS = [
     }
   }
   thirdPartyLayers['Snowplow Status'].setRefreshInterval(pollIntervalMs);
+
+  /**
+   * Rejects a bundled demo snapshot unless it has a usable view and self-contained incident data.
+   * @param {object} snapshot Untrusted JSON in the map snapshot format.
+   * @throws {Error} If the demo would require live data, polling, or geocoding.
+   */
+  function validateDemoSnapshot(snapshot) {
+    const view = snapshot?.mapView;
+    if (!view || ![view.lat, view.lng, view.zoom].every(Number.isFinite) ||
+        !parseCoordinatePair(`${view.lat}, ${view.lng}`) ||
+        snapshot.pollIntervalMs !== 0 || snapshot.vectorLayers?.length ||
+        snapshot.enabledThirdPartyLayers?.length || !Array.isArray(snapshot.sheets) ||
+        snapshot.sheets.length === 0 || snapshot.sheets.some((sheet, index) => {
+          const normalized = validateImportedSheet(sheet, index, new Set());
+          if (normalized.importedRows.length < 2) return true;
+          resolveSheetColumnMapping(normalized, normalized.importedRows[0]);
+          const { address } = normalized.columnMapping;
+          return normalized.rawUrl || normalized.csvUrl || normalized.lastRowLinks.length ||
+            normalized.importedRows.slice(1).some(row => !parseCoordinatePair(row[address]));
+        })) {
+      throw new Error('The demo file must contain sample incidents with coordinates and no live sources.');
+    }
+  }
+
+  /**
+   * Loads the bundled snapshot into an isolated demo session.
+   * @pre The page is in demo mode and its map controls are initialized.
+   * @post Shows fictional incidents or keeps an exit available beside the load error.
+   */
+  async function loadDemoMap() {
+    const status = document.getElementById('demo-status');
+    status.textContent = 'Loading sample map...';
+    try {
+      const response = await fetch('assets/demo-map.json');
+      if (!response.ok) throw new Error(`HTTP ${response.status} loading sample data.`);
+      const snapshot = await response.json();
+      validateDemoSnapshot(snapshot);
+      disasterModesLoadPending = false;
+      await applyMapSnapshot(snapshot, { bundledDemo: true, skipSharedWrite: true, silent: true });
+      status.textContent = '';
+    } catch (error) {
+      console.error('Could not load the demo map:', error);
+      sheetModal.classList.add('hidden');
+      status.textContent = 'Could not load sample data. Reload to try again, or exit the demo.';
+    } finally {
+      disasterModesLoadPending = false;
+    }
+  }
+
   let shouldAutoLoadMapState = false;
-  const startupInitializationPromise = loadDisasterModes()
+  const startupInitializationPromise = demoMode ? loadDemoMap() : loadDisasterModes()
     .then(function () {
       shouldAutoLoadMapState = !presetEditorMode && !openedFromSharedMapUrl && (startupModeFromUrlIsValid ||
         !hasSavedSheetsState ||
@@ -16659,7 +16756,7 @@ const ALL_FA_ICONS = [
     customFeatures.push(feature);
     openCustomFeatureEditor(feature.id, layer);
   });
-  if (!fieldTeamMode && !presetEditorMode) {
+  if (!fieldTeamMode && !presetEditorMode && !demoMode) {
     loadCustomFeatures();
     renderAllCustomFeatures();
   }
@@ -17302,7 +17399,7 @@ const ALL_FA_ICONS = [
     });
   }
 
-  clearLegacyOAuthStorage();
+  if (!demoMode) clearLegacyOAuthStorage();
   updateSharedMapStatusLabel();
   updateMatchSourceMapButton();
   updateReadOnlyUI();

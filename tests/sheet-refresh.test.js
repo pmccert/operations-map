@@ -96,6 +96,7 @@ function harness({ fieldTeamMode = false } = {}) {
     mapInformationChanges: getNode('map-information-changes'),
     fieldTeamMode,
     presetEditorMode: false,
+    demoMode: false,
     fieldTeamStatus: getNode('fieldteam-status'),
     fieldTeamNotice: getNode('fieldteam-notice'),
     fieldTeamRefreshButton: element(),
