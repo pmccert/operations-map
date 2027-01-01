@@ -1919,6 +1919,17 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       border-radius: 5px;
       box-shadow: 0 2px 8px rgba(0,0,0,0.25);
     }
+    @media (max-width: 680px) {
+      .toolbar-menu-content {
+        box-sizing: border-box;
+        max-height: var(--toolbar-menu-max-height, none);
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+      }
+      body:has(.toolbar-menu[open]) #map-information-control {
+        z-index: 1000; /* Below the open menu so its bottom actions can be tapped. */
+      }
+    }
     .toolbar-menu-content .toolbar-btn,
     .toolbar-menu-content .toolbar-select {
       width: 100%;
@@ -9811,7 +9822,24 @@ const ALL_FA_ICONS = [
   const legendContent = document.getElementById('map-legend-box');
   const legendScroll = legendContent.parentElement;
   const mapAttribution = map.attributionControl.getContainer();
+  const mapLayout = document.getElementById('map-layout');
+  const mapToolbar = document.getElementById('toolbar');
+  const toolbarMenu = mapToolbar.querySelector('.toolbar-menu');
+  const toolbarMenuContent = toolbarMenu.querySelector('.toolbar-menu-content');
   let mapControlResizeFrame = null;
+
+  /**
+   * Fit the open phone menu between its actual top and the map layout's clipping edge.
+   * @pre The map layout and toolbar are initialized.
+   * @post Updates the menu's height limit on phones; leaves other layouts unchanged.
+   */
+  function resizeToolbarMenu() {
+    if (!toolbarMenu.open || !window.matchMedia(phoneMapQuery).matches ||
+        !toolbarMenuContent.getClientRects().length) return;
+    const bottom = mapLayout.getBoundingClientRect().bottom;
+    const top = toolbarMenuContent.getBoundingClientRect().top;
+    toolbarMenuContent.style.setProperty('--toolbar-menu-max-height', `${Math.max(0, Math.floor(bottom - top))}px`);
+  }
 
   /**
    * Allocate the space below the headings and above the map credits.
@@ -9855,8 +9883,8 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * Batch layout changes before measuring and resizing the scroll bodies.
-   * @post At most one resize of the list bodies is scheduled per frame.
+   * Batch layout changes before measuring and resizing the scrollable map controls.
+   * @post At most one resize of the controls is scheduled per frame.
    * @sideEffects Requests a frame unless one is already pending.
    */
   function scheduleMapControlListResize() {
@@ -9864,6 +9892,7 @@ const ALL_FA_ICONS = [
     mapControlResizeFrame = requestAnimationFrame(() => {
       mapControlResizeFrame = null;
       resizeMapControlLists();
+      resizeToolbarMenu();
     });
   }
 
@@ -9877,6 +9906,7 @@ const ALL_FA_ICONS = [
   });
   // Observe the unclipped contents so refreshes can resize an already full list.
   for (const element of [
+    mapLayout, mapToolbar, toolbarMenu,
     map.getContainer(), mapAttribution, baseLayerContainer,
     thirdPartyDetails, thirdPartyScrollContent, legendDetails, legendContent
   ]) {
@@ -9884,6 +9914,7 @@ const ALL_FA_ICONS = [
   }
   legendDetails.addEventListener('toggle', scheduleMapControlListResize);
   thirdPartyDetails.addEventListener('toggle', scheduleMapControlListResize);
+  toolbarMenu.addEventListener('toggle', scheduleMapControlListResize);
 
   const hiddenThirdPartyRamps = new Set(
     Object.values(thirdPartyLayers)

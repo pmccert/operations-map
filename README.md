@@ -402,7 +402,8 @@ sheet, and all row field values.
 12. Use **Manage Sheets** in the top-left **Map Actions** menu at any time to edit
      sheet URLs, column mappings, icons, and colors. Click a sheet's icon to
      reopen its appearance dialog. On phones, open **Map Actions** with the
-     hamburger button next to the address search bar.
+     hamburger button next to the address search bar. Scroll inside the menu
+     if it does not fit on the screen.
 13. Use **Save Map File** to export the current configuration and loaded data. Use
     **Load Map File** in another browser to restore it; the imported snapshot is
     displayed first and then normal sheet refresh resumes.
