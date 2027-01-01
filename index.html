@@ -4910,7 +4910,8 @@ const ALL_FA_ICONS = [
       ? feature.properties
       : {};
     const attributes = Object.entries(properties)
-      .filter(([, value]) => value !== null && value !== undefined && typeof value !== 'object' && String(value).trim() !== '');
+      .filter(([, value]) => value !== null && value !== undefined && typeof value !== 'object' &&
+        (showKmlFields || String(value).trim() !== ''));
     if (showKmlFields) {
       const rows = [...attributes, ...(feature?.kmlFields ?? [])]
         .map(([key, value]) => `<br><strong>${escHtml(key)}:</strong> <span>${escHtml(value)}</span>`)
@@ -4993,8 +4994,9 @@ const ALL_FA_ICONS = [
    *
    * @param {string} text Untrusted KML XML, with the OGC KML namespace or no namespace.
    * @returns {object} A non-empty FeatureCollection with 2D coordinates in longitude/latitude
-   *                   order. Names and descriptions are plain strings; extended data is an ordered
-   *                   list of label/value pairs in `kmlFields`, preserving duplicates and blanks.
+   *                   order. Present names and descriptions are plain strings, including blanks;
+   *                   absent elements are omitted. Extended data is an ordered list of label/value
+   *                   pairs in `kmlFields`, preserving duplicates and blanks.
    *                   Styles and links are not loaded.
    * @sideEffects None. The parsed document stays detached and no referenced resources are loaded.
    * @throws {Error} On invalid XML, invalid supported geometry, or no supported Placemark geometry.
@@ -5080,6 +5082,11 @@ const ALL_FA_ICONS = [
         }
       }
       if (!geometries.length) continue;
+      const properties = {};
+      for (const key of ['name', 'description']) {
+        const field = first(placemark, key);
+        if (field) properties[key] = field.textContent;
+      }
       const kmlFields = [];
       for (const extendedData of children(placemark, 'ExtendedData')) {
         for (const field of children(extendedData)) {
@@ -5096,10 +5103,7 @@ const ALL_FA_ICONS = [
       }
       features.push({
         type: 'Feature',
-        properties: {
-          name: first(placemark, 'name')?.textContent ?? '',
-          description: first(placemark, 'description')?.textContent ?? ''
-        },
+        properties,
         geometry: geometries.length === 1 ? geometries[0] : { type: 'GeometryCollection', geometries },
         kmlFields
       });

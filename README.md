@@ -290,10 +290,10 @@ publicly accessible Google Sheet.
   layers appear in the legend (not the third-party layers menu), where they can
   be hidden or reloaded. My Maps and KML support points, lines, and polygons
   (including holes) and use the app's layer styles. Click a feature to see its
-  name, description, and all exported fields as text. My Maps links load the
-  entire map as one layer, not as separate folder toggles. If a public My Maps
-  link cannot be loaded, export the entire map as plain KML (not KMZ or a
-  network link), then add the `.kml` URL from a host that permits browser
+  exported name, description, and data fields as text, including blank values.
+  My Maps links load the entire map as one layer, not as separate folder toggles.
+  If a public My Maps link cannot be loaded, export the entire map as plain KML
+  (not KMZ or a network link), then add the `.kml` URL from a host that permits browser
   cross-origin requests (CORS). Only publish exports intended to be public.
   Private My Maps links, local uploads, KMZ, KML network links, and embedded
   overlays are not supported. Vector sources are checked before they are added: if

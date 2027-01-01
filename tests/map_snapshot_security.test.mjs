@@ -414,7 +414,11 @@ test('KML fetch converts Placemark geometry, ignores linked layers, and keeps po
     element('MultiGeometry', [point, element('MultiGeometry', [line, polygon])])
   ]);
   const root = element('kml', []);
-  root.getElementsByTagNameNS = () => [placemark];
+  root.getElementsByTagNameNS = () => [
+    placemark,
+    element('Placemark', [element('name', ''), element('description', '  '), point]),
+    element('Placemark', [point])
+  ];
   const document = { documentElement: root, getElementsByTagNameNS: () => [] };
   c.DOMParser = class { parseFromString() { return document; } };
   const url = 'https://example.test/closures.kml';
@@ -427,7 +431,7 @@ test('KML fetch converts Placemark geometry, ignores linked layers, and keeps po
   };
   const data = await c.fetchVectorLayerGeoJson({ url, sourceType: 'kml' });
   assert.deepEqual(requests, [url]);
-  const [feature] = plain(data.features);
+  const [feature, blankFields, missingFields] = plain(data.features);
   assert.deepEqual(feature.geometry, { type: 'GeometryCollection', geometries: [
     { type: 'Point', coordinates: [-119.15, 34.85] },
     { type: 'LineString', coordinates: [[-119.15, 34.85], [-119.14, 34.86]] },
@@ -445,10 +449,15 @@ test('KML fetch converts Placemark geometry, ignores linked layers, and keeps po
   assert.match(popup, /Field 24:<\/strong> <span>24<\/span>/);
   assert.match(popup, /<\/strong> <span><\/span>/);
   assert.ok(!popup.includes('<img'));
+  const blankPopup = c.vectorFeaturePopupHtml('Closures', blankFields, true);
+  assert.match(blankPopup, /<strong>name:<\/strong> <span><\/span>/);
+  assert.match(blankPopup, /<strong>description:<\/strong> <span> {2}<\/span>/);
+  assert.doesNotMatch(c.vectorFeaturePopupHtml('Closures', missingFields, true), /<strong>(?:name|description):/);
   const unrelatedPopup = c.vectorFeaturePopupHtml('Other source', {
-    properties: Object.fromEntries(feature.kmlFields.slice(3)), kmlFields: feature.kmlFields
+    properties: { ...blankFields.properties, ...Object.fromEntries(feature.kmlFields.slice(3)) },
+    kmlFields: feature.kmlFields
   });
-  assert.doesNotMatch(unrelatedPopup, /Field 24/);
+  assert.doesNotMatch(unrelatedPopup, /Field 24|<strong>(?:name|description):/);
 
   const myMaps = c.detectDataSourceUrl('https://www.google.com/maps/d/edit?mid=map_123-abc&lid=ignored');
   const entry = { url: myMaps.url, sourceType: myMaps.kind };
@@ -461,6 +470,7 @@ test('KML fetch converts Placemark geometry, ignores linked layers, and keeps po
 
   point.children[0].textContent = ',34.85';
   assert.throws(() => c.parseKmlGeoJson(''), /invalid coordinates/);
+  root.getElementsByTagNameNS = () => [placemark];
   placemark.children = [element('Model', [element('href', 'https://example.test/model')])];
   assert.throws(() => c.parseKmlGeoJson(''), /no supported points, lines, or polygons/);
   document.getElementsByTagNameNS = () => [element('parsererror', '')];
