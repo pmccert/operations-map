@@ -1,0 +1,63 @@
+{
+  "format": "pmc-cert-map",
+  "version": 2,
+  "pollIntervalMs": 0,
+  "mapView": { "lat": 34.849, "lng": -119.165, "zoom": 14 },
+  "baseLayer": "OpenStreetMap",
+  "enabledThirdPartyLayers": [],
+  "showClosedIncidents": false,
+  "customFeatures": [
+    {
+      "id": "demo-staging",
+      "type": "point",
+      "coordinates": [34.8515, -119.1665],
+      "label": "Volunteer staging area",
+      "description": "Fictional exercise location for checking in before assignments.",
+      "color": "#285A92",
+      "icon": { "fa": "fa-solid fa-flag", "label": "Flag" }
+    },
+    {
+      "id": "demo-perimeter",
+      "type": "polygon",
+      "coordinates": [[34.8487, -119.172], [34.8501, -119.1707], [34.8491, -119.1689], [34.8478, -119.1705]],
+      "label": "Storm damage survey area",
+      "description": "Fictional exercise boundary. No real closure or restriction is implied.",
+      "color": "#7552A3"
+    }
+  ],
+  "sheets": [
+    {
+      "id": "sheet_1",
+      "name": "Sample incidents",
+      "rawUrl": "",
+      "columnMapping": { "address": 0, "status": 1, "label": 2, "category": 3 },
+      "closedStatusValues": ["closed"],
+      "color": "#A33D32",
+      "icon": { "fa": "fa-solid fa-triangle-exclamation", "label": "Incident" },
+      "categoryOptions": [
+        { "value": "Road access", "color": "#A33D32", "icon": { "fa": "fa-solid fa-road", "label": "Road" } },
+        { "value": "Facilities", "color": "#285A92", "icon": { "fa": "fa-solid fa-building", "label": "Building" } }
+      ],
+      "rows": [
+        ["Location", "Status", "Incident", "Category", "Exercise notes"],
+        ["34.8504, -119.1683", "Open", "Tree blocking a travel lane", "Road access", "One lane remains open in this exercise."],
+        ["34.8479, -119.1638", "In progress", "Standing water on roadway", "Road access", "A fictional crew is checking drainage."],
+        ["34.8507, -119.1618", "Open", "Power outage at a meeting hall", "Facilities", "Backup lighting is available in this exercise."],
+        ["34.8478, -119.1674", "Closed", "Debris cleared from an access road", "Road access", "Turn on Closed in the legend to see this example."]
+      ]
+    },
+    {
+      "id": "sheet_2",
+      "name": "Sample resources",
+      "rawUrl": "",
+      "columnMapping": { "address": 0, "status": null, "label": 1 },
+      "color": "#23664C",
+      "icon": { "fa": "fa-solid fa-circle-info", "label": "Information" },
+      "rows": [
+        ["Location", "Resource", "Exercise notes"],
+        ["34.8493, -119.1646", "Community information point", "Fictional location for exercise updates."],
+        ["34.8488, -119.1609", "Supply pickup point", "Fictional location for water and other supplies."]
+      ]
+    }
+  ]
+}
