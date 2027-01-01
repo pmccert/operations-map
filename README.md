@@ -139,7 +139,9 @@ publicly accessible Google Sheet.
   closed color and includes a checkbox to show or hide closed incidents.
   Use the chevrons by **Third-party layers** and **Legend** to collapse either list
   independently. The basemap selector and active map layers are unaffected.
-  Both lists are expanded on reload wherever they are available.
+  On narrow screens, the main map starts with the legend collapsed so more of
+  the map is visible. The legend starts expanded on wider screens, and the
+  third-party layers list starts expanded wherever it is available.
   Long lists scroll above the map credits. When both lists need to scroll,
   **Legend** gets more space. Use the chevron beside a sheet with categories,
   a category with color mappings, or a third-party layer with a color ramp to
@@ -406,7 +408,9 @@ sheet, and all row field values.
 11. Right-click anywhere on the map and click **Copy coordinates** to copy the latitude/longitude pair.
 12. Use **Manage Sheets** in the top-left **Map Actions** menu at any time to edit
      sheet URLs, column mappings, icons, and colors. Click a sheet's icon to
-     reopen its appearance dialog.
+     reopen its appearance dialog. On phones, open **Map Actions** with the
+     hamburger button next to the address search bar. Scroll inside the menu
+     if it does not fit on the screen.
 13. Use **Save Map File** to export the current configuration and loaded data. Use
     **Load Map File** in another browser to restore it; the imported snapshot is
     displayed first and then normal sheet refresh resumes.

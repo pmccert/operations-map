@@ -433,9 +433,10 @@ test('cached rows are not applied after a tracked sheet source changes', async (
   assert.equal(h.calls.length, 2);
 });
 
-test('shared-map toolbar offsets include warning height once', () => {
+test('shared-map toolbar follows the warning in flow on narrow screens and offsets on desktop', () => {
   assert.match(html, /body\.shared-map-active #toolbar \{ top: calc\(62px \+ var\(--sheet-warning-height, 0px\)\); \}/);
-  assert.match(html, /body\.shared-map-active #toolbar \{ top: calc\(102px \+ var\(--sheet-warning-height, 0px\)\); \}/);
+  assert.match(html, /@media \(max-width: 680px\) \{[^}]*\}\s*#toolbar,\s*body\.shared-map-active #toolbar \{\s*position: relative;\s*top: auto;/);
+  assert.match(html, /<div id="map-layout"[^>]*>[\s\S]*?<div id="shared-map-mode-banner"[\s\S]*?<div id="sheet-data-warning"[\s\S]*?<div id="toolbar">[\s\S]*?<div id="map"><\/div>\s*<\/div>/);
   assert.match(declaration('updateSheetFreshnessUI'), /setProperty\('--sheet-warning-height', `\$\{height\}px`\)/);
 });
 
