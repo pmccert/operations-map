@@ -1807,8 +1807,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
     @media (max-width: 680px) {
       #shared-map-mode-banner {
-        flex-basis: 92px;
-        height: 92px;
+        flex: none;
+        height: auto;
+        min-height: 52px;
         padding: 8px 12px;
       }
     }
@@ -1822,7 +1823,39 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
     body.shared-map-active #toolbar { top: calc(62px + var(--sheet-warning-height, 0px)); }
     @media (max-width: 680px) {
-      body.shared-map-active #toolbar { top: calc(102px + var(--sheet-warning-height, 0px)); }
+      body:not(.field-team-mode, .preset-editor-mode) #map-layout {
+        width: 100%;
+        height: 100dvh;
+      }
+      #toolbar,
+      body.shared-map-active #toolbar {
+        position: relative;
+        top: auto;
+        left: auto;
+        flex: none;
+        display: grid;
+        grid-template-columns: auto minmax(0, 346px);
+        align-items: center;
+        gap: 4px 8px;
+        padding: 8px 10px;
+        background: #f8f9fa;
+      }
+      .toolbar-menu-trigger {
+        min-height: 44px;
+      }
+      .toolbar-menu-label {
+        display: none;
+      }
+      #toolbar .location-search-form {
+        margin-top: 0;
+      }
+      #toolbar .location-search-input {
+        flex: 1;
+      }
+      #toolbar .location-search-status {
+        grid-column: 2;
+        max-width: none;
+      }
     }
     .toolbar-menu {
       position: relative;
@@ -1885,6 +1918,17 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       border: 1px solid #aaa;
       border-radius: 5px;
       box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+    }
+    @media (max-width: 680px) {
+      .toolbar-menu-content {
+        box-sizing: border-box;
+        max-height: var(--toolbar-menu-max-height, none);
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+      }
+      body:has(.toolbar-menu[open]) #map-information-control {
+        z-index: 1000; /* Below the open menu so its bottom actions can be tapped. */
+      }
     }
     .toolbar-menu-content .toolbar-btn,
     .toolbar-menu-content .toolbar-select {
@@ -2341,6 +2385,19 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       color: #444;
       line-height: 1.2;
     }
+    @media (max-width: 680px) {
+      body:not(.field-team-mode, .preset-editor-mode) .map-disclosure > summary {
+        min-height: 44px;
+      }
+      body:not(.field-team-mode, .preset-editor-mode) .map-legend .legend-sheet-name {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      body:not(.field-team-mode, .preset-editor-mode) .map-legend .sheet-open-link {
+        min-width: 44px;
+        min-height: 44px;
+      }
+    }
     .leaflet-control-layers .fire-layer-control-label,
     .leaflet-control-layers .third-party-metadata-row {
       display: flex;
@@ -2791,13 +2848,10 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     <div class="sheet-freshness-messages"></div>
     <p>Use Refresh All or a sheet's Refresh button to try again. Automatic refresh retries when enabled.</p>
   </div>
-  <div id="map"></div>
-</div>
-
 <!-- Toolbar -->
 <div id="toolbar">
   <details class="toolbar-menu">
-    <summary class="toolbar-btn toolbar-menu-trigger" title="Open map actions"><i class="fa-solid fa-bars"></i> Map Actions</summary>
+    <summary class="toolbar-btn toolbar-menu-trigger" aria-label="Map Actions" title="Open map actions"><i class="fa-solid fa-bars" aria-hidden="true"></i><span class="toolbar-menu-label">Map Actions</span></summary>
     <div class="toolbar-menu-content">
       <button type="button" class="toolbar-btn" id="btn-change-sheet" title="Change / Manage Sheets"><i class="fa-solid fa-layer-group"></i> Manage Sheets</button>
       <a href="fieldteam/" class="toolbar-btn" title="Open the mobile field-team incident page"><i class="fa-solid fa-people-group" aria-hidden="true"></i> Field Team View</a>
@@ -2840,6 +2894,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     <ul id="location-search-suggestions" class="location-search-suggestions" role="listbox" hidden></ul>
   </form>
   <div id="location-search-status" class="location-search-status" role="status" aria-live="polite"></div>
+</div>
+  <div id="map"></div>
 </div>
 
 <!-- Status bar -->
@@ -9797,13 +9853,15 @@ const ALL_FA_ICONS = [
 
   // ── Legend control ───────────────────────────────────────────────────────────
 
+  const phoneMapQuery = '(max-width: 680px)'; // Match the narrow map layout breakpoint.
   const legendControl = L.control({ position: 'topright' });
   /**
-   * Wrap the rendered legend items in an initially open disclosure.
+   * Wrap the legend in a disclosure, initially closed on narrow main maps.
    * @returns {HTMLDetailsElement} The Leaflet control with a stable heading and render target.
    */
   legendControl.onAdd = function () {
     const details = createMapDisclosure('Legend');
+    details.open = fieldTeamMode || presetEditorMode || !window.matchMedia(phoneMapQuery).matches;
     details.classList.add('map-legend');
     const scroll = L.DomUtil.create('div', 'map-control-scroll', details);
     scroll.setAttribute('role', 'group');
@@ -9818,7 +9876,24 @@ const ALL_FA_ICONS = [
   const legendContent = document.getElementById('map-legend-box');
   const legendScroll = legendContent.parentElement;
   const mapAttribution = map.attributionControl.getContainer();
+  const mapLayout = document.getElementById('map-layout');
+  const mapToolbar = document.getElementById('toolbar');
+  const toolbarMenu = mapToolbar.querySelector('.toolbar-menu');
+  const toolbarMenuContent = toolbarMenu.querySelector('.toolbar-menu-content');
   let mapControlResizeFrame = null;
+
+  /**
+   * Fit the open phone menu between its actual top and the map layout's clipping edge.
+   * @pre The map layout and toolbar are initialized.
+   * @post Updates the menu's height limit on phones; leaves other layouts unchanged.
+   */
+  function resizeToolbarMenu() {
+    if (!toolbarMenu.open || !window.matchMedia(phoneMapQuery).matches ||
+        !toolbarMenuContent.getClientRects().length) return;
+    const bottom = mapLayout.getBoundingClientRect().bottom;
+    const top = toolbarMenuContent.getBoundingClientRect().top;
+    toolbarMenuContent.style.setProperty('--toolbar-menu-max-height', `${Math.max(0, Math.floor(bottom - top))}px`);
+  }
 
   /**
    * Allocate the space below the headings and above the map credits.
@@ -9862,8 +9937,8 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * Batch layout changes before measuring and resizing the scroll bodies.
-   * @post At most one resize of the list bodies is scheduled per frame.
+   * Batch layout changes before measuring and resizing the scrollable map controls.
+   * @post At most one resize of the controls is scheduled per frame.
    * @sideEffects Requests a frame unless one is already pending.
    */
   function scheduleMapControlListResize() {
@@ -9871,12 +9946,21 @@ const ALL_FA_ICONS = [
     mapControlResizeFrame = requestAnimationFrame(() => {
       mapControlResizeFrame = null;
       resizeMapControlLists();
+      resizeToolbarMenu();
     });
   }
 
-  const mapControlResizeObserver = new ResizeObserver(scheduleMapControlListResize);
+  const mapControlResizeObserver = new ResizeObserver(entries => {
+    if (!fieldTeamMode && !presetEditorMode &&
+        entries.some(entry => entry.target === map.getContainer())) {
+      // Preserve the map center when the in-flow toolbar changes height.
+      map.invalidateSize({ debounceMoveend: true });
+    }
+    scheduleMapControlListResize();
+  });
   // Observe the unclipped contents so refreshes can resize an already full list.
   for (const element of [
+    mapLayout, mapToolbar, toolbarMenu,
     map.getContainer(), mapAttribution, baseLayerContainer,
     thirdPartyDetails, thirdPartyScrollContent, legendDetails, legendContent
   ]) {
@@ -9884,6 +9968,7 @@ const ALL_FA_ICONS = [
   }
   legendDetails.addEventListener('toggle', scheduleMapControlListResize);
   thirdPartyDetails.addEventListener('toggle', scheduleMapControlListResize);
+  toolbarMenu.addEventListener('toggle', scheduleMapControlListResize);
 
   const hiddenThirdPartyRamps = new Set(
     Object.values(thirdPartyLayers)
