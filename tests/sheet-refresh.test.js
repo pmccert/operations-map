@@ -178,8 +178,8 @@ function harness({ fieldTeamMode = false } = {}) {
     'updatePollInterval', 'setStatus', 'cancelSheetModal', 'clearMarkers',
     'summarizeMapSheetData', 'updateMapSheetInformation',
     'copySheetRows', 'changeLogDisplayValue', 'mapChangeRowKey', 'describeMapChangeRow',
-    'updateMapChangeLogUI', 'recordMapSheetChanges', 'updateMapSheetChangeBaseline'
-    , 'severityColor', 'mixHexColors', 'normalizeHexColor'
+    'updateMapChangeLogUI', 'groupMapChangeRows', 'recordMapSheetChanges', 'compareMapChangeFields',
+    'updateMapSheetChangeBaseline', 'severityColor', 'mixHexColors', 'normalizeHexColor'
   ];
   vm.runInContext(names.map(declaration).join('\n'), context);
   const addSheet = (id, name = id) => {
@@ -322,9 +322,34 @@ test('live refresh logs field changes after a first-fetch baseline', async () =>
   await h.app.fetchAndPlotSheet('a');
   assert.equal(h.app.mapChangeLog.length, 1);
   assert.equal(h.app.mapChangeLog[0].kind, 'severity');
+  assert.notEqual(h.app.mapChangeLog[0].oldColor, h.app.mapChangeLog[0].newColor);
   assert.match(h.app.mapChangeLog[0].text, /Address X — 34\.80, -119\.15.*Status changed/);
   assert.doesNotMatch(h.app.mapChangeLog[0].text, /\b1\b|\b2\b/);
   assert.equal(h.node('map-information-changes').textContent, '1 map change');
+});
+
+test('change log distinguishes titled incidents at the same address after reordering', async () => {
+  const h = harness();
+  h.addSheet('a', 'Incidents');
+  const header = rows()[0];
+  const location = '34.80, -119.15';
+  h.responses.set('a', [header, [location, 'open', 'Tree'], [location, 'open', 'Power']]);
+  await h.app.fetchAndPlotSheet('a');
+  h.responses.set('a', [header, [location, 'open', 'Power'], [location, 'closed', 'Tree']]);
+  await h.app.fetchAndPlotSheet('a');
+  assert.equal(h.app.mapChangeLog.length, 1);
+  assert.match(h.app.mapChangeLog[0].text, /Tree.*Status changed from open to closed/);
+});
+
+test('a changed sheet header does not turn column moves into incident edits', async () => {
+  const h = harness();
+  h.addSheet('a');
+  const location = '34.80, -119.15';
+  h.responses.set('a', [['Location', 'Status', 'Label'], [location, 'open', 'Tree']]);
+  await h.app.fetchAndPlotSheet('a');
+  h.responses.set('a', [['Location', 'Label', 'Status'], [location, 'Tree', 'open']]);
+  await h.app.fetchAndPlotSheet('a');
+  assert.equal(h.app.mapChangeLog.length, 0);
 });
 
 test('cached replot preserves stale state, time, and existing visibility rules', async () => {

@@ -2855,7 +2855,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       <p><strong>Map information</strong></p>
       <p>Zoom: <span id="map-information-zoom"></span> · Last live update: <span id="map-information-time">Not yet available</span></p>
       <p id="map-information-count">No incident data loaded.</p>
-      <button id="map-information-changes" class="hidden" type="button">0 map changes</button>
+      <button id="map-information-changes" type="button">Map changes</button>
       <button id="map-information-unmatched" class="hidden" type="button"></button>
       <p id="map-information-warning"></p>
       <p id="map-information-shared"></p>
@@ -5780,15 +5780,30 @@ const ALL_FA_ICONS = [
    * Updates the visible count and modal button for session-only map changes.
    *
    * @pre The map-information change button exists when the normal app UI is loaded.
-   * @post Shows a change count for non-empty logs and hides the button for an empty log.
-   * @sideEffects Updates button text and visibility.
+   * @post Keeps the log accessible and shows a count when entries exist.
+   * @sideEffects Updates button text.
    * @throws {Error} Never throws; missing optional UI is left unchanged.
    */
   function updateMapChangeLogUI() {
     if (!mapInformationChanges) return;
     const count = mapChangeLog.length;
-    mapInformationChanges.classList.toggle('hidden', count === 0);
-    mapInformationChanges.textContent = `${count} map change${count === 1 ? '' : 's'}`;
+    mapInformationChanges.textContent = count ? `${count} map change${count === 1 ? '' : 's'}` : 'Map changes';
+  }
+
+  /**
+   * Groups rows by address (or their fallback row key) without dropping duplicate addresses.
+   * @pre rows contains data rows under the given sheet's column mapping.
+   * @post Returns each row with its original index, grouped in sheet order.
+   */
+  function groupMapChangeRows(sheet, rows) {
+    const groups = new Map();
+    rows.forEach((row, index) => {
+      if (!Array.isArray(row) || !row.some(value => String(value ?? '').trim())) return;
+      const key = mapChangeRowKey(sheet, row, index);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ row, index });
+    });
+    return groups;
   }
 
   /**
@@ -5800,7 +5815,7 @@ const ALL_FA_ICONS = [
    * @param {number} timestamp Positive epoch-millisecond timestamp for the refresh.
    * @returns {number} Number of change entries added.
    * @pre Sheet and rows are valid in-memory map data; timestamp is finite.
-   * @post Adds newest-first entries to the bounded session log and copies the next snapshot as the baseline.
+   * @post Adds newest-first entries to the bounded session log.
    * @sideEffects Mutates mapChangeLog and updates the Map information button.
    * @throws {Error} Throws only for malformed required sheet or timestamp state.
    */
@@ -5811,79 +5826,77 @@ const ALL_FA_ICONS = [
     if (!Number.isFinite(timestamp)) throw new TypeError('Map change logging requires a finite timestamp.');
     if (!Array.isArray(previousRows) || !Array.isArray(nextRows)) return 0;
 
-    const before = previousRows.slice(1).filter(row => Array.isArray(row));
-    const after = nextRows.slice(1).filter(row => Array.isArray(row));
     const oldHeader = Array.isArray(previousRows[0]) ? previousRows[0] : [];
     const newHeader = Array.isArray(nextRows[0]) ? nextRows[0] : [];
-    const oldByKey = new Map();
-    const newByKey = new Map();
-    before.forEach((row, index) => oldByKey.set(mapChangeRowKey(sheet, row, index), { row, index }));
-    after.forEach((row, index) => newByKey.set(mapChangeRowKey(sheet, row, index), { row, index }));
+    // A changed schema is a new baseline; positional comparisons would mislabel changes.
+    if (oldHeader.length !== newHeader.length ||
+        oldHeader.some((header, index) => header !== newHeader[index])) {
+      if (previousRows.length && nextRows.length) return 0;
+    }
+    const oldByKey = groupMapChangeRows(sheet, previousRows.slice(1));
+    const newByKey = groupMapChangeRows(sheet, nextRows.slice(1));
 
     const added = [];
-    const timestampText = timestamp;
-    const beforeKeys = new Set(oldByKey.keys());
-    const afterKeys = new Set(newByKey.keys());
-    for (const [key, newEntry] of newByKey) {
-      if (!beforeKeys.has(key)) {
-        const description = describeMapChangeRow(sheet, newEntry.row, newEntry.index + 1);
-        added.push({
-          timestamp: timestampText,
-          text: `${sheet.name}: added ${description}`
-        });
-      }
-    }
-    for (const [key, oldEntry] of oldByKey) {
-      if (!afterKeys.has(key)) {
-        const description = describeMapChangeRow(sheet, oldEntry.row, oldEntry.index + 1);
-        added.push({
-          timestamp: timestampText,
-          text: `${sheet.name}: removed ${description}`
-        });
-      }
-    }
-
-    for (const [key, oldEntry] of oldByKey) {
-      const newEntry = newByKey.get(key);
-      if (!newEntry) continue;
-      const maxColumns = Math.max(oldEntry.row.length, newEntry.row.length);
-      for (let columnIndex = 0; columnIndex < maxColumns; columnIndex++) {
-        const oldValue = oldEntry.row[columnIndex];
-        const newValue = newEntry.row[columnIndex];
-        if (String(oldValue ?? '') === String(newValue ?? '')) continue;
-        const header = newHeader[columnIndex] || oldHeader[columnIndex] || `Column ${colLetter(columnIndex)}`;
-        const subject = describeMapChangeRow(sheet, newEntry.row, newEntry.index + 1);
-        const severityColumn = sheet.columnMapping && sheet.columnMapping.severity;
-        if (sheet.severityEnabled === true && severityColumn === columnIndex) {
-          const oldLevel = severityColor(sheet, oldValue);
-          const newLevel = severityColor(sheet, newValue);
-          added.push({
-            timestamp: timestampText,
-            kind: 'severity',
-            text: `${subject} in ${sheet.name}: Status changed`,
-            oldColor: oldLevel || normalizeHexColor(sheet.color) || '#7f8c8d',
-            newColor: newLevel || normalizeHexColor(sheet.color) || '#7f8c8d',
-            iconClass: sheet.icon && typeof sheet.icon.fa === 'string'
-              ? sheet.icon.fa
-              : 'fa-solid fa-location-dot'
-          });
+    for (const key of new Set([...oldByKey.keys(), ...newByKey.keys()])) {
+      const before = oldByKey.get(key) || [];
+      const after = (newByKey.get(key) || []).slice();
+      const duplicate = before.length > 1 || after.length > 1;
+      const titleColumn = sheet.columnMapping?.label;
+      for (const oldEntry of before) {
+        const match = duplicate
+          ? after.findIndex(entry => entry.row[titleColumn] === oldEntry.row[titleColumn])
+          : after.length ? 0 : -1;
+        if (match < 0) {
+          added.push({ timestamp, text: `${sheet.name}: removed ${describeMapChangeRow(sheet, oldEntry.row, oldEntry.index + 1)}` });
           continue;
         }
-        added.push({
-          timestamp: timestampText,
-          text: `${subject} in ${sheet.name}: ${header} changed from ${changeLogDisplayValue(oldValue)} to ${changeLogDisplayValue(newValue)}`
-        });
+        const [newEntry] = after.splice(match, 1);
+        added.push(...compareMapChangeFields(sheet, oldEntry, newEntry, oldHeader, newHeader, timestamp));
+      }
+      for (const entry of after) {
+        added.push({ timestamp, text: `${sheet.name}: added ${describeMapChangeRow(sheet, entry.row, entry.index + 1)}` });
       }
     }
 
-    for (const entry of added) {
-      mapChangeLog.unshift(entry);
-    }
-    if (mapChangeLog.length > CHANGE_LOG_LIMIT) {
-      mapChangeLog.splice(CHANGE_LOG_LIMIT);
-    }
+    const retained = added.slice(-CHANGE_LOG_LIMIT).reverse();
+    mapChangeLog.splice(0, 0, ...retained);
+    mapChangeLog.splice(CHANGE_LOG_LIMIT);
     updateMapChangeLogUI();
     return added.length;
+  }
+
+  /**
+   * Compares matched rows using the current sheet's column mapping.
+   * @pre Entries contain row arrays and their original indexes; headers are compatible or absent.
+   * @post Returns timestamped entries for changed cells, without mutating the rows or log.
+   */
+  function compareMapChangeFields(sheet, oldEntry, newEntry, oldHeader, newHeader, timestamp) {
+    const added = [];
+    const maxColumns = Math.max(oldEntry.row.length, newEntry.row.length);
+    const subject = describeMapChangeRow(sheet, newEntry.row, newEntry.index + 1);
+    for (let columnIndex = 0; columnIndex < maxColumns; columnIndex++) {
+      const oldValue = oldEntry.row[columnIndex];
+      const newValue = newEntry.row[columnIndex];
+      if (String(oldValue ?? '').trim() === String(newValue ?? '').trim()) continue;
+      if (sheet.columnMapping?.severity === columnIndex) {
+        const oldLevel = severityColor(sheet, oldValue);
+        const newLevel = severityColor(sheet, newValue);
+        const baseColor = normalizeHexColor(sheet.color) || '#7f8c8d';
+        added.push({
+          timestamp, kind: 'severity', text: `${subject} in ${sheet.name}: Status changed`,
+          oldColor: oldLevel || baseColor,
+          newColor: newLevel || baseColor,
+          iconClass: sheet.icon?.fa || 'fa-solid fa-location-dot'
+        });
+        continue;
+      }
+      const header = newHeader[columnIndex] || oldHeader[columnIndex] || `Column ${colLetter(columnIndex)}`;
+      added.push({
+        timestamp,
+        text: `${subject} in ${sheet.name}: ${header} changed from ${changeLogDisplayValue(oldValue)} to ${changeLogDisplayValue(newValue)}`
+      });
+    }
+    return added;
   }
 
   /**
@@ -5937,13 +5950,14 @@ const ALL_FA_ICONS = [
         const time = new Date(entry.timestamp);
         const timeText = Number.isFinite(time.getTime()) ? time.toLocaleString() : 'Unknown date and time';
         item.append(document.createTextNode(`${timeText} — `));
+        item.append(document.createTextNode(entry.text));
         if (entry.kind === 'severity') {
-          item.append(document.createTextNode(entry.text.replace(/ Status changed$/, '')));
-          item.append(document.createTextNode(': Status changed '));
+          item.append(document.createTextNode(' '));
           const oldIcon = document.createElement('span');
           oldIcon.className = 'change-log-status-icon';
           oldIcon.style.backgroundColor = entry.oldColor;
           oldIcon.title = 'Previous status';
+          oldIcon.setAttribute('role', 'img');
           oldIcon.setAttribute('aria-label', 'Previous status');
           const oldGlyph = document.createElement('i');
           oldGlyph.className = entry.iconClass;
@@ -5954,14 +5968,13 @@ const ALL_FA_ICONS = [
           newIcon.className = 'change-log-status-icon';
           newIcon.style.backgroundColor = entry.newColor;
           newIcon.title = 'New status';
+          newIcon.setAttribute('role', 'img');
           newIcon.setAttribute('aria-label', 'New status');
           const newGlyph = document.createElement('i');
           newGlyph.className = entry.iconClass;
           newGlyph.setAttribute('aria-hidden', 'true');
           newIcon.appendChild(newGlyph);
           item.append(oldIcon, arrow, newIcon);
-        } else {
-          item.append(document.createTextNode(entry.text));
         }
         changeLogList.appendChild(item);
       });
@@ -9113,13 +9126,21 @@ const ALL_FA_ICONS = [
       throw new Error(`Unsupported map file version: ${parsed.version}`);
     }
 
-    mapChangeLog.length = 0;
-    sheetChangeBaselines.clear();
-    updateMapChangeLogUI();
     const warnings = new Set();
     const importedSheets = parsed.sheets.map((sheet, index) => validateImportedSheet(sheet, index, warnings));
     const importedCustomFeatures = normalizeImportedCustomFeatures(parsed.customFeatures, warnings);
     const importedVectorLayers = normalizeVectorLayerConfigs(parsed.vectorLayers, warnings);
+    if (!options.preserveChangeLog) {
+      mapChangeLog.length = 0;
+      sheetChangeBaselines.clear();
+      updateMapChangeLogUI();
+    } else {
+      for (const [id, baseline] of sheetChangeBaselines) {
+        if (!importedSheets.some(sheet => sheet.id === id && sheetRefreshSource(sheet) === baseline.source)) {
+          sheetChangeBaselines.delete(id);
+        }
+      }
+    }
     sheetRefreshStates.clear();
     if (pollTimer !== null) {
       clearInterval(pollTimer);
@@ -9322,6 +9343,7 @@ const ALL_FA_ICONS = [
       remote: true,
       skipSharedWrite: true,
       silent: options.silent === true,
+      preserveChangeLog: true,
       preserveCustomBaseLayer: options.preserveCustomBaseLayer !== false,
       preserveMapView: options.preserveMapView !== false
     });
@@ -9460,6 +9482,7 @@ const ALL_FA_ICONS = [
             remote: true,
             skipSharedWrite: true,
             silent: true,
+            preserveChangeLog: true,
             preserveCustomBaseLayer: true,
             preserveMapView: true
           });
