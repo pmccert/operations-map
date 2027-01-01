@@ -115,10 +115,14 @@ requirements explicitly change.
   data-source or behavior detail with a vague substitute.
 - Do not repeat file names, framework names, API names, backend terminology,
   branch names, or commit details in the changelog summary.
-- Add a brief product-impact summary to the pull request description using the
-  same plain-language standard.
+- Include a **Changelog entry** section in the pull request description for
+  every user-visible feature or fix. Quote the final pull request title as the
+  proposed public entry so reviewers can check the exact wording before merge.
+  Keep it in sync if the title changes. Explain any additional product impact
+  separately in the description.
 - Do not invent merge dates or commit links; the deployment changelog generator
-  derives those from `main` merge history and pull request metadata.
+  publishes the entry from `main` merge history and pull request metadata. Do
+  not hand-edit `assets/changelog.json` to add an unmerged pull request.
 - Use `scripts/build_changelog.py` to regenerate `assets/changelog.json` after
   merge-history or PR-summary behavior changes.
 
