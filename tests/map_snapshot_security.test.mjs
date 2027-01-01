@@ -440,6 +440,7 @@ test('KML fetch converts Placemark geometry, ignores linked layers, and keeps po
     ['name', 'Column named name'], [payload, ''], ['name', payload]
   ]);
   const popup = c.vectorFeaturePopupHtml('Closures', feature, true);
+  assert.match(popup, /tabindex="0" role="region" aria-label="Feature details"/);
   assert.match(popup, /Column named name/);
   assert.match(popup, /Field 24:<\/strong> <span>24<\/span>/);
   assert.match(popup, /<\/strong> <span><\/span>/);

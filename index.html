@@ -4915,7 +4915,7 @@ const ALL_FA_ICONS = [
       const rows = [...attributes, ...(feature?.kmlFields ?? [])]
         .map(([key, value]) => `<br><strong>${escHtml(key)}:</strong> <span>${escHtml(value)}</span>`)
         .join('');
-      return `<div class="incident-popup vector-kml-popup"><strong>${escHtml(layerName)}</strong>${rows}</div>`;
+      return `<div class="incident-popup vector-kml-popup" tabindex="0" role="region" aria-label="Feature details"><strong>${escHtml(layerName)}</strong>${rows}</div>`;
     }
     const rows = attributes.slice(0, VECTOR_LAYER_POPUP_MAX_PROPERTIES)
       .map(([key, value]) => `<br><strong>${escHtml(key)}:</strong> ${escHtml(value)}`)
