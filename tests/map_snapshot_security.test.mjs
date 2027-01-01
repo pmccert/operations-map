@@ -64,6 +64,24 @@ test('demo legend exposes named, enabled sample sheet and category filters', () 
   assert.match(legend, /<input[^>]+aria-label="Show Road access in Sample incidents"[^>]+ checked\s+\/>/);
 });
 
+test('demo custom features expose escaped details instead of the editor', () => {
+  const { context: c } = harness();
+  const layer = {
+    bindPopup(html) { this.popup = html; },
+    bindTooltip() {},
+    on() { assert.fail('Demo features must not open the editor'); },
+    addTo() {}
+  };
+  c.demoMode = true;
+  c.customFeatureLayers = {};
+  c.L.marker = () => layer;
+  c.renderCustomFeature({ id: 'demo', type: 'point', coordinates: [34, -119],
+    label: payload, description: payload, color: '#123456' });
+  assert.ok(layer.popup.includes('&lt;img'));
+  assert.ok(!layer.popup.includes('<img'));
+  assert.equal(c.customFeatureLayers.demo, layer);
+});
+
 /** Return an actual array constant declaration, rejecting source-layout drift. */
 function arraySource(name) {
   const start = html.indexOf(`  const ${name} = [`);
@@ -110,7 +128,7 @@ const functions = [
   'setIconInputValidity', 'confirmIconSelection', 'selectIconTile', 'renderSeverityGradient',
   'mixHexColors', 'mapStyleWarningMessage', 'connectSharedMapFile', 'applyDisasterModeSelection',
   'setSheetCategorySource', 'exportPresetSheet', 'cleanHeaders', 'autoDetectColumns', 'resolveSheetColumnMapping',
-  'validateDemoSnapshot', 'parseCoordinatePair', 'fetchAndPlot'
+  'validateDemoSnapshot', 'parseCoordinatePair', 'fetchAndPlot', 'renderCustomFeature'
 ];
 
 /**
