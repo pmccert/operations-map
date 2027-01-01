@@ -8,12 +8,13 @@
   const ICY_WEIGHT = 6; // Solid core of an icy or hazardous road.
   const OUTLINE_WEIGHT = 7; // Wide enough for the SVG filter to cut out the center.
   const UNKNOWN_WEIGHT = 2; // Thin stroke for roads without a recognized status.
-  const CINDER_DASH = '0 14'; // Zero-length round dashes form circular dots on a fourteen-pixel repeat.
+  const CINDER_DASH = '0 20'; // Zero-length round dashes form circular dots on a twenty-pixel repeat.
   const CINDER_HALO_WEIGHT = 7; // White backing extends one and a half pixels around each dot.
-  const CINDER_WEIGHT = 4; // Four-pixel charcoal dots.
+  const CINDER_WEIGHT = 4; // Four-pixel cinder dots.
+  const CINDER_COLOR = '#5C3E3C'; // Dark brown-gray matches the cindered road treatment.
   const CINDER_STROKES = [
     { color: '#ffffff', weight: CINDER_HALO_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH, dashOffset: '0' },
-    { color: '#1e293b', weight: CINDER_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH, dashOffset: '0' }
+    { color: CINDER_COLOR, weight: CINDER_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH, dashOffset: '0' }
   ];
   const ICY_COLOR = '#d55e00'; // Orange shared by the icy road core and its warning triangle.
   const WARNING_SIZE = 24; // Warning triangle width and height in pixels on the map.

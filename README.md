@@ -203,7 +203,7 @@ publicly accessible Google Sheet.
   `Not Servicable`) use black outlines. Status is not conveyed by color alone. White road backing separates
   the status strokes from variable basemap colors. The plowed blue (`#003b8e`)
   contrasts over 3:1 with the clear teal (`#009e73`). The independent
-  **Cindered** column (`YES`/`NO`) adds white-backed charcoal dots over any
+  **Cindered** column (`YES`/`NO`) adds white-backed dark brown-gray dots (`#5C3E3C`) over any
   road status without replacing its color. Blank or unrecognized treatment
   values are **Unknown**, not **No**; dates do not imply treatment.
   Road condition remains visible between the dots.
@@ -240,8 +240,8 @@ publicly accessible Google Sheet.
   **Clear** status also has a checkmark after its text, and **Icy / hazardous**
   has a warning triangle.
   A clear road or a plowing date alone does not imply reported plowing.
-  Road colors contrast at least 3:1 against their white backing; charcoal
-  treatment dots contrast over 14:1.
+  Road colors contrast at least 3:1 against their white backing; cinder
+  treatment dots contrast over 9.5:1.
   These measures are not a certification: real screen-reader/device testing
   and an independent accessibility audit remain necessary before claiming full
   conformance. The live-feed schema blocker still applies.
