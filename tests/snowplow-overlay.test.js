@@ -261,9 +261,9 @@ test('independent cindering decorates every road status without replacing its ba
   const [trail] = roads.splice(15, 1); // The triangles come last so they sit above the dots.
   assert.equal(trail.snowplowDecorative, true);
   assert.ok(roads.slice(5, 10).every(road => road.style.color === '#ffffff' && road.style.weight === 7
-    && road.style.dashArray === '0 14' && road.style.dashOffset === '0'));
-  assert.ok(roads.slice(10).every(road => road.style.color === '#1e293b' && road.style.weight === 4
-    && road.style.dashArray === '0 14' && road.style.lineCap === 'round' && road.style.dashOffset === '0'));
+    && road.style.dashArray === '0 20' && road.style.dashOffset === '0'));
+  assert.ok(roads.slice(10).every(road => road.style.color === '#5C3E3C' && road.style.weight === 4
+    && road.style.dashArray === '0 20' && road.style.lineCap === 'round' && road.style.dashOffset === '0'));
   assert.ok(roads.slice(5).every(road => !road.popup));
   const text = roads[0].popup.children.map(child => typeof child === 'string' ? child : child.textContent || '').join(' ');
   assert.match(text, /Cindered:  Yes/);
@@ -662,12 +662,12 @@ test('public map polls every minute and keeps the road-style legend visible acro
     'Cindered (dots over any status)', 'Not serviceable', 'Unknown status'];
   assert.deepEqual(legend.slice(0, 8).map(item => item.children[0]), labels);
   assert.equal(legend[8].children[1], 'CHP incident');
-  assert.match(legend[5].innerHTML, /stroke-dasharray="0 14"/);
+  assert.match(legend[5].innerHTML, /stroke-dasharray="0 20"/);
   assert.match(legend[3].innerHTML, /<path d="M12 3 22 21H2Z" fill="#d55e00"/);
   assert.match(legend[5].innerHTML, /stroke-linecap="round"/);
   assert.match(legend[5].innerHTML, /height="18"/);
-  assert.match(legend[5].innerHTML, /stroke="#1e293b" stroke-width="4"/);
-  assert.doesNotMatch(legend[5].innerHTML, /stroke="#1e293b" stroke-width="3"/);
+  assert.match(legend[5].innerHTML, /stroke="#5C3E3C" stroke-width="4"/);
+  assert.doesNotMatch(legend[5].innerHTML, /stroke="#5C3E3C" stroke-width="3"/);
 
   requests[0].respond(collection(street('Clear')));
   await flush();
