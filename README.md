@@ -165,6 +165,9 @@ publicly accessible Google Sheet.
   The export runs in the browser and needs no backend; raster tile layers and
   incidents without coordinates are not included.
 * **Commit metadata indicator** — displays the active commit ID and commit date/time in the lower-left corner of the map for version tracking.
+* **Changelog** — opens from the existing PMC CERT map credits link and shows
+  dated summaries of merges into `main`, with links to the pull request or
+  merge commit.
 * **Coordinate copying** — right-click anywhere on the map to view the latitude/longitude pair and copy it to the clipboard.
 * **Basemap switcher** — choose from selectable tile sources via the top-right control:
   * OpenStreetMap

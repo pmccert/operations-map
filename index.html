@@ -1637,6 +1637,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     .commit-info-modal-box, .layer-metadata-modal-box {
       width: min(420px, 92vw);
     }
+    .commit-info-modal-box.changelog-enabled {
+      width: min(520px, 92vw);
+    }
     .commit-info-details {
       display: grid;
       gap: 8px;
@@ -1647,6 +1650,39 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     .commit-info-details a {
       color: #1a5a8a;
       font-weight: 600;
+    }
+    .changelog-details {
+      margin: 12px 0;
+      border-top: 1px solid #ddd;
+      padding-top: 10px;
+    }
+    .changelog-details summary {
+      cursor: pointer;
+      font-weight: 700;
+      color: #1a202c;
+    }
+    .changelog-list {
+      max-height: min(360px, 55vh);
+      overflow-y: auto;
+      margin-top: 8px;
+    }
+    .changelog-status {
+      color: #555;
+      font-size: 0.82rem;
+    }
+    .changelog-entry {
+      border-left: 3px solid #91a7bd;
+      margin: 8px 0;
+      padding: 2px 0 2px 10px;
+    }
+    .changelog-entry time {
+      display: block;
+      color: #666;
+      font-size: 0.78rem;
+    }
+    .changelog-entry p {
+      margin: 4px 0 0;
+      line-height: 1.35;
     }
     .layer-metadata-fields dt {
       font-weight: 600;
@@ -2877,6 +2913,11 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       <div>Built: <time id="build-date">injected during deployment</time> (<span id="build-age">calculating age...</span>)</div>
       <div>Website: <a href="https://pmccert.com" target="_blank" rel="noopener noreferrer">pmccert.com</a></div>
     </div>
+    <details id="changelog-details" class="changelog-details">
+      <summary>Changelog</summary>
+      <div id="changelog-status" class="changelog-status" role="status" aria-live="polite">Loading changes…</div>
+      <div id="changelog-list" class="changelog-list"></div>
+    </details>
     <button type="button" id="commit-info-done" class="btn-secondary">Close</button>
   </div>
 </div>
@@ -5354,6 +5395,8 @@ const ALL_FA_ICONS = [
   const commitInfoDialog = commitInfoModal ? commitInfoModal.querySelector('.modal-box') : null;
   const commitInfoCloseBtn = document.getElementById('commit-info-close');
   const commitInfoDoneBtn = document.getElementById('commit-info-done');
+  const changelogStatus = document.getElementById('changelog-status');
+  const changelogList = document.getElementById('changelog-list');
   const layerMetadataModal = document.getElementById('layer-metadata-modal');
   const layerMetadataClose = document.getElementById('layer-metadata-close');
   let layerMetadataRequest = null;
@@ -5389,6 +5432,124 @@ const ALL_FA_ICONS = [
   const closeCommitInfoModal = function () {
     closeManagedModal(commitInfoModal);
   };
+
+  /**
+   * Validate and normalize changelog JSON from the static asset boundary.
+   * @pre value may be any parsed JSON value.
+   * @post Returns a valid normalized entry array or throws for contract violations.
+   * @invariant Only entries with an ISO date, non-empty summary, and safe PR/commit metadata are accepted.
+   * @param {*} value Parsed JSON data.
+   * @returns {Array<{date:string,summary:string,pullRequest:(number|null),mergeCommit:string}>}
+   * @throws {Error} Throws when the document shape or an entry is invalid.
+   * @sideEffects None.
+   */
+  function validateChangelogDocument(value) {
+    if (!value || value.version !== 1 || !Array.isArray(value.entries)) {
+      throw new Error('Invalid changelog document.');
+    }
+    return value.entries.map(function (entry) {
+      if (!entry || typeof entry.date !== 'string' ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(entry.date) ||
+          typeof entry.summary !== 'string' || !entry.summary.trim() ||
+          typeof entry.mergeCommit !== 'string' ||
+          !/^[0-9a-f]{7,64}$/i.test(entry.mergeCommit)) {
+        throw new Error('Invalid changelog entry.');
+      }
+      if (entry.pullRequest !== null &&
+          (!Number.isInteger(entry.pullRequest) || entry.pullRequest < 1)) {
+        throw new Error('Invalid changelog pull request.');
+      }
+      return {
+        date: entry.date,
+        summary: entry.summary.trim(),
+        pullRequest: entry.pullRequest === undefined ? null : entry.pullRequest,
+        mergeCommit: entry.mergeCommit.toLowerCase()
+      };
+    });
+  }
+
+  /**
+   * Render validated changelog entries into a DOM target.
+   * @pre target is a DOM element and entries contain normalized safe fields.
+   * @post Replaces target content with dated summaries and repository links.
+   * @param {HTMLElement} target Container for changelog entries.
+   * @param {Array<{date:string,summary:string,pullRequest:(number|null),mergeCommit:string}>} entries
+   * @returns {number} Number of entries rendered.
+   * @throws {Error} Throws when target or repository metadata is unavailable.
+   * @sideEffects Mutates target and creates anchor elements.
+   */
+  function renderChangelogEntries(target, entries) {
+    if (!target) throw new Error('Changelog target is unavailable.');
+    target.replaceChildren();
+    entries.forEach(function (entry) {
+      const article = document.createElement('article');
+      article.className = 'changelog-entry';
+      const date = document.createElement('time');
+      date.dateTime = entry.date;
+      date.textContent = new Date(entry.date + 'T12:00:00').toLocaleDateString();
+      const summary = document.createElement('p');
+      summary.textContent = entry.summary;
+      if (entry.pullRequest) {
+        const prLink = document.createElement('a');
+        prLink.href = 'https://github.com/phargogh/pmccert-map-data-from-google-sheet/pull/' + entry.pullRequest;
+        prLink.target = '_blank';
+        prLink.rel = 'noopener noreferrer';
+        prLink.textContent = 'PR #' + entry.pullRequest;
+        summary.appendChild(document.createTextNode(' — '));
+        summary.appendChild(prLink);
+      } else {
+        const commitLink = document.createElement('a');
+        commitLink.href = 'https://github.com/phargogh/pmccert-map-data-from-google-sheet/commit/' + entry.mergeCommit;
+        commitLink.target = '_blank';
+        commitLink.rel = 'noopener noreferrer';
+        commitLink.textContent = entry.mergeCommit.slice(0, 7);
+        summary.appendChild(document.createTextNode(' — '));
+        summary.appendChild(commitLink);
+      }
+      article.append(date, summary);
+      target.appendChild(article);
+    });
+    return entries.length;
+  }
+
+  let changelogLoadPromise = null;
+
+  /**
+   * Load and render the static changelog once per page session.
+   * @pre Network fetch and changelog DOM elements are available.
+   * @post Displays validated entries or a visible failure message.
+   * @returns {Promise<number>} Number of rendered entries.
+   * @throws {Error} Throws after surfacing a fetch or validation failure.
+   * @sideEffects Performs a network request and mutates changelog DOM elements.
+   */
+  async function loadChangelog() {
+    if (changelogLoadPromise) return changelogLoadPromise;
+    if (!changelogStatus || !changelogList) {
+      throw new Error('Changelog controls are unavailable.');
+    }
+    changelogStatus.textContent = 'Loading changes…';
+    changelogLoadPromise = fetch('assets/changelog.json', { cache: 'no-store' })
+      .then(function (response) {
+        if (!response.ok) throw new Error('Changelog request failed with HTTP ' + response.status);
+        return response.json();
+      })
+      .then(function (value) {
+        const entries = validateChangelogDocument(value);
+        const count = renderChangelogEntries(changelogList, entries);
+        changelogStatus.textContent = count
+          ? count + ' merged change' + (count === 1 ? '' : 's')
+          : 'No merged changes recorded.';
+        return count;
+      })
+      .catch(function (error) {
+        console.error('Could not load the map changelog:', error);
+        changelogStatus.textContent = 'Changelog could not be loaded.';
+        changelogList.replaceChildren();
+        changelogLoadPromise = null;
+        throw error;
+      });
+    return changelogLoadPromise;
+  }
 
   /**
    * Extract plain-text metadata for the layer info dialog from a STAC Item.
@@ -6394,6 +6555,8 @@ const ALL_FA_ICONS = [
         dialogPanel: commitInfoDialog,
         initialFocus: commitInfoCloseBtn || commitInfoDialog
       });
+      commitInfoDialog?.classList.add('changelog-enabled');
+      loadChangelog().catch(function () {});
     }
   });
   if (commitInfoCloseBtn) commitInfoCloseBtn.addEventListener('click', closeCommitInfoModal);
