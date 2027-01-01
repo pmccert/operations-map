@@ -16,5 +16,10 @@
     "eslint": "^10.9.1",
     "eslint-plugin-html": "^8.2.0",
     "globals": "^17.12.0"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "minimatch": "11.0.33",
+    "domutils": "4.2.0"
   }
 }
