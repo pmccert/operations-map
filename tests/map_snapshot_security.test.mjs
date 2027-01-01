@@ -123,6 +123,7 @@ function harness() {
     buildRuntimeConfigFromPreset: () => ({}), renderDisasterModePicker: () => {},
     updateGeocoderUi: () => {}, clearError: () => {},
     SHARED_MAP_POLL_INTERVAL_MS: 10000, clearTimeout: () => {}, clearInterval: () => {},
+    mapChangeLog: [], sheetChangeBaselines: new Map(), updateMapChangeLogUI: () => {},
     nextVectorLayerId: () => 'vector_2'
   });
   vm.runInContext("'use strict';\n" + arraySource('ICON_OPTIONS') + '\n' + arraySource('COLOR_PALETTE') +
@@ -431,7 +432,9 @@ test('file and shared loads sanitize before effects; warnings survive silent pol
   c.sharedMapState = { fileId: 'mock-file', lastVersion: '1' };
   c.driveFetchJson = async () => bad;
   writes = 0;
+  c.mapChangeLog.push({ text: 'An observed change' });
   await c.pullSharedMapFromDrive({ silent: true });
+  assert.equal(c.mapChangeLog.length, 1, 'syncing the same shared map does not erase session history');
   assert.equal(writes, 0);
   assert.equal(c.remoteApplyInProgress, false);
   assert.match(c.document.getElementById('map-information-warning').textContent, /Invalid map styles/);
@@ -439,6 +442,7 @@ test('file and shared loads sanitize before effects; warnings survive silent pol
   c.setTimeout = callback => { scheduled = callback; return 1; };
   c.driveFetchMetadata = async () => ({ version: '3' });
   await c.connectSharedMapFile('mock-file', { loadNow: true });
+  assert.equal(c.mapChangeLog.length, 0, 'explicitly opening a shared map starts a new log');
   assert.equal(writes, 0, 'initial shared connection does not write normalized data back');
   await scheduled();
   assert.equal(writes, 0);

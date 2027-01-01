@@ -1477,7 +1477,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     body:has(#map-information-toggle[aria-expanded="true"]) #status-bar {
       bottom: calc(var(--cert-logo-size) + 18px);
     }
-    #map-information-unmatched {
+    #map-information-unmatched,
+    #map-information-changes {
       padding: 0;
       border: 0;
       background: none;
@@ -1487,12 +1488,27 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       cursor: pointer;
     }
     #map-information-unmatched:hover,
-    #map-information-unmatched:focus-visible {
+    #map-information-unmatched:focus-visible,
+    #map-information-changes:hover,
+    #map-information-changes:focus-visible {
       color: #b9dcff;
     }
-    #map-information-unmatched:focus-visible {
+    #map-information-unmatched:focus-visible,
+    #map-information-changes:focus-visible {
       outline: 2px solid currentColor;
       outline-offset: 2px;
+    }
+    .change-log-status-icon {
+      display: inline-grid;
+      place-items: center;
+      width: 18px;
+      height: 18px;
+      margin: 0 3px;
+      border-radius: 50%;
+      color: #fff;
+      font-size: 0.68rem;
+      vertical-align: middle;
+      box-shadow: 0 0 0 1px rgb(255 255 255 / 25%);
     }
     .unmatched-locations-modal-box {
       width: min(560px, 92vw);
@@ -2804,6 +2820,19 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   </div>
 </div>
 
+<!-- Map change log -->
+<div id="change-log-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="change-log-title" aria-describedby="change-log-description">
+  <div id="change-log-dialog" class="modal-box unmatched-locations-modal-box" tabindex="-1">
+    <div class="modal-title-row">
+      <h2 id="change-log-title">Map changes</h2>
+      <button type="button" id="change-log-close" class="modal-close-btn" title="Close" aria-label="Close change log">&times;</button>
+    </div>
+    <p id="change-log-description">Changes found by live sheet refreshes during this page session.</p>
+    <div id="change-log-list" class="unmatched-locations-list"></div>
+    <button type="button" id="change-log-done" class="btn-secondary">Close</button>
+  </div>
+</div>
+
 <!-- Application update alert -->
 <div id="app-update-alert" class="hidden" role="alert" aria-live="assertive">
   <span>A newer version of the map is available. Reload to use it.</span>
@@ -2826,6 +2855,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       <p><strong>Map information</strong></p>
       <p>Zoom: <span id="map-information-zoom"></span> · Last live update: <span id="map-information-time">Not yet available</span></p>
       <p id="map-information-count">No incident data loaded.</p>
+      <button id="map-information-changes" type="button">Map changes</button>
       <button id="map-information-unmatched" class="hidden" type="button"></button>
       <p id="map-information-warning"></p>
       <p id="map-information-shared"></p>
@@ -5332,6 +5362,15 @@ const ALL_FA_ICONS = [
   const unmatchedLocationsList = document.getElementById('unmatched-locations-list');
   const unmatchedLocationsCloseBtn = document.getElementById('unmatched-locations-close');
   const unmatchedLocationsDoneBtn = document.getElementById('unmatched-locations-done');
+  const changeLogModal = document.getElementById('change-log-modal');
+  const changeLogDialog = document.getElementById('change-log-dialog');
+  const changeLogList = document.getElementById('change-log-list');
+  const changeLogCloseBtn = document.getElementById('change-log-close');
+  const changeLogDoneBtn = document.getElementById('change-log-done');
+  const mapInformationChanges = document.getElementById('map-information-changes');
+  const mapChangeLog = []; // Session-only entries; the log is cleared by a page reload.
+  const sheetChangeBaselines = new Map(); // sheet id → a copied header and row snapshot
+  const CHANGE_LOG_LIMIT = 200; // Maximum entries shown and retained in this page session.
   const buildDate = document.getElementById('build-date');
   const buildAge = document.getElementById('build-age');
   const sharedMapPublicModal = document.getElementById('shared-map-public-modal');
@@ -5648,6 +5687,306 @@ const ALL_FA_ICONS = [
 
   const closeUnmatchedLocationsModal = function () {
     closeManagedModal(unmatchedLocationsModal);
+  };
+
+  /**
+   * Copies sheet rows without retaining references to mutable spreadsheet arrays.
+   *
+   * @param {Array<Array<*>>} rows Header row followed by data rows.
+   * @pre rows may be any array-shaped fetch or snapshot value.
+   * @post Returns an independent shallow copy of every array row.
+   * @sideEffects None.
+   * @throws {Error} Returns an empty array if rows is not an array.
+   */
+  function copySheetRows(rows) {
+    if (!Array.isArray(rows)) return [];
+    return rows.map(row => Array.isArray(row) ? row.slice() : row);
+  }
+
+  /**
+   * Converts a log value into concise display text.
+   *
+   * @param {*} value Spreadsheet cell value.
+   * @pre value may be null, undefined, a primitive, or an arbitrary object.
+   * @post Returns "(blank)" for missing values and a trimmed string otherwise.
+   * @sideEffects None.
+   * @throws {TypeError} Throws if an object cannot be converted without a usable string representation.
+   */
+  function changeLogDisplayValue(value) {
+    if (value === null || value === undefined) return '(blank)';
+    const text = String(value).trim();
+    return text || '(blank)';
+  }
+
+  /**
+   * Identifies a row for comparison across live sheet refreshes.
+   *
+   * @param {object} sheet Sheet containing the configured address column.
+   * @param {Array<*>} row Spreadsheet data row.
+   * @param {number} rowIndex Data-row index starting at zero.
+   * @returns {string} Address key when available, otherwise a stable row-index key.
+   * @pre sheet is a current sheet configuration and rowIndex is a non-negative integer.
+   * @post Returns a normalized address key or an index fallback without mutating row data.
+   * @sideEffects None.
+   * @throws {TypeError} Throws if sheet or rowIndex does not satisfy the required shape.
+   */
+  function mapChangeRowKey(sheet, row, rowIndex) {
+    if (!sheet || !Number.isInteger(rowIndex) || rowIndex < 0) {
+      throw new TypeError('Map change row matching requires a sheet and non-negative row index.');
+    }
+    const addressColumn = Number.isInteger(sheet.columnMapping && sheet.columnMapping.address)
+      ? sheet.columnMapping.address
+      : 0;
+    if (Array.isArray(row) && row[addressColumn] !== null && row[addressColumn] !== undefined) {
+      const address = String(row[addressColumn]).trim().toLowerCase();
+      if (address) return `address:${address}`;
+    }
+    return `index:${rowIndex}`;
+  }
+
+  /**
+   * Describes a row in human-readable change-log text.
+   *
+   * @param {object} sheet Sheet containing label/address mappings.
+   * @param {Array<*>} row Spreadsheet data row.
+   * @param {number} rowNumber Human-readable one-based row number.
+   * @returns {string} Address or label when mapped, otherwise a row number.
+   * @pre sheet and rowNumber satisfy the documented row shape.
+   * @post Returns a concise non-empty description.
+   * @sideEffects None.
+   * @throws {TypeError} Throws if sheet or rowNumber is malformed.
+   */
+  function describeMapChangeRow(sheet, row, rowNumber) {
+    if (!sheet || !Number.isInteger(rowNumber) || rowNumber < 1) {
+      throw new TypeError('Map change row descriptions require a sheet and positive row number.');
+    }
+    let title = '';
+    const labelColumn = sheet.columnMapping && sheet.columnMapping.label;
+    if (Number.isInteger(labelColumn) && Array.isArray(row) && row[labelColumn] !== null && row[labelColumn] !== undefined) {
+      title = String(row[labelColumn]).trim();
+    }
+    const addressColumn = Number.isInteger(sheet.columnMapping && sheet.columnMapping.address)
+      ? sheet.columnMapping.address
+      : 0;
+    if (Array.isArray(row) && row[addressColumn] !== null && row[addressColumn] !== undefined) {
+      const address = String(row[addressColumn]).trim();
+      if (address) return title ? `${title} — ${address}` : address;
+    }
+    if (title) return title;
+    return `row ${rowNumber}`;
+  }
+
+  /**
+   * Updates the visible count and modal button for session-only map changes.
+   *
+   * @pre The map-information change button exists when the normal app UI is loaded.
+   * @post Keeps the log accessible and shows a count when entries exist.
+   * @sideEffects Updates button text.
+   * @throws {Error} Never throws; missing optional UI is left unchanged.
+   */
+  function updateMapChangeLogUI() {
+    if (!mapInformationChanges) return;
+    const count = mapChangeLog.length;
+    mapInformationChanges.textContent = count ? `${count} map change${count === 1 ? '' : 's'}` : 'Map changes';
+  }
+
+  /**
+   * Groups rows by address (or their fallback row key) without dropping duplicate addresses.
+   * @pre rows contains data rows under the given sheet's column mapping.
+   * @post Returns each row with its original index, grouped in sheet order.
+   */
+  function groupMapChangeRows(sheet, rows) {
+    const groups = new Map();
+    rows.forEach((row, index) => {
+      if (!Array.isArray(row) || !row.some(value => String(value ?? '').trim())) return;
+      const key = mapChangeRowKey(sheet, row, index);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ row, index });
+    });
+    return groups;
+  }
+
+  /**
+   * Records retained session changes without persisting or sending them elsewhere.
+   *
+   * @param {object} sheet Successfully refreshed current sheet.
+   * @param {Array<Array<*>>} previousRows Last known live or baseline rows.
+   * @param {Array<Array<*>>} nextRows Successfully fetched and plotted rows.
+   * @param {number} timestamp Positive epoch-millisecond timestamp for the refresh.
+   * @returns {number} Number of change entries added.
+   * @pre Sheet and rows are valid in-memory map data; timestamp is finite.
+   * @post Adds newest-first entries to the bounded session log.
+   * @sideEffects Mutates mapChangeLog and updates the Map information button.
+   * @throws {Error} Throws only for malformed required sheet or timestamp state.
+   */
+  function recordMapSheetChanges(sheet, previousRows, nextRows, timestamp) {
+    if (!sheet || typeof sheet.id !== 'string' || typeof sheet.name !== 'string') {
+      throw new TypeError('Map change logging requires a sheet id and name.');
+    }
+    if (!Number.isFinite(timestamp)) throw new TypeError('Map change logging requires a finite timestamp.');
+    if (!Array.isArray(previousRows) || !Array.isArray(nextRows)) return 0;
+
+    const oldHeader = Array.isArray(previousRows[0]) ? previousRows[0] : [];
+    const newHeader = Array.isArray(nextRows[0]) ? nextRows[0] : [];
+    // A changed schema is a new baseline; positional comparisons would mislabel changes.
+    if (oldHeader.length !== newHeader.length ||
+        oldHeader.some((header, index) => header !== newHeader[index])) {
+      if (previousRows.length && nextRows.length) return 0;
+    }
+    const oldByKey = groupMapChangeRows(sheet, previousRows.slice(1));
+    const newByKey = groupMapChangeRows(sheet, nextRows.slice(1));
+
+    const added = [];
+    for (const key of new Set([...oldByKey.keys(), ...newByKey.keys()])) {
+      const before = oldByKey.get(key) || [];
+      const after = (newByKey.get(key) || []).slice();
+      const duplicate = before.length > 1 || after.length > 1;
+      const titleColumn = sheet.columnMapping?.label;
+      for (const oldEntry of before) {
+        const match = duplicate
+          ? after.findIndex(entry => entry.row[titleColumn] === oldEntry.row[titleColumn])
+          : after.length ? 0 : -1;
+        if (match < 0) {
+          added.push({ timestamp, text: `${sheet.name}: removed ${describeMapChangeRow(sheet, oldEntry.row, oldEntry.index + 1)}` });
+          continue;
+        }
+        const [newEntry] = after.splice(match, 1);
+        added.push(...compareMapChangeFields(sheet, oldEntry, newEntry, oldHeader, newHeader, timestamp));
+      }
+      for (const entry of after) {
+        added.push({ timestamp, text: `${sheet.name}: added ${describeMapChangeRow(sheet, entry.row, entry.index + 1)}` });
+      }
+    }
+
+    const retained = added.slice(-CHANGE_LOG_LIMIT).reverse();
+    mapChangeLog.splice(0, 0, ...retained);
+    mapChangeLog.splice(CHANGE_LOG_LIMIT);
+    updateMapChangeLogUI();
+    return added.length;
+  }
+
+  /**
+   * Compares matched rows using the current sheet's column mapping.
+   * @pre Entries contain row arrays and their original indexes; headers are compatible or absent.
+   * @post Returns timestamped entries for changed cells, without mutating the rows or log.
+   */
+  function compareMapChangeFields(sheet, oldEntry, newEntry, oldHeader, newHeader, timestamp) {
+    const added = [];
+    const maxColumns = Math.max(oldEntry.row.length, newEntry.row.length);
+    const subject = describeMapChangeRow(sheet, newEntry.row, newEntry.index + 1);
+    for (let columnIndex = 0; columnIndex < maxColumns; columnIndex++) {
+      const oldValue = oldEntry.row[columnIndex];
+      const newValue = newEntry.row[columnIndex];
+      if (String(oldValue ?? '').trim() === String(newValue ?? '').trim()) continue;
+      if (sheet.columnMapping?.severity === columnIndex) {
+        const oldLevel = severityColor(sheet, oldValue);
+        const newLevel = severityColor(sheet, newValue);
+        const baseColor = normalizeHexColor(sheet.color) || '#7f8c8d';
+        added.push({
+          timestamp, kind: 'severity', text: `${subject} in ${sheet.name}: Status changed`,
+          oldColor: oldLevel || baseColor,
+          newColor: newLevel || baseColor,
+          iconClass: sheet.icon?.fa || 'fa-solid fa-location-dot'
+        });
+        continue;
+      }
+      const header = newHeader[columnIndex] || oldHeader[columnIndex] || `Column ${colLetter(columnIndex)}`;
+      added.push({
+        timestamp,
+        text: `${subject} in ${sheet.name}: ${header} changed from ${changeLogDisplayValue(oldValue)} to ${changeLogDisplayValue(newValue)}`
+      });
+    }
+    return added;
+  }
+
+  /**
+   * Establishes or compares a sheet baseline for live refresh change logging.
+   *
+   * @param {object} sheet Current successfully plotted sheet.
+   * @param {Array<Array<*>>} nextRows Successfully fetched and plotted live rows.
+   * @param {number} timestamp Epoch-millisecond refresh timestamp.
+   * @returns {number} Number of entries added for this refresh.
+   * @pre nextRows is a validated fetched row array and live fetching has succeeded.
+   * @post First live fetch stores a baseline without entries; later live fetches add deltas.
+   * @sideEffects Mutates the sheet baseline map and session map change log.
+   * @throws {Error} Throws for malformed sheet or live row data.
+   */
+  function updateMapSheetChangeBaseline(sheet, nextRows, timestamp) {
+    if (!sheet || typeof sheet.id !== 'string') {
+      throw new TypeError('Map change baselines require a sheet id.');
+    }
+    if (!Array.isArray(nextRows)) throw new TypeError('Map change baselines require an array of rows.');
+    const source = sheetRefreshSource(sheet);
+    const baseline = sheetChangeBaselines.get(sheet.id);
+    if (!baseline || baseline.source !== source) {
+      sheetChangeBaselines.set(sheet.id, { source, rows: copySheetRows(nextRows) });
+      return 0;
+    }
+    const changed = recordMapSheetChanges(sheet, baseline.rows, nextRows, timestamp);
+    sheetChangeBaselines.set(sheet.id, { source, rows: copySheetRows(nextRows) });
+    return changed;
+  }
+
+  /**
+   * Opens the session map-change log in a managed accessible dialog.
+   *
+   * @pre The change-log dialog elements exist.
+   * @post Replaces dialog contents with newest-first session entries or an empty state.
+   * @sideEffects Updates dialog DOM and opens the modal.
+   * @throws {Error} Throws if the required dialog is unavailable.
+   */
+  function openChangeLogModal() {
+    if (!changeLogModal || !changeLogDialog || !changeLogList) {
+      throw new Error('The map change log dialog is unavailable.');
+    }
+    changeLogList.replaceChildren();
+    if (mapChangeLog.length === 0) {
+      const empty = document.createElement('p');
+      empty.textContent = 'No changes have been detected since this map opened.';
+      changeLogList.appendChild(empty);
+    } else {
+      mapChangeLog.forEach(entry => {
+        const item = document.createElement('p');
+        const time = new Date(entry.timestamp);
+        const timeText = Number.isFinite(time.getTime()) ? time.toLocaleString() : 'Unknown date and time';
+        item.append(document.createTextNode(`${timeText} — `));
+        item.append(document.createTextNode(entry.text));
+        if (entry.kind === 'severity') {
+          item.append(document.createTextNode(' '));
+          const oldIcon = document.createElement('span');
+          oldIcon.className = 'change-log-status-icon';
+          oldIcon.style.backgroundColor = entry.oldColor;
+          oldIcon.title = 'Previous status';
+          oldIcon.setAttribute('role', 'img');
+          oldIcon.setAttribute('aria-label', 'Previous status');
+          const oldGlyph = document.createElement('i');
+          oldGlyph.className = entry.iconClass;
+          oldGlyph.setAttribute('aria-hidden', 'true');
+          oldIcon.appendChild(oldGlyph);
+          const arrow = document.createTextNode(' → ');
+          const newIcon = document.createElement('span');
+          newIcon.className = 'change-log-status-icon';
+          newIcon.style.backgroundColor = entry.newColor;
+          newIcon.title = 'New status';
+          newIcon.setAttribute('role', 'img');
+          newIcon.setAttribute('aria-label', 'New status');
+          const newGlyph = document.createElement('i');
+          newGlyph.className = entry.iconClass;
+          newGlyph.setAttribute('aria-hidden', 'true');
+          newIcon.appendChild(newGlyph);
+          item.append(oldIcon, arrow, newIcon);
+        }
+        changeLogList.appendChild(item);
+      });
+    }
+    openManagedModal(changeLogModal, {
+      dialogPanel: changeLogDialog,
+      initialFocus: changeLogCloseBtn || changeLogDialog
+    });
+  }
+
+  const closeChangeLogModal = function () {
+    closeManagedModal(changeLogModal);
   };
 
   /**
@@ -6081,6 +6420,13 @@ const ALL_FA_ICONS = [
       if (e.target === unmatchedLocationsModal) closeUnmatchedLocationsModal();
     });
   }
+  if (changeLogCloseBtn) changeLogCloseBtn.addEventListener('click', closeChangeLogModal);
+  if (changeLogDoneBtn) changeLogDoneBtn.addEventListener('click', closeChangeLogModal);
+  if (changeLogModal) {
+    changeLogModal.addEventListener('click', function (e) {
+      if (e.target === changeLogModal) closeChangeLogModal();
+    });
+  }
   if (sharedMapPublicNoBtn) {
     sharedMapPublicNoBtn.addEventListener('click', function () {
       closeSharedMapPublicModal(false);
@@ -6117,6 +6463,7 @@ const ALL_FA_ICONS = [
       closeUnmatchedLocationsModal
     );
     if (handledByUnmatchedLocations) return;
+    if (handleManagedModalKeyboard(e, changeLogModal, closeChangeLogModal)) return;
     const handledByCategoryColorMapping = handleManagedModalKeyboard(
       e,
       document.getElementById('category-color-mapping-modal'),
@@ -6164,6 +6511,9 @@ const ALL_FA_ICONS = [
     mapInformationToggle.focus();
   });
   mapInformationUnmatched.addEventListener('click', openUnmatchedLocationsModal);
+  if (mapInformationChanges) {
+    mapInformationChanges.addEventListener('click', openChangeLogModal);
+  }
   let incidentMarkers = {};   // key (sheetId__rowIdx) → Leaflet marker
   let sharedMapAlertTimer = null;
   let sharedMapState = null;
@@ -8780,6 +9130,17 @@ const ALL_FA_ICONS = [
     const importedSheets = parsed.sheets.map((sheet, index) => validateImportedSheet(sheet, index, warnings));
     const importedCustomFeatures = normalizeImportedCustomFeatures(parsed.customFeatures, warnings);
     const importedVectorLayers = normalizeVectorLayerConfigs(parsed.vectorLayers, warnings);
+    if (!options.preserveChangeLog) {
+      mapChangeLog.length = 0;
+      sheetChangeBaselines.clear();
+      updateMapChangeLogUI();
+    } else {
+      for (const [id, baseline] of sheetChangeBaselines) {
+        if (!importedSheets.some(sheet => sheet.id === id && sheetRefreshSource(sheet) === baseline.source)) {
+          sheetChangeBaselines.delete(id);
+        }
+      }
+    }
     sheetRefreshStates.clear();
     if (pollTimer !== null) {
       clearInterval(pollTimer);
@@ -8982,6 +9343,7 @@ const ALL_FA_ICONS = [
       remote: true,
       skipSharedWrite: true,
       silent: options.silent === true,
+      preserveChangeLog: true,
       preserveCustomBaseLayer: options.preserveCustomBaseLayer !== false,
       preserveMapView: options.preserveMapView !== false
     });
@@ -9120,6 +9482,7 @@ const ALL_FA_ICONS = [
             remote: true,
             skipSharedWrite: true,
             silent: true,
+            preserveChangeLog: true,
             preserveCustomBaseLayer: true,
             preserveMapView: true
           });
@@ -11907,6 +12270,7 @@ const ALL_FA_ICONS = [
       if (sheet && sheetRefreshSource(sheet) === state.source) continue;
       sheetRefreshStates.delete(id);
       removeObsoleteSheetMarkers(id);
+      sheetChangeBaselines.delete(id);
       if (sheet) {
         delete sheet.lastRows;
         delete sheet.importedRows;
@@ -12046,6 +12410,9 @@ const ALL_FA_ICONS = [
         if (!stats || !isCurrent()) return null;
         removeObsoleteSheetMarkers(sheet.id, keys);
         const currentSheet = sheets.find(candidate => candidate.id === sheet.id);
+        if (isLiveFetch) {
+          updateMapSheetChangeBaseline(currentSheet, rows, Date.now());
+        }
         currentSheet.lastRowLinks = Array.isArray(rows.rowLinks) ? rows.rowLinks
           : rows === currentSheet.lastRows || rows === currentSheet.importedRows ? currentSheet.lastRowLinks : [];
         currentSheet.lastRows = rows;
