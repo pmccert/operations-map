@@ -164,8 +164,9 @@ function harness() {
     updateSelectionPreview: () => {},
     toCsvUrl: value => value, populateSelect: () => {}, renderCategoryStyles: () => {},
     buildSharedMapAlertMessage: () => '', updateMapSheetInformation: () => {},
-    VECTOR_LAYER_POPUP_MAX_PROPERTIES: 30,
-    VECTOR_LAYER_SOURCE_LABELS: { geojson: 'GeoJSON', kml: 'KML' },
+    VECTOR_LAYER_POPUP_MAX_PROPERTIES: 20,
+    VECTOR_LAYER_SOURCE_LABELS: { geojson: 'GeoJSON', kml: 'KML', 'google-mymaps': 'Google My Maps' },
+    MY_MAPS_EXPORT_HINT: 'Check that the map is public and allows export, or add a hosted .kml export instead.',
     disasterModes: { defaultModeId: 'test', modes: [{ id: 'test' }] }, selectedDisasterModeId: 'test',
     getCurrentBaseLayerName: () => '', cloneJson: value => JSON.parse(JSON.stringify(value)),
     geocoderInput: new Element(), errorMsgEl: new Element(),
@@ -426,13 +427,31 @@ test('public .kml URLs round-trip as vector settings without embedding fetched d
   assert.equal(c.detectDataSourceUrl('https://example.test/layer?filename=closures.kml').kind, 'geojson');
 });
 
+test('My Maps links canonicalize and round-trip without account or view parameters', () => {
+  const { context: c } = harness();
+  const url = 'https://www.google.com/maps/d/viewer?mid=map_123-abc';
+  const sourceType = 'google-mymaps';
+  for (const path of ['viewer', 'u/0/edit', 'embed', 'kml']) {
+    const link = `https://www.google.com/maps/d/${path}?usp=sharing&mid=map_123-abc&lid=ignored#view`;
+    assert.deepEqual(plain(c.detectDataSourceUrl(link)), { kind: sourceType, url });
+  }
+  for (const query of ['', '?mid=x%26forcekml%3D0', '?mid=a&mid=b']) {
+    assert.throws(() => c.detectDataSourceUrl(`https://www.google.com/maps/d/viewer${query}`), /valid map ID/);
+  }
+  assert.notEqual(c.detectDataSourceUrl('https://www.google.com.example/maps/d/viewer?mid=map_123-abc').kind, sourceType);
+  const settings = { id: 'vector_2', name: 'My Map', url, sourceType, color: '#123456', visible: false };
+  c.vectorLayers = [{ ...settings, layer: {}, featureCount: 3 }];
+  assert.deepEqual(plain(c.normalizeVectorLayerConfigs(c.serializeVectorLayers())), [settings]);
+});
+
 test('KML fetch converts Placemark geometry, ignores linked layers, and keeps popup text inert', async () => {
   const { context: c } = harness();
   const namespaceURI = 'http://www.opengis.net/kml/2.2';
-  const element = (localName, content) => ({
+  const element = (localName, content, name = null) => ({
     localName, namespaceURI,
     children: Array.isArray(content) ? content : [],
-    textContent: typeof content === 'string' ? content : ''
+    textContent: typeof content === 'string' ? content : '',
+    getAttribute: key => key === 'name' ? name : null
   });
   const point = element('Point', [element('coordinates', '-119.15,34.85,50')]);
   const line = element('LineString', [element('coordinates', '-119.15,34.85 -119.14,34.86')]);
@@ -445,10 +464,20 @@ test('KML fetch converts Placemark geometry, ignores linked layers, and keeps po
   ]);
   const placemark = element('Placemark', [
     element('name', 'Closures'), element('description', payload),
+    element('ExtendedData', [
+      element('Data', [element('value', 'Column named name')], 'name'),
+      element('Data', [element('value', ''), element('displayName', payload)], 'unused'),
+      element('SchemaData', [element('SimpleData', payload, 'name')]),
+      ...Array.from({ length: 25 }, (_, index) => element('Data', [element('value', String(index))], `Field ${index}`))
+    ]),
     element('MultiGeometry', [point, element('MultiGeometry', [line, polygon])])
   ]);
   const root = element('kml', []);
-  root.getElementsByTagNameNS = () => [placemark];
+  root.getElementsByTagNameNS = () => [
+    placemark,
+    element('Placemark', [element('name', ''), element('description', '  '), point]),
+    element('Placemark', [point])
+  ];
   const document = { documentElement: root, getElementsByTagNameNS: () => [] };
   c.DOMParser = class { parseFromString() { return document; } };
   const url = 'https://example.test/closures.kml';
@@ -456,11 +485,12 @@ test('KML fetch converts Placemark geometry, ignores linked layers, and keeps po
   c.fetch = async (request, options) => {
     requests.push(request);
     assert.equal(options.headers, undefined);
+    assert.equal(options.credentials, request === url ? undefined : 'omit');
     return { ok: true, text: async () => '<kml/>' };
   };
   const data = await c.fetchVectorLayerGeoJson({ url, sourceType: 'kml' });
   assert.deepEqual(requests, [url]);
-  const [feature] = plain(data.features);
+  const [feature, blankFields, missingFields] = plain(data.features);
   assert.deepEqual(feature.geometry, { type: 'GeometryCollection', geometries: [
     { type: 'Point', coordinates: [-119.15, 34.85] },
     { type: 'LineString', coordinates: [[-119.15, 34.85], [-119.14, 34.86]] },
@@ -469,10 +499,37 @@ test('KML fetch converts Placemark geometry, ignores linked layers, and keeps po
     ] }
   ] });
   assert.equal(feature.properties.description, payload);
-  assert.ok(!c.vectorFeaturePopupHtml('Closures', feature).includes('<img'));
+  assert.deepEqual(feature.kmlFields.slice(0, 3), [
+    ['name', 'Column named name'], [payload, ''], ['name', payload]
+  ]);
+  const popup = c.vectorFeaturePopupHtml('Closures', feature, true);
+  assert.match(popup, /tabindex="0" role="region" aria-label="Feature details"/);
+  assert.match(popup, /Column named name/);
+  assert.match(popup, /Field 24:<\/strong> <span>24<\/span>/);
+  assert.match(popup, /<\/strong> <span><\/span>/);
+  assert.ok(!popup.includes('<img'));
+  const blankPopup = c.vectorFeaturePopupHtml('Closures', blankFields, true);
+  assert.match(blankPopup, /<strong>name:<\/strong> <span><\/span>/);
+  assert.match(blankPopup, /<strong>description:<\/strong> <span> {2}<\/span>/);
+  assert.doesNotMatch(c.vectorFeaturePopupHtml('Closures', missingFields, true), /<strong>(?:name|description):/);
+  const unrelatedPopup = c.vectorFeaturePopupHtml('Other source', {
+    properties: { ...blankFields.properties, ...Object.fromEntries(feature.kmlFields.slice(3)) },
+    kmlFields: feature.kmlFields
+  });
+  assert.doesNotMatch(unrelatedPopup, /Field 24|<strong>(?:name|description):/);
+
+  const myMaps = c.detectDataSourceUrl('https://www.google.com/maps/d/edit?mid=map_123-abc&lid=ignored');
+  const entry = { url: myMaps.url, sourceType: myMaps.kind };
+  assert.deepEqual(plain(await c.fetchVectorLayerGeoJson(entry)), plain(data));
+  assert.equal(requests.at(-1), 'https://www.google.com/maps/d/kml?mid=map_123-abc&forcekml=1');
+  c.fetch = async () => { throw new TypeError('Failed to fetch'); };
+  await assert.rejects(c.fetchVectorLayerGeoJson(entry), /My Maps.*hosted \.kml/);
+  c.fetch = async () => ({ ok: false, status: 403 });
+  await assert.rejects(c.fetchVectorLayerGeoJson(entry), /403.*hosted \.kml/);
 
   point.children[0].textContent = ',34.85';
   assert.throws(() => c.parseKmlGeoJson(''), /invalid coordinates/);
+  root.getElementsByTagNameNS = () => [placemark];
   placemark.children = [element('Model', [element('href', 'https://example.test/model')])];
   assert.throws(() => c.parseKmlGeoJson(''), /no supported points, lines, or polygons/);
   document.getElementsByTagNameNS = () => [element('parsererror', '')];

@@ -2156,6 +2156,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     /* ── Incident popup ──────────────────────────────────────── */
     .incident-popup { font-size: 0.88rem; line-height: 1.6; }
     .chp-incident-popup { max-height: min(240px, 35vh); overflow-y: auto; }
+    .vector-kml-popup { max-height: min(240px, 35vh); overflow: auto; overflow-wrap: anywhere; }
+    .vector-kml-popup span { white-space: pre-wrap; }
     .incident-popup .badge {
       display: inline-block;
       padding: 1px 7px;
@@ -2581,7 +2583,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       <div id="vector-layers-container"></div>
       <div class="vector-layer-add-grid">
         <input id="vector-layer-title-input" class="text-input" type="text" placeholder="Layer title (shown in the legend)" autocomplete="off" aria-label="Layer title" />
-        <input id="vector-layer-url-input" class="text-input" type="url" placeholder="https://… GeoJSON, KML, Drive, ArcGIS, or tile URL" autocomplete="off" aria-label="Layer URL" />
+        <input id="vector-layer-url-input" class="text-input" type="url" placeholder="https://… My Maps, GeoJSON, KML, Drive, ArcGIS, or tile URL" autocomplete="off" aria-label="Layer URL" />
       </div>
       <div id="vector-layer-detect-status" class="category-options-note" aria-live="polite"></div>
       <button type="button" id="btn-add-vector-layer" class="btn-add-sheet">
@@ -4745,25 +4747,28 @@ const ALL_FA_ICONS = [
   const VECTOR_LAYER_SOURCE_LABELS = {
     geojson: 'GeoJSON file',
     kml: 'KML file',
+    'google-mymaps': 'Google My Maps',
     'drive-geojson': 'GeoJSON file on Google Drive',
     'arcgis-features': 'ArcGIS feature layer (loaded as GeoJSON)',
     'xyz-tiles': 'Tile service ({z}/{x}/{y})'
   };
+  const MY_MAPS_EXPORT_HINT = 'Check that the map is public and allows export, or add a hosted .kml export instead.';
   let vectorLayers = [];
 
   /**
    * Classify a user-supplied data URL.
    *
    * @param {string} rawUrl URL typed or pasted by the user.
-   * @returns {{kind: 'sheet'|'geojson'|'kml'|'drive-geojson'|'arcgis-features'|'xyz-tiles', url: string}}
+   * @returns {{kind: 'sheet'|'geojson'|'kml'|'google-mymaps'|'drive-geojson'|'arcgis-features'|'xyz-tiles', url: string}}
    *          The detected source kind and the normalized URL to store.
    * @pre `rawUrl` is a string.
-   * @post Google Sheets URLs return `sheet`; Drive file links return `drive-geojson`; URL templates
+   * @post My Maps links return `google-mymaps` with a canonical URL containing only the map ID.
+   *       Google Sheets URLs return `sheet`; Drive file links return `drive-geojson`; URL templates
    *       containing `{z}`, `{x}`, and `{y}` return `xyz-tiles`; ArcGIS `FeatureServer/<n>` or
    *       `MapServer/<n>` layer URLs return `arcgis-features`; remaining HTTP(S) URLs return
    *       `kml` for a `.kml` pathname suffix and `geojson` otherwise.
    * @sideEffects None.
-   * @throws {Error} If the URL is blank, malformed, or does not use HTTP(S).
+   * @throws {Error} If the URL is blank, malformed, does not use HTTP(S), or has an invalid My Maps ID.
    */
   function detectDataSourceUrl(rawUrl) {
     const value = typeof rawUrl === 'string' ? rawUrl.trim() : '';
@@ -4778,6 +4783,14 @@ const ALL_FA_ICONS = [
       throw new Error('Only http:// and https:// URLs are supported.');
     }
     const host = parsed.hostname.toLowerCase();
+    if ((host === 'www.google.com' || host === 'google.com' || host === 'maps.google.com') &&
+        /^\/maps\/d\/(?:u\/\d+\/)?(?:viewer|edit|embed|kml)\/?$/.test(parsed.pathname)) {
+      const ids = parsed.searchParams.getAll('mid');
+      if (ids.length !== 1 || !/^[A-Za-z0-9_-]+$/.test(ids[0])) {
+        throw new Error('This Google My Maps link is missing a valid map ID. Copy the full sharing link.');
+      }
+      return { kind: 'google-mymaps', url: `https://www.google.com/maps/d/viewer?mid=${ids[0]}` };
+    }
     if (host === 'docs.google.com' && /^\/spreadsheets\//.test(parsed.pathname)) {
       return { kind: 'sheet', url: value };
     }
@@ -4879,6 +4892,7 @@ const ALL_FA_ICONS = [
    */
   function defaultVectorLayerName(detected) {
     if (detected.kind === 'drive-geojson') return 'Google Drive layer';
+    if (detected.kind === 'google-mymaps') return 'Google My Maps';
     try {
       const parsed = new URL(detected.url);
       if (detected.kind === 'xyz-tiles') return parsed.hostname;
@@ -4915,16 +4929,24 @@ const ALL_FA_ICONS = [
    *
    * @param {string} layerName Title of the owning layer.
    * @param {object} feature GeoJSON feature.
+   * @param {boolean} [showKmlFields] Include every parsed KML field, including blanks and duplicates.
    * @returns {string} Escaped HTML.
    * @sideEffects None.
    */
-  function vectorFeaturePopupHtml(layerName, feature) {
+  function vectorFeaturePopupHtml(layerName, feature, showKmlFields = false) {
     const properties = feature && feature.properties && typeof feature.properties === 'object'
       ? feature.properties
       : {};
-    const rows = Object.entries(properties)
-      .filter(([, value]) => value !== null && value !== undefined && typeof value !== 'object' && String(value).trim() !== '')
-      .slice(0, VECTOR_LAYER_POPUP_MAX_PROPERTIES)
+    const attributes = Object.entries(properties)
+      .filter(([, value]) => value !== null && value !== undefined && typeof value !== 'object' &&
+        (showKmlFields || String(value).trim() !== ''));
+    if (showKmlFields) {
+      const rows = [...attributes, ...(feature?.kmlFields ?? [])]
+        .map(([key, value]) => `<br><strong>${escHtml(key)}:</strong> <span>${escHtml(value)}</span>`)
+        .join('');
+      return `<div class="incident-popup vector-kml-popup" tabindex="0" role="region" aria-label="Feature details"><strong>${escHtml(layerName)}</strong>${rows}</div>`;
+    }
+    const rows = attributes.slice(0, VECTOR_LAYER_POPUP_MAX_PROPERTIES)
       .map(([key, value]) => `<br><strong>${escHtml(key)}:</strong> ${escHtml(value)}`)
       .join('');
     return `<div class="incident-popup"><strong>${escHtml(layerName)}</strong>${rows}</div>`;
@@ -4949,6 +4971,7 @@ const ALL_FA_ICONS = [
       });
       entry.loadState = 'loaded';
     } else {
+      const showKmlFields = entry.sourceType === 'kml' || entry.sourceType === 'google-mymaps';
       entry.layer = L.geoJSON(null, {
         style: () => vectorLayerStyle(entry.color),
         pointToLayer: (_feature, latlng) => L.circleMarker(latlng, Object.assign(
@@ -4956,7 +4979,7 @@ const ALL_FA_ICONS = [
           { radius: VECTOR_LAYER_POINT_RADIUS, clusterPoint: true }
         )),
         onEachFeature: (feature, featureLayer) => {
-          featureLayer.bindPopup(() => vectorFeaturePopupHtml(entry.name, feature));
+          featureLayer.bindPopup(() => vectorFeaturePopupHtml(entry.name, feature, showKmlFields));
         }
       });
     }
@@ -4966,12 +4989,16 @@ const ALL_FA_ICONS = [
   /**
    * Build the request URL for a vector layer's source data.
    *
-   * @param {object} entry Vector layer entry whose source type is not `xyz-tiles`.
+   * @param {object} entry Normalized vector layer entry whose source type is not `xyz-tiles`.
    * @returns {string} URL to fetch.
    * @sideEffects None.
    * @throws {Error} If called for a tile layer.
    */
   function vectorLayerDataUrl(entry) {
+    if (entry.sourceType === 'google-mymaps') {
+      const mid = new URL(entry.url).searchParams.get('mid');
+      return `https://www.google.com/maps/d/kml?mid=${encodeURIComponent(mid)}&forcekml=1`;
+    }
     if (entry.sourceType === 'drive-geojson') {
       const fileId = requireDriveFileId(entry.url);
       return `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
@@ -4995,7 +5022,10 @@ const ALL_FA_ICONS = [
    *
    * @param {string} text Untrusted KML XML, with the OGC KML namespace or no namespace.
    * @returns {object} A non-empty FeatureCollection with 2D coordinates in longitude/latitude
-   *                   order. Names and descriptions are plain strings; styles and links are ignored.
+   *                   order. Present names and descriptions are plain strings, including blanks;
+   *                   absent elements are omitted. Extended data is an ordered list of label/value
+   *                   pairs in `kmlFields`, preserving duplicates and blanks.
+   *                   Styles and links are not loaded.
    * @sideEffects None. The parsed document stays detached and no referenced resources are loaded.
    * @throws {Error} On invalid XML, invalid supported geometry, or no supported Placemark geometry.
    */
@@ -5080,13 +5110,30 @@ const ALL_FA_ICONS = [
         }
       }
       if (!geometries.length) continue;
+      const properties = {};
+      for (const key of ['name', 'description']) {
+        const field = first(placemark, key);
+        if (field) properties[key] = field.textContent;
+      }
+      const kmlFields = [];
+      for (const extendedData of children(placemark, 'ExtendedData')) {
+        for (const field of children(extendedData)) {
+          if (field.localName === 'Data') {
+            const name = first(field, 'displayName')?.textContent || field.getAttribute('name');
+            if (name !== null) kmlFields.push([name, first(field, 'value')?.textContent ?? '']);
+          } else if (field.localName === 'SchemaData') {
+            for (const simple of children(field, 'SimpleData')) {
+              const name = simple.getAttribute('name');
+              if (name !== null) kmlFields.push([name, simple.textContent]);
+            }
+          }
+        }
+      }
       features.push({
         type: 'Feature',
-        properties: {
-          name: first(placemark, 'name')?.textContent ?? '',
-          description: first(placemark, 'description')?.textContent ?? ''
-        },
-        geometry: geometries.length === 1 ? geometries[0] : { type: 'GeometryCollection', geometries }
+        properties,
+        geometry: geometries.length === 1 ? geometries[0] : { type: 'GeometryCollection', geometries },
+        kmlFields
       });
     }
     if (!features.length) throw new Error('KML contains no supported points, lines, or polygons.');
@@ -5106,6 +5153,8 @@ const ALL_FA_ICONS = [
   async function fetchVectorLayerGeoJson(entry) {
     const requestUrl = vectorLayerDataUrl(entry);
     const requestOptions = { cache: 'no-store' };
+    const isMyMaps = entry.sourceType === 'google-mymaps';
+    if (isMyMaps) requestOptions.credentials = 'omit';
     if (entry.sourceType === 'drive-geojson') {
       if (!isGoogleAuthenticated()) {
         const authError = new Error('Sign in with Google to load this Google Drive file.');
@@ -5118,16 +5167,25 @@ const ALL_FA_ICONS = [
     try {
       response = await fetch(requestUrl, requestOptions);
     } catch (err) {
+      if (isMyMaps) throw new Error(`Could not fetch the Google My Maps export. ${MY_MAPS_EXPORT_HINT}`, { cause: err });
       if (entry.sourceType !== 'kml') throw err;
       throw new Error('Could not fetch the KML file. Check the URL and that its host allows cross-origin requests.', { cause: err });
     }
     if (!response.ok) {
+      if (isMyMaps) throw new Error(`Google My Maps export request failed (${response.status}). ${MY_MAPS_EXPORT_HINT}`);
       if (entry.sourceType === 'drive-geojson' && (response.status === 401 || response.status === 403 || response.status === 404)) {
         throw new Error(`Google Drive denied access to this file (${response.status}). Check that your Google account can open it.`);
       }
       throw new Error(`Request failed (${response.status}).`);
     }
-    if (entry.sourceType === 'kml') return parseKmlGeoJson(await response.text());
+    if (entry.sourceType === 'kml' || isMyMaps) {
+      try {
+        return parseKmlGeoJson(await response.text());
+      } catch (err) {
+        if (!isMyMaps) throw err;
+        throw new Error(`${err.message} ${MY_MAPS_EXPORT_HINT}`, { cause: err });
+      }
+    }
     let data;
     try {
       data = await response.json();

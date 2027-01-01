@@ -281,16 +281,22 @@ publicly accessible Google Sheet.
 * **Map layers from a URL** — in the setup dialog, enter a layer title and a
   URL under **Map layers from a URL**. The app detects the URL type: Google
   Sheet URLs are added as incident sheets; GeoJSON files (public URLs, or
-  Google Drive files your signed-in Google account can open), public `.kml` URLs, ArcGIS
+  Google Drive files your signed-in Google account can open), public Google
+  My Maps links and `.kml` URLs, ArcGIS
   `FeatureServer/<n>` or `MapServer/<n>` layers (loaded as GeoJSON), and
   `{z}/{x}/{y}` tile service templates are added as map layers. Choose each
   layer's color from its badge; vector features use that color for their
   outline and a translucent fill, like the 100 Year Flood Zone layer. These
   layers appear in the legend (not the third-party layers menu), where they can
-  be hidden or reloaded. KML supports points, lines, and polygons (including
-  holes) and uses the map's layer styles. The host must allow browser
-  cross-origin requests (CORS). KMZ, KML network links, and embedded overlays
-  are not supported. Vector sources are checked before they are added: if
+  be hidden or reloaded. My Maps and KML support points, lines, and polygons
+  (including holes) and use the app's layer styles. Click a feature to see its
+  exported name, description, and data fields as text, including blank values.
+  My Maps links load the entire map as one layer, not as separate folder toggles.
+  If a public My Maps link cannot be loaded, export the entire map as plain KML
+  (not KMZ or a network link), then add the `.kml` URL from a host that permits browser
+  cross-origin requests (CORS). Only publish exports intended to be public.
+  Private My Maps links, local uploads, KMZ, KML network links, and embedded
+  overlays are not supported. Vector sources are checked before they are added: if
   the data cannot be loaded (for example, a Google Drive file you are not
   signed in for or cannot open), the dialog shows the error and the layer is
   not added. Saved layers that fail to load later stay out of the legend until
