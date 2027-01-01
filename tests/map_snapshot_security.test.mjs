@@ -123,6 +123,7 @@ function harness() {
     buildRuntimeConfigFromPreset: () => ({}), renderDisasterModePicker: () => {},
     updateGeocoderUi: () => {}, clearError: () => {},
     SHARED_MAP_POLL_INTERVAL_MS: 10000, clearTimeout: () => {}, clearInterval: () => {},
+    mapChangeLog: [], sheetChangeBaselines: new Map(), updateMapChangeLogUI: () => {},
     nextVectorLayerId: () => 'vector_2'
   });
   vm.runInContext("'use strict';\n" + arraySource('ICON_OPTIONS') + '\n' + arraySource('COLOR_PALETTE') +

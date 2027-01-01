@@ -152,6 +152,10 @@ publicly accessible Google Sheet.
 * **Custom map features** — draw points, lines, and polygons on the map with a custom
   color, FontAwesome icon, and label. An optional description is stored locally in
   the browser for reference but is not displayed on the map.
+* **Session change log** — live sheet refreshes record field changes, added rows,
+  and removed rows while the page remains open. Open Map information and choose
+  **Map changes** to review newest entries first. The log is session-only and
+  starts a new baseline when the map or sheet source is replaced.
 * **FlatGeobuf export** — download the loaded sheet incidents, custom features, and
   GeoJSON overlays as one `.fgb` vector file. Each feature includes layer identity,
   directly accessible namespaced source fields, and a `metadata_json` property

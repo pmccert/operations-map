@@ -79,6 +79,9 @@ function harness({ fieldTeamMode = false } = {}) {
     },
     clearInterval: id => timers.delete(id),
     sheetRefreshStates: new Map(),
+    mapChangeLog: [],
+    sheetChangeBaselines: new Map(),
+    CHANGE_LOG_LIMIT: 200,
     SHEET_FRESHNESS_INTERVAL_MS: 60000,
     sheetFreshnessTimer: null,
     sheets: [],
@@ -90,6 +93,7 @@ function harness({ fieldTeamMode = false } = {}) {
     hasLoadedMap: true,
     normalizePollIntervalMs: ms => ms,
     statusBar: getNode('status-bar'),
+    mapInformationChanges: getNode('map-information-changes'),
     fieldTeamMode,
     presetEditorMode: false,
     fieldTeamStatus: getNode('fieldteam-status'),
@@ -172,7 +176,10 @@ function harness({ fieldTeamMode = false } = {}) {
     'sheetFreshnessMessage', 'updateSheetFreshnessUI', 'refreshSheetData',
     'plotSheetRows', 'fetchAndPlotSheet', 'fetchAndPlot', 'pollSheetsUnlessEditingSetup', 'startPolling',
     'updatePollInterval', 'setStatus', 'cancelSheetModal', 'clearMarkers',
-    'summarizeMapSheetData', 'updateMapSheetInformation'
+    'summarizeMapSheetData', 'updateMapSheetInformation',
+    'copySheetRows', 'changeLogDisplayValue', 'mapChangeRowKey', 'describeMapChangeRow',
+    'updateMapChangeLogUI', 'recordMapSheetChanges', 'updateMapSheetChangeBaseline'
+    , 'severityColor', 'mixHexColors', 'normalizeHexColor'
   ];
   vm.runInContext(names.map(declaration).join('\n'), context);
   const addSheet = (id, name = id) => {
@@ -290,6 +297,34 @@ test('successful empty data removes prior incidents and clears the warning', asy
   await h.app.fetchAndPlotSheet('a');
   assert.deepEqual(Object.keys(h.app.incidentMarkers), []);
   assert.equal(h.node('sheet-data-warning').classList.contains('hidden'), true);
+});
+
+test('live refresh logs field changes after a first-fetch baseline', async () => {
+  const h = harness();
+  const sheet = h.addSheet('a', 'Incidents');
+  sheet.columnMapping.severity = 3;
+  sheet.severityEnabled = true;
+  sheet.severityLevels = [
+    { value: '1', position: 0.25 },
+    { value: '2', position: 0.75 }
+  ];
+  h.responses.set('a', [
+    ['Location', 'Status', 'Label', 'Severity'],
+    ['34.80, -119.15', 'open', 'Address X', '1']
+  ]);
+  await h.app.fetchAndPlotSheet('a');
+  assert.equal(h.app.mapChangeLog.length, 0);
+
+  h.responses.set('a', [
+    ['Location', 'Status', 'Label', 'Severity'],
+    ['34.80, -119.15', 'open', 'Address X', '2']
+  ]);
+  await h.app.fetchAndPlotSheet('a');
+  assert.equal(h.app.mapChangeLog.length, 1);
+  assert.equal(h.app.mapChangeLog[0].kind, 'severity');
+  assert.match(h.app.mapChangeLog[0].text, /Address X — 34\.80, -119\.15.*Status changed/);
+  assert.doesNotMatch(h.app.mapChangeLog[0].text, /\b1\b|\b2\b/);
+  assert.equal(h.node('map-information-changes').textContent, '1 map change');
 });
 
 test('cached replot preserves stale state, time, and existing visibility rules', async () => {
