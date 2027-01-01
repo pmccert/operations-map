@@ -186,9 +186,14 @@ The application operates without a dedicated backend server, resolving incident 
   * The setup dialog shall accept a layer title and URL, detect whether the URL
     is a Google Sheet (added as an incident sheet), a GeoJSON file (public or a
     Google Drive file readable with the signed-in user's credentials), a public
-    `.kml` URL, an ArcGIS feature layer (queried as GeoJSON), or a `{z}/{x}/{y}`
-    tile service. KML shall render points, lines, and polygons using the map's
-    layer styles without loading embedded resources or network-linked data.
+    `.kml` URL, a public Google My Maps link, an ArcGIS feature layer (queried
+    as GeoJSON), or a `{z}/{x}/{y}` tile service. My Maps links shall request
+    the complete public KML export without credentials. Errors shall point
+    users to the hosted KML fallback. KML shall render points, lines, and
+    polygons using the map's layer styles without loading embedded resources
+    or network-linked data. KML feature popups shall display the exported
+    name, description, and extended fields as text without truncating the
+    number of fields.
   * Each user-added layer shall have a user-selectable color applied as the
     feature outline and translucent fill, and shall appear in the legend (not
     the third-party layers menu) with a visibility toggle.
