@@ -1,0 +1,863 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "date": "2027-01-01",
+      "summary": "Snowplow roads now show clearer treatment markings",
+      "pullRequest": 232,
+      "mergeCommit": "96c41138a40d794c70e965a036aac7c3591c603e"
+    },
+    {
+      "date": "2027-01-01",
+      "summary": "Updated app dependencies for security",
+      "pullRequest": 231,
+      "mergeCommit": "6b8cd7a947a788797f2510b153b7e7ac7c90e9b5"
+    },
+    {
+      "date": "2026-12-31",
+      "summary": "Both snowplow maps now use the cached road status spreadsheet instead of the cached html presentation",
+      "pullRequest": 224,
+      "mergeCommit": "6b733579b8c81afcd550ab768486e4f701e8486f"
+    },
+    {
+      "date": "2026-12-31",
+      "summary": "The snowplow map updates road conditions faster",
+      "pullRequest": 223,
+      "mergeCommit": "68a27002edbf300a6141ddb2318e669cd27b782a"
+    },
+    {
+      "date": "2026-12-31",
+      "summary": "The snowplow map follows the selected auto-refresh schedule",
+      "pullRequest": 229,
+      "mergeCommit": "686a7db4724fb9a15bf253c45b27b095d65e7461"
+    },
+    {
+      "date": "2026-12-31",
+      "summary": "Links in incident details can now be opened directly",
+      "pullRequest": 225,
+      "mergeCommit": "540b8bc7b48fa5a8d3df9f1d3ec40be2ad0bf686"
+    },
+    {
+      "date": "2026-12-31",
+      "summary": "Map Actions now stays above address search suggestions",
+      "pullRequest": 226,
+      "mergeCommit": "1ef24faa1f6261014cd5b56fa3f29a2b515fa76b"
+    },
+    {
+      "date": "2026-12-30",
+      "summary": "The snowplow map now distinguishes clear, plowed, unplowed, and icy roads",
+      "pullRequest": 221,
+      "mergeCommit": "c5330a7d4063d88297b99b45425e952d24a1b52f"
+    },
+    {
+      "date": "2026-12-29",
+      "summary": "Added an analytics privacy notice on public pages",
+      "pullRequest": 220,
+      "mergeCommit": "b2b2bd57ac0552830d5e2e63f16fdd6e73227675"
+    },
+    {
+      "date": "2026-12-29",
+      "summary": "The public snowplow map now shows nearby CHP traffic incidents",
+      "pullRequest": 215,
+      "mergeCommit": "94c2a93bc54d6d56fea480a35156255efc28bc21"
+    },
+    {
+      "date": "2026-12-29",
+      "summary": "Search now finds Saint street names from abbreviations like St",
+      "pullRequest": 218,
+      "mergeCommit": "70ce808ffff92071da4fbb6199be62a32d5e14e9"
+    },
+    {
+      "date": "2026-12-29",
+      "summary": "Address search suggests matches as you type",
+      "pullRequest": 217,
+      "mergeCommit": "376effe959816cb47a0d43f9258fd2558c1ebf0d"
+    },
+    {
+      "date": "2026-12-29",
+      "summary": "Map search can jump directly to a street",
+      "pullRequest": 216,
+      "mergeCommit": "35ce64c9c93c5dba9cb5f01cc77e6fbbfece54ac"
+    },
+    {
+      "date": "2026-12-29",
+      "summary": "Drain locations now match street centers more reliably",
+      "pullRequest": 219,
+      "mergeCommit": "32377ee57b745cd942f6df184d90668de1e2726b"
+    },
+    {
+      "date": "2026-12-28",
+      "summary": "Drain colors now follow the Status column correctly",
+      "pullRequest": 212,
+      "mergeCommit": "f7fe93674f3b22cdbd716bbfc153ed7558012b85"
+    },
+    {
+      "date": "2026-12-28",
+      "summary": "Added an admin page for published map settings",
+      "pullRequest": 210,
+      "mergeCommit": "ef3a7ec7ba93f565872cb3ca9df32a19c384cf6d"
+    },
+    {
+      "date": "2026-12-28",
+      "summary": "The public snowplow map opens centered on the road conditions",
+      "pullRequest": 207,
+      "mergeCommit": "ee60191d9f85f97926f90c38d37b724c64d8bfe7"
+    },
+    {
+      "date": "2026-12-28",
+      "summary": "Added a public map for snowplow road conditions",
+      "pullRequest": 206,
+      "mergeCommit": "dae5e50068bac9327536b063b7e55aa13ca3d939"
+    },
+    {
+      "date": "2026-12-28",
+      "summary": "Drain locations can show additional information",
+      "pullRequest": 211,
+      "mergeCommit": "ae5aa3278cb38a3db237dfca455ce3e51e70e4d9"
+    },
+    {
+      "date": "2026-12-28",
+      "summary": "CHP incident markers are now easier to see on the map",
+      "pullRequest": 205,
+      "mergeCommit": "6f4f3af6358779da3e6318df924f9183f8f0b4ac"
+    },
+    {
+      "date": "2026-12-22",
+      "summary": "Nearby map points are grouped when they overlap",
+      "pullRequest": 200,
+      "mergeCommit": "ff98a5e42c31a4a81cec5b02444cc67efc2c8f59"
+    },
+    {
+      "date": "2026-12-22",
+      "summary": "CHP incidents can now be enabled with selected startup modes",
+      "pullRequest": 202,
+      "mergeCommit": "aed6b33ef90811aa92bd128f1314caaf06afa65a"
+    },
+    {
+      "date": "2026-12-22",
+      "summary": "The map now identifies the source of map data",
+      "pullRequest": 201,
+      "mergeCommit": "6eec1eb9fbf51d03f542a5184cdd4ed408ca6d03"
+    },
+    {
+      "date": "2026-12-22",
+      "summary": "Added CHP incidents as an optional map layer",
+      "pullRequest": 199,
+      "mergeCommit": "5ae1f5ec8704c5073322072e6134b961488fa26b"
+    },
+    {
+      "date": "2026-12-21",
+      "summary": "Map information is now collected in an expandable panel",
+      "pullRequest": 192,
+      "mergeCommit": "f6b7520a23535e7c30827eb50b07f351c1b0af01"
+    },
+    {
+      "date": "2026-12-21",
+      "summary": "Linked Google Sheets open in a new tab",
+      "pullRequest": 182,
+      "mergeCommit": "d4f8ad35baf211bd887c71e849a1512f201ad73e"
+    },
+    {
+      "date": "2026-12-21",
+      "summary": "Both map legends can be collapsed",
+      "pullRequest": 188,
+      "mergeCommit": "c9eb94fee01478d6adfda4cc7ee073f31035d0b6"
+    },
+    {
+      "date": "2026-12-21",
+      "summary": "Sheet category colors now come from the spreadsheet",
+      "pullRequest": 179,
+      "mergeCommit": "86b6f74df4ca1194094bda010f3d350f425de152"
+    },
+    {
+      "date": "2026-12-21",
+      "summary": "New categories now keep the matching sheet icon",
+      "pullRequest": 181,
+      "mergeCommit": "8203c77213f6f9a602bffa6969738fb942388af0"
+    },
+    {
+      "date": "2026-12-21",
+      "summary": "Startup sheets now keep their normal Google Sheets colors",
+      "pullRequest": 186,
+      "mergeCommit": "798cdab9791dd740d50c1ea7910fdfa6bd5a2f24"
+    },
+    {
+      "date": "2026-12-21",
+      "summary": "Drain locations now refresh through the live sheet connection",
+      "pullRequest": 191,
+      "mergeCommit": "78f501d7d87726f6fa35fbf6199c82fca6ba6416"
+    },
+    {
+      "date": "2026-12-21",
+      "summary": "The map legend remains usable above the map credits",
+      "pullRequest": 194,
+      "mergeCommit": "76b22cbb0b3304e3713c9fdc6b0945c3dd755974"
+    },
+    {
+      "date": "2026-12-21",
+      "summary": "Added support for KML map files",
+      "pullRequest": 196,
+      "mergeCommit": "6d96de369dad34a3175d79f6ec3025151c583f35"
+    },
+    {
+      "date": "2026-12-21",
+      "summary": "The legend now links directly to the Google Sheets it represents",
+      "pullRequest": 187,
+      "mergeCommit": "3637f8baa7696e30a2066cab1f4a84c3ebedb915"
+    },
+    {
+      "date": "2026-12-20",
+      "summary": "Snowplow notices no longer cover the map legend",
+      "pullRequest": 169,
+      "mergeCommit": "e38391d3b693c8f71a80101a792f92a2e9a073e5"
+    },
+    {
+      "date": "2026-12-20",
+      "summary": "Added repository guidance for syncing the operations map",
+      "pullRequest": 170,
+      "mergeCommit": "dd3f04fa3aeb62c6c09420fd8eb6ac63ec903935"
+    },
+    {
+      "date": "2026-12-20",
+      "summary": "Field-team layers now show clear availability statuses",
+      "pullRequest": 176,
+      "mergeCommit": "505e54a6b2aa6fc99443433d8c573e16dee27821"
+    },
+    {
+      "date": "2026-12-20",
+      "summary": "The snowplow status map now loads more reliably",
+      "pullRequest": 168,
+      "mergeCommit": "25aa71f7111af6f31e770102c9e0f6bbf1e16d1f"
+    },
+    {
+      "date": "2026-12-20",
+      "summary": "Snowplow status is enabled for the Winter Storm startup mode",
+      "pullRequest": 174,
+      "mergeCommit": "0989e634bcddbf96fe19b944945d8e59e5722609"
+    },
+    {
+      "date": "2026-12-20",
+      "summary": "Drains are now available as an optional map layer",
+      "pullRequest": 175,
+      "mergeCommit": "0748e9f63b7e7e0822627fd97c9f6c13109cc546"
+    },
+    {
+      "date": "2026-12-19",
+      "summary": "Added a snowplow status map for Pine Mountain Club",
+      "pullRequest": 167,
+      "mergeCommit": "291f613bb677e3c80bec4f307a955043d0a98411"
+    },
+    {
+      "date": "2026-12-12",
+      "summary": "The Winter Storm startup mode has clearer naming",
+      "pullRequest": 163,
+      "mergeCommit": "eaffaff5864d24394b695819b05ecec80fd60f35"
+    },
+    {
+      "date": "2026-12-12",
+      "summary": "Winter Storm is now the default startup mode",
+      "pullRequest": 164,
+      "mergeCommit": "0f5ccc61f6698ff8594c8e8856df4e7a8f010c2b"
+    },
+    {
+      "date": "2026-11-01",
+      "summary": "Imported map styles now reject unsafe text and formatting",
+      "pullRequest": 151,
+      "mergeCommit": "f45701a7ce87bb0e0b19c3734aa77286c9492dec"
+    },
+    {
+      "date": "2026-11-01",
+      "summary": "The map keeps the last good incident data when a refresh fails",
+      "pullRequest": 152,
+      "mergeCommit": "7af7b76484b6c4e419316adc187e636e35880a2c"
+    },
+    {
+      "date": "2026-10-29",
+      "summary": "Startup modes can automatically enable the right map layers",
+      "pullRequest": 129,
+      "mergeCommit": "eaad22e0feb8e0d8010690e7285af1b9bc3bbd47"
+    },
+    {
+      "date": "2026-10-27",
+      "summary": "Add query parameter to prepopulate disaster mode",
+      "pullRequest": 120,
+      "mergeCommit": "32023f965ee33e01320875529279117e39b47682"
+    },
+    {
+      "date": "2026-10-27",
+      "summary": "Address search is available in the map toolbar",
+      "pullRequest": 126,
+      "mergeCommit": "131a67716619c6aeeb705cfef7a1226b9d858b72"
+    },
+    {
+      "date": "2026-10-26",
+      "summary": "Pull request previews are published automatically",
+      "pullRequest": 122,
+      "mergeCommit": "b1d3c85363a9015a20ec70d149f7bb10decf86ad"
+    },
+    {
+      "date": "2026-10-24",
+      "summary": "Selected disaster modes appear before the blank map option",
+      "pullRequest": 118,
+      "mergeCommit": "94d7a3ee43b15b6be1c2bda5effc931742577ec9"
+    },
+    {
+      "date": "2026-10-24",
+      "summary": "Field-team mode supports direct navigation to incident locations",
+      "pullRequest": 119,
+      "mergeCommit": "77ff0a9dd7a0d518d849bf5501b406a5021b46b5"
+    },
+    {
+      "date": "2026-10-24",
+      "summary": "The map toolbar shows the signed-in Google account",
+      "pullRequest": 117,
+      "mergeCommit": "0b3d8b5b406b3452bbfc89e46d347da4a860226b"
+    },
+    {
+      "date": "2026-10-21",
+      "summary": "The map can add layers from map-data files, shared maps, and public map services",
+      "pullRequest": 94,
+      "mergeCommit": "464e5d8a23ba5ee1024d0b6f80a84f437d657268"
+    },
+    {
+      "date": "2026-10-21",
+      "summary": "Disaster presets now find sheet columns by name",
+      "pullRequest": 92,
+      "mergeCommit": "25d440d7159412d9377fd509839a798afb93055f"
+    },
+    {
+      "date": "2026-10-12",
+      "summary": "Updated app dependencies for security",
+      "pullRequest": 85,
+      "mergeCommit": "ca1f4de6e447728ba92131f3ca6c7b7ca00dc48a"
+    },
+    {
+      "date": "2026-10-12",
+      "summary": "Added Genasys evacuation zones to the map",
+      "pullRequest": 88,
+      "mergeCommit": "ae675590a610b92ae85bac1ce3163781d0341aaa"
+    },
+    {
+      "date": "2026-10-12",
+      "summary": "Closed incidents now use clear default values",
+      "pullRequest": 87,
+      "mergeCommit": "9766c636e7bf39ddd8afbfef0f2a9be9a7fe5fdc"
+    },
+    {
+      "date": "2026-10-12",
+      "summary": "Added a mobile incident page for field teams",
+      "pullRequest": 91,
+      "mergeCommit": "6006ceed3d0ce685a29bd1519caa941d185a51cd"
+    },
+    {
+      "date": "2026-10-12",
+      "summary": "Map category icons now align consistently",
+      "pullRequest": 90,
+      "mergeCommit": "21002aa8a7508a4c60048a398a37e17345d8b438"
+    },
+    {
+      "date": "2026-10-12",
+      "summary": "Now uses people-group icons for all field team layer defaults",
+      "pullRequest": 86,
+      "mergeCommit": "084d9669b7472ee5c28dbbe390c96a0e23b11d1c"
+    },
+    {
+      "date": "2026-09-26",
+      "summary": "New incident sheets include practical default response columns",
+      "pullRequest": 81,
+      "mergeCommit": "e356fdcac4c9c46daaa9c4ce5851483e2157fc72"
+    },
+    {
+      "date": "2026-09-26",
+      "summary": "Incident popups can show the address written in the spreadsheet",
+      "pullRequest": 83,
+      "mergeCommit": "aff03e134286ea57da042eeb2fdf5f07cbf352bd"
+    },
+    {
+      "date": "2026-09-26",
+      "summary": "Google address matching is configured reliably for deployed maps",
+      "pullRequest": 82,
+      "mergeCommit": "1b4b5340f08d968722c09cab3d603dd3b6b2a685"
+    },
+    {
+      "date": "2026-09-24",
+      "summary": "Category colors now use hex-first controls",
+      "pullRequest": 79,
+      "mergeCommit": "ceaab2e1e6ff3263a0e395cff25e50bfb94c5945"
+    },
+    {
+      "date": "2026-09-24",
+      "summary": "The map can export loaded data for use in GIS applications",
+      "pullRequest": 80,
+      "mergeCommit": "cbb2eec4a4beb7a9c485880617131a1a04574251"
+    },
+    {
+      "date": "2026-09-24",
+      "summary": "The sheet Location column is clearly labeled",
+      "pullRequest": 78,
+      "mergeCommit": "a7b78e29f8c9ad4150eace42dded7a782919c222"
+    },
+    {
+      "date": "2026-09-23",
+      "summary": "Shared-map links now explain who can view or edit",
+      "pullRequest": 77,
+      "mergeCommit": "fba3fb5921d2ebe04c52186ec399e6d400d60a3e"
+    },
+    {
+      "date": "2026-09-23",
+      "summary": "The map explains which addresses could not be placed",
+      "pullRequest": 72,
+      "mergeCommit": "82e821f4dfc97a52b7a93f3f3199f8cbcdd91503"
+    },
+    {
+      "date": "2026-09-23",
+      "summary": "Added fire perimeters and links to their map sources",
+      "pullRequest": 76,
+      "mergeCommit": "560b505610f98d467b930e1c3ecb79211e842109"
+    },
+    {
+      "date": "2026-09-21",
+      "summary": "The map announces when a newer deployed version is available",
+      "pullRequest": 71,
+      "mergeCommit": "45813e2e4a6e9af3701881e7058536f7945ca597"
+    },
+    {
+      "date": "2026-09-20",
+      "summary": "Map settings remain after the page is reloaded",
+      "pullRequest": 62,
+      "mergeCommit": "f25a61c7b3f3ce7791469cb68cc1a38ed6ae1872"
+    },
+    {
+      "date": "2026-09-20",
+      "summary": "Removed the ADS-B map layer",
+      "pullRequest": 65,
+      "mergeCommit": "d15ace4df48113555f15153bb1bf26a7d5767e4f"
+    },
+    {
+      "date": "2026-09-20",
+      "summary": "Closed incident colors and values can be configured",
+      "pullRequest": 67,
+      "mergeCommit": "bc31165e4785168922d1f3567aa7e02403301b11"
+    },
+    {
+      "date": "2026-09-20",
+      "summary": "Sheet and category appearance options have clearer dialogs",
+      "pullRequest": 63,
+      "mergeCommit": "acaafb340146a079b73622c9ab0419d87b65f54a"
+    },
+    {
+      "date": "2026-09-20",
+      "summary": "Category colors can be configured by map category",
+      "pullRequest": 68,
+      "mergeCommit": "95e6fdee3912e27ff2ed0c2af157627ad19a3740"
+    },
+    {
+      "date": "2026-09-20",
+      "summary": "Map overlays can use color ramps",
+      "pullRequest": 60,
+      "mergeCommit": "856dafac44ff787ac7470cbd57d1cb3a74862db8"
+    },
+    {
+      "date": "2026-09-20",
+      "summary": "Startup mode icons are centered in the selector",
+      "pullRequest": 66,
+      "mergeCommit": "79a04ac432c91bc692e5be08eff373329f22c17c"
+    },
+    {
+      "date": "2026-09-20",
+      "summary": "The map credits show when the application was built",
+      "pullRequest": 70,
+      "mergeCommit": "74556a3ba500cab1c1309cde16cdcca1147d9306"
+    },
+    {
+      "date": "2026-09-20",
+      "summary": "Map JSON files can be saved more reliably",
+      "pullRequest": 59,
+      "mergeCommit": "6f886e8f7408023a2d8c812baf014f3ee356b45f"
+    },
+    {
+      "date": "2026-09-20",
+      "summary": "Duplicate legend entries are removed",
+      "pullRequest": 57,
+      "mergeCommit": "6e225bdf414cbdd7a5ae7ec524a745db4e162a75"
+    },
+    {
+      "date": "2026-09-20",
+      "summary": "Improved the map code to make future updates safer",
+      "pullRequest": 61,
+      "mergeCommit": "657457ad0d813ee097c3772cd39d434a21eb456c"
+    },
+    {
+      "date": "2026-09-20",
+      "summary": "Added guidance for maintaining and updating the map",
+      "pullRequest": 58,
+      "mergeCommit": "5c68c09e5dcc207fa35f69fbbbf5712d06c42c0e"
+    },
+    {
+      "date": "2026-09-20",
+      "summary": "Each sheet category can be shown or hidden individually",
+      "pullRequest": 64,
+      "mergeCommit": "5531dc9a80fa20c4312863f99fe7e85f4ce8db26"
+    },
+    {
+      "date": "2026-09-20",
+      "summary": "The map legend now shows category colors",
+      "pullRequest": 69,
+      "mergeCommit": "405b1ecfa4ebc19e5429e68dd8c723964e46a57d"
+    },
+    {
+      "date": "2026-09-12",
+      "summary": "Severity settings now control legend colors",
+      "pullRequest": 56,
+      "mergeCommit": "d8187636f6874101d24c11db7f3f145d46efa49b"
+    },
+    {
+      "date": "2026-09-12",
+      "summary": "Application update",
+      "pullRequest": null,
+      "mergeCommit": "c2207b6d69a653ff2f8c931c0b30d209fd20a287"
+    },
+    {
+      "date": "2026-09-11",
+      "summary": "Known fire incidents now use the live incident feed",
+      "pullRequest": 45,
+      "mergeCommit": "fdd47155aef7cb3b10ba7b09a9cc9ce46a190ed2"
+    },
+    {
+      "date": "2026-09-11",
+      "summary": "Added the CGS landslide risk map",
+      "pullRequest": 46,
+      "mergeCommit": "f62b2f34c58b2bd714a87974ff7227a71012eaa4"
+    },
+    {
+      "date": "2026-09-11",
+      "summary": "Unchecked third-party layers remain visible in the legend",
+      "pullRequest": 47,
+      "mergeCommit": "ed6c93f67ba6e0b57de04fc7eea6105f16fb218c"
+    },
+    {
+      "date": "2026-09-11",
+      "summary": "Categories can create separate map layers",
+      "pullRequest": 55,
+      "mergeCommit": "d742ba82ffb5891900dffe66f9e07739d29f2186"
+    },
+    {
+      "date": "2026-09-11",
+      "summary": "Landslide map tiles stay usable beyond their original zoom detail",
+      "pullRequest": 49,
+      "mergeCommit": "d08fbba8dd4be9ce47b60cc47c843e92b3a20c5e"
+    },
+    {
+      "date": "2026-09-11",
+      "summary": "Added a 100-year flood zone layer",
+      "pullRequest": 53,
+      "mergeCommit": "cf474ccadc072d26fd923e6cbe9fc301e8497f40"
+    },
+    {
+      "date": "2026-09-11",
+      "summary": "Map controls are easier to operate",
+      "pullRequest": 54,
+      "mergeCommit": "c93d3e27190eeab17d714f626bd445faef003c59"
+    },
+    {
+      "date": "2026-09-11",
+      "summary": "Application update",
+      "pullRequest": null,
+      "mergeCommit": "8a5a99f3078e2a61a4a87d33fc5dcee4b53ba0f7"
+    },
+    {
+      "date": "2026-09-11",
+      "summary": "The landslide legend explains map classes and close-up behavior",
+      "pullRequest": 48,
+      "mergeCommit": "839a5cedf65b5fb8c6ae846059943a5c09e9da07"
+    },
+    {
+      "date": "2026-09-11",
+      "summary": "The landslide risk map remains visible at close zoom levels",
+      "pullRequest": 51,
+      "mergeCommit": "7ea4f76fe96d86eedaa370f4091a035a807deb79"
+    },
+    {
+      "date": "2026-09-11",
+      "summary": "The map shows its zoom level and supports close-up landslide viewing",
+      "pullRequest": 50,
+      "mergeCommit": "5295518521a5de05ff2eb9fa36ab737742c7892e"
+    },
+    {
+      "date": "2026-09-11",
+      "summary": "Landslide map details remain visible while zooming",
+      "pullRequest": 52,
+      "mergeCommit": "4775e876fda1b5a6952d354c9deb602b5f68546a"
+    },
+    {
+      "date": "2026-09-10",
+      "summary": "Map tiles remain visible while zooming",
+      "pullRequest": 44,
+      "mergeCommit": "b13e86f1e17648ca6310c135fe04e269a080afb6"
+    },
+    {
+      "date": "2026-09-10",
+      "summary": "Added startup presets for different disaster situations",
+      "pullRequest": 39,
+      "mergeCommit": "abe91e2c312917a39eecb30767e9376c4c27adab"
+    },
+    {
+      "date": "2026-09-10",
+      "summary": "Added repository guidance for future map updates",
+      "pullRequest": 40,
+      "mergeCommit": "a0aa00c13c48e048582b4ff6c7cf5eb9581c2335"
+    },
+    {
+      "date": "2026-09-10",
+      "summary": "Added options for sharing map files",
+      "pullRequest": 41,
+      "mergeCommit": "5cc56c946a739da614e49d7bab2705f0dafae16c"
+    },
+    {
+      "date": "2026-09-10",
+      "summary": "Google Sheet dropdown categories keep their selected styles",
+      "pullRequest": 37,
+      "mergeCommit": "3ec29af0ad5673e4489576101b4927ed27fa9b4c"
+    },
+    {
+      "date": "2026-09-10",
+      "summary": "Shared maps can be opened with viewer or editor links",
+      "pullRequest": 38,
+      "mergeCommit": "3ccffb1bb08a02088f39c27a7bfd2a9cf41fd603"
+    },
+    {
+      "date": "2026-09-10",
+      "summary": "Shared map links open without setup and protect editing access",
+      "pullRequest": 43,
+      "mergeCommit": "3a220cb9db0e549c54b950e0a82b75eece7eb4e1"
+    },
+    {
+      "date": "2026-09-10",
+      "summary": "Shared-map setup and Google Drive controls are easier to use",
+      "pullRequest": 42,
+      "mergeCommit": "0f0b32e540152c9795c33b9b4933b48de21042b3"
+    },
+    {
+      "date": "2026-09-09",
+      "summary": "The map can start without a Google Sheet",
+      "pullRequest": 34,
+      "mergeCommit": "ebaec415b2d470633d521e5d352d8a4fc59a5bb6"
+    },
+    {
+      "date": "2026-09-09",
+      "summary": "Map popups show all fields from the incident spreadsheet",
+      "pullRequest": 29,
+      "mergeCommit": "ca648601cad46c16f3c4cb92b28c49e47af5a45b"
+    },
+    {
+      "date": "2026-09-09",
+      "summary": "Added optional third-party map layers",
+      "pullRequest": 30,
+      "mergeCommit": "bcb6d995236ab539e15902bac94ae24fb44d5f0d"
+    },
+    {
+      "date": "2026-09-09",
+      "summary": "Added a button to clear custom map features",
+      "pullRequest": 28,
+      "mergeCommit": "a4ecae6ba2eb66b1ef8916933fc13efe4c79d057"
+    },
+    {
+      "date": "2026-09-09",
+      "summary": "The map warns when incidents are outside the Pine Mountain Club area",
+      "pullRequest": 32,
+      "mergeCommit": "782b83c6776ef37d07acf04b9b8ec28bf62b244a"
+    },
+    {
+      "date": "2026-09-09",
+      "summary": "Map code loads correctly across different sheets",
+      "pullRequest": 35,
+      "mergeCommit": "6283d93f438799d846629a9438f3680ee058ae0b"
+    },
+    {
+      "date": "2026-09-09",
+      "summary": "Addresses can include Open Location Codes",
+      "pullRequest": 33,
+      "mergeCommit": "53ee27a739610d3c843534275ab41c6adbfe154f"
+    },
+    {
+      "date": "2026-09-09",
+      "summary": "Basemap images can zoom beyond their original detail",
+      "pullRequest": 31,
+      "mergeCommit": "3ce0b11f2467c473a4d83ca65e6e134c0d108934"
+    },
+    {
+      "date": "2026-09-09",
+      "summary": "Sheet and map actions are organized into the Manage Sheets menu",
+      "pullRequest": 36,
+      "mergeCommit": "0203cdf6353e31ccfa3110f1007f4290cf961b5a"
+    },
+    {
+      "date": "2026-09-07",
+      "summary": "Maps can be saved and opened from portable files",
+      "pullRequest": 23,
+      "mergeCommit": "fab4d9c0b28a907e76acff16e44dd14f1c6ceead"
+    },
+    {
+      "date": "2026-09-07",
+      "summary": "Map settings remain after a page reload",
+      "pullRequest": 21,
+      "mergeCommit": "f8894178c2c4ee4093c5ec8f28a0821f77af164b"
+    },
+    {
+      "date": "2026-09-07",
+      "summary": "Custom map features use standard map controls",
+      "pullRequest": 26,
+      "mergeCommit": "e28e65b08246d8a4ae8d76571a0755592238f13a"
+    },
+    {
+      "date": "2026-09-07",
+      "summary": "The custom features dialog opens reliably",
+      "pullRequest": 25,
+      "mergeCommit": "d2413efec089478aafe68010448227485f9810aa"
+    },
+    {
+      "date": "2026-09-07",
+      "summary": "Map coordinates can be copied from the map",
+      "pullRequest": 20,
+      "mergeCommit": "8afc967801b0c1f919c27aac9517ef7845dd88c2"
+    },
+    {
+      "date": "2026-09-07",
+      "summary": "Users can draw custom points, lines, and areas",
+      "pullRequest": 22,
+      "mergeCommit": "842963006e51f6761cb4a6e0ba96c10abb1dff13"
+    },
+    {
+      "date": "2026-09-07",
+      "summary": "Custom map points keep their selected appearance",
+      "pullRequest": 27,
+      "mergeCommit": "737f7c8829b530311efb64e67a2b6764cd2c937e"
+    },
+    {
+      "date": "2026-09-07",
+      "summary": "Application update",
+      "pullRequest": null,
+      "mergeCommit": "6be591205177eb48838c1236c0ff2506555260a5"
+    },
+    {
+      "date": "2026-09-07",
+      "summary": "Incidents can use direct map coordinates",
+      "pullRequest": 24,
+      "mergeCommit": "438c75d5f94b88fbd8cb2e5e3f5645ebc1c03fbb"
+    },
+    {
+      "date": "2026-09-05",
+      "summary": "Address matching falls back to Google when a local match is unavailable",
+      "pullRequest": 15,
+      "mergeCommit": "e078f2e1a7ce0b9a58d4ad5f1ad00148c5e5fa9a"
+    },
+    {
+      "date": "2026-09-05",
+      "summary": "Added the PMC CERT logo to the map",
+      "pullRequest": 19,
+      "mergeCommit": "73b895b7d40ec336534a48c9e1fea329feaef5f0"
+    },
+    {
+      "date": "2026-09-05",
+      "summary": "Configured Google sign-in for the map",
+      "pullRequest": 18,
+      "mergeCommit": "67bf10a6106ac973ad51f4b2e36d59b6f3adfec9"
+    },
+    {
+      "date": "2026-09-05",
+      "summary": "The map warns if the basemap is unavailable at the current zoom",
+      "pullRequest": 16,
+      "mergeCommit": "642f99175f6d35916e6a15d97a70f7798a0e41f7"
+    },
+    {
+      "date": "2026-09-05",
+      "summary": "Added Google sign-in and Google Sheets refresh controls",
+      "pullRequest": 17,
+      "mergeCommit": "0026f0530880f3c5b23de0eeb59f4b69b5f40ec8"
+    },
+    {
+      "date": "2026-09-04",
+      "summary": "The sheet setup dialog can be cancelled without losing saved settings",
+      "pullRequest": 11,
+      "mergeCommit": "d131e946a429a8204c54b4c6b0d182a15d79acbf"
+    },
+    {
+      "date": "2026-09-04",
+      "summary": "Added a requirements guide for the map",
+      "pullRequest": 9,
+      "mergeCommit": "b4714c92295462bf5088c74851673ae9728959e0"
+    },
+    {
+      "date": "2026-09-04",
+      "summary": "Custom sheet icons have an icon-picker dialog",
+      "pullRequest": 14,
+      "mergeCommit": "a800e5097cacc0fb5241f197421f430008611d28"
+    },
+    {
+      "date": "2026-09-04",
+      "summary": "Added satellite imagery options to the basemap selector",
+      "pullRequest": 13,
+      "mergeCommit": "6c9d84e245bf92ef7f068c7780a4aee8e3c2152a"
+    },
+    {
+      "date": "2026-09-04",
+      "summary": "Added support for multiple sheets with custom icons, colors, columns, and legends",
+      "pullRequest": 10,
+      "mergeCommit": "25f8190e0c7bb80198631239a50311b6c1be30cf"
+    },
+    {
+      "date": "2026-09-04",
+      "summary": "Map marker colors can be chosen with a color picker",
+      "pullRequest": 12,
+      "mergeCommit": "0f9c7df1521a60c6419f64ed28617301c68d28af"
+    },
+    {
+      "date": "2026-09-02",
+      "summary": "Users can select the spreadsheet columns used for incident data",
+      "pullRequest": 5,
+      "mergeCommit": "e3144dde2a566c37bf0a673322c5c714a47fae30"
+    },
+    {
+      "date": "2026-09-02",
+      "summary": "Address lookup requests work with the current provider",
+      "pullRequest": 2,
+      "mergeCommit": "bcaf2c861a413ca37b93de7b76fb1b547648255d"
+    },
+    {
+      "date": "2026-09-02",
+      "summary": "The map loads its local address index and allows a replacement",
+      "pullRequest": 4,
+      "mergeCommit": "870613b70b32df0be30a8845e6be3482515e6fba"
+    },
+    {
+      "date": "2026-09-02",
+      "summary": "Map scripts now load with a verified integrity check",
+      "pullRequest": 3,
+      "mergeCommit": "67b19491da9dd65c4a7e08c47d86336ad1a10c5a"
+    },
+    {
+      "date": "2026-09-02",
+      "summary": "Added the map with live incident data from Google Sheets",
+      "pullRequest": 1,
+      "mergeCommit": "60d3e42ae95d7bedde19e583110b9c52e2e42c7f"
+    },
+    {
+      "date": "2026-09-02",
+      "summary": "Map checks run before pull request previews are published",
+      "pullRequest": 7,
+      "mergeCommit": "53ea19bc22fa833121911b60827382dfc4a0df1e"
+    },
+    {
+      "date": "2026-09-02",
+      "summary": "Closed incidents appear faded and can be hidden",
+      "pullRequest": 6,
+      "mergeCommit": "1418906a8bca9d0712edeef7e142982d885feeed"
+    },
+    {
+      "date": "2026-09-02",
+      "summary": "Sheet addresses now strip ZIP codes and warn when they cannot be placed",
+      "pullRequest": 8,
+      "mergeCommit": "095ce92b25353cdf1e04d0003b6db908d452d5fe"
+    }
+  ]
+}

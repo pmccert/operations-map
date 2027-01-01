@@ -49,6 +49,25 @@ Primary files:
    - shared map state loading and saving
    - polling-driven refresh behavior
 
+## Changelog summaries
+
+Write changelog summaries for map users who have no technical background.
+Keep each entry to one brief, accurate sentence. Describe what the user can
+now do or what works better, not how the code or infrastructure changed.
+
+Avoid implementation jargon, file names, API names, branch names, framework
+names, commit details, and internal terms. A pull request title should be
+rewriteable as a user-facing changelog entry, for example:
+"Map search now finds misspelled street names" instead of "Improve fuzzy
+address search matcher."
+
+Preserve important, specific behavior when it is needed for accuracy. Follow
+maintainer wording and distinctions instead of replacing them with a vague
+generalization. For example, "both snowplow maps now use the cached road status
+spreadsheet instead of the cached HTML presentation" is preferable to an
+over-broad "both snowplow maps use the latest road-status sheet" when the
+source distinction matters.
+
 ## Validation
 
 Before finishing changes:
