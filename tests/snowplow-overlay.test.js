@@ -49,6 +49,9 @@ function harness({
   const map = {
     setView() { return this; },
     fitBounds(bounds) { fittedBounds.push(bounds); },
+    getSize: () => ({ x: 320 }),
+    on() {},
+    off() {},
     once(event, callback) { oneTimeMapEvents.set(event, callback); },
     fire(event) {
       const callback = oneTimeMapEvents.get(event);
@@ -143,8 +146,10 @@ function harness({
               focus() { document.activeElement = this; } },
             bindPopup(markup) { this.popup = markup; },
             bindTooltip(markup, options) {
-              this.tooltip = { markup, options };
+              this.tooltip = { markup, options, element: { style: {} },
+                getElement() { return this.element; }, update() {} };
             },
+            getTooltip() { return this.tooltip; },
             setTooltipContent(markup) { this.tooltip.markup = markup; },
             setPopupContent(markup) { this.popup = markup; },
             setStyle(style) { this.style = { ...this.style, ...style }; this.styleUpdates = (this.styleUpdates || 0) + 1; },
@@ -190,7 +195,7 @@ function harness({
       missing, missingSummary, missingNames, document };
   }
   const config = context.SnowplowOverlay.create(map, () => legend.push(config.showInLegend));
-  return { config, layer: config.layer, requests, timers, errors, legend, document, documentEvents,
+  return { config, map, layer: config.layer, requests, timers, errors, legend, document, documentEvents,
     snowplow: context.SnowplowOverlay };
 }
 
@@ -481,24 +486,35 @@ test('duplicate street names keep distinct road paths in feed order', async () =
   assert.equal(second.style.label, 'Clear');
 });
 test('roads expose textual details and open and close popups with the keyboard without trapping navigation', async () => {
-  const { layer, requests, documentEvents } = harness();
+  const { layer, requests, documentEvents, map } = harness();
+  let mapWidth = 320;
+  let resize;
+  map.getSize = () => ({ x: mapWidth });
+  map.on = (event, callback) => { if (event === 'resize') resize = callback; };
+  map.off = (event, callback) => { if (event === 'resize' && resize === callback) resize = undefined; };
   layer.events.add();
   const feature = street('Unplowed', '<Test Road>');
   feature.properties.Cindered = 'YES';
   requests[0].respond(collection(feature));
   await flush();
   const road = layer.getLayers()[0];
+  road._map = map;
   road.events.add();
   assert.equal(road.tooltip.markup.textContent, '<Test Road> - Unplowed - Cindered: Yes');
   assert.equal(road.tooltip.options.sticky, true);
   assert.notEqual(road.tooltip.options.permanent, true);
   road.events.tooltipopen();
+  assert.equal(road.tooltip.element.style.maxWidth, '140px');
+  mapWidth = 600;
+  resize();
+  assert.equal(road.tooltip.element.style.maxWidth, '280px');
   documentEvents.get('keydown')({ key: 'Tab' });
   assert.notEqual(road.tooltipClosed, true);
   documentEvents.get('keydown')({ key: 'Escape' });
   assert.equal(road.tooltipClosed, true);
   road.events.tooltipclose();
   assert.equal(documentEvents.has('keydown'), false);
+  assert.equal(resize, undefined);
   road.tooltipClosed = false;
   assert.equal(road.path.attributes.tabindex, '0');
   assert.equal(road.path.attributes.role, 'button');

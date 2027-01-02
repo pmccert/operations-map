@@ -28,6 +28,12 @@
   outline-offset: 3px;
 }
 
+.leaflet-tooltip.snowplow-street-label {
+  width: max-content;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .snowplow-street-table {
   width: 100%;
   border-collapse: collapse;

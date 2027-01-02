@@ -253,8 +253,28 @@
     const dismissTooltip = event => {
       if (event.key === 'Escape') road.closeTooltip();
     };
-    road.on('tooltipopen', () => document.addEventListener('keydown', dismissTooltip));
-    road.on('tooltipclose', () => document.removeEventListener('keydown', dismissTooltip));
+    let tooltipMap;
+    /**
+     * Keep an open tooltip narrow enough for Leaflet's automatic left/right placement.
+     * @pre The tooltip is open and tooltipMap is the road's map.
+     * @sideEffects Updates tooltip sizing and position after a map resize.
+     */
+    const resizeTooltip = () => {
+      const tooltip = road.getTooltip();
+      const spacing = 20; // Pixels reserved for the tooltip arrow, borders, and map edge.
+      tooltip.getElement().style.maxWidth = `${Math.max(0, tooltipMap.getSize().x / 2 - spacing)}px`;
+      tooltip.update();
+    };
+    road.on('tooltipopen', () => {
+      tooltipMap = road._map;
+      resizeTooltip();
+      tooltipMap.on('resize', resizeTooltip);
+      document.addEventListener('keydown', dismissTooltip);
+    });
+    road.on('tooltipclose', () => {
+      tooltipMap.off('resize', resizeTooltip);
+      document.removeEventListener('keydown', dismissTooltip);
+    });
     let clearHighlight = () => {};
     const unhighlight = () => clearHighlight();
     const highlight = () => {
