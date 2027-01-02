@@ -1,7 +1,7 @@
 // Read-only Mil Potrero Highway conditions, drawn beside the snowplow streets on both public maps.
 import { readJson } from '../assets/map-defaults.mjs';
 import { buildNetwork, highwayFeatures } from './network.mjs';
-import { readPublic, readRoadsConfig, readSigned, validateConditions } from './store.mjs';
+import { readPublic, readRoadsConfig, validateConditions } from './store.mjs';
 
 const REFRESH_MS = 60000; // Highway reports are checked every minute, like street status.
 const FETCH_TIMEOUT_MS = 30000; // The street feed can be slow on a cold start.
@@ -9,13 +9,14 @@ const FETCH_TIMEOUT_MS = 30000; // The street feed can be slow on a cold start.
 /**
  * Creates a controller that keeps the latest highway reports drawn in `group`.
  * @pre `window.SnowplowOverlay` is loaded and `group` is a Leaflet layer group or map.
- * @param {object} options `map` receives the county attribution while roads are drawn; `getToken`
- * returns the signed-in access token or null; `onStatus(message, problem)` reports each outcome.
+ * @param {object} options `map` receives the county attribution while roads are drawn;
+ * `onStatus(message, problem)` reports each outcome.
  * @returns {{start: Function, stop: Function, refresh: Function}} `start` and `refresh` read now and
  * then every minute; `stop` cancels and removes the drawing. `refresh` does nothing while stopped.
- * @invariant A failed check keeps the last drawing and says so. Losing read access removes it.
+ * @invariant A failed check keeps the last drawing and says so. Reports are read through the file
+ * cache, whether or not the viewer is signed in.
  */
-export function createHighwayLayer(group, { map, getToken = () => null, onStatus }) {
+export function createHighwayLayer(group, { map, onStatus }) {
   let running = false;
   let timer = null;
   let generation = 0; // Discards the results of superseded checks.
@@ -50,17 +51,12 @@ export function createHighwayLayer(group, { map, getToken = () => null, onStatus
     const request = ++generation;
     try {
       const config = await readRoadsConfig();
-      const token = getToken();
-      if (!config.configured || (!token && !config.browserApiKey)) {
+      if (!config.configured) {
         if (request !== generation) return;
         clear();
-        onStatus(config.configured
-          ? 'Sign in with Google to view Mil Potrero Highway conditions.'
-          : 'Mil Potrero Highway conditions are not yet available on this map.', true);
+        onStatus('Mil Potrero Highway conditions are not yet available on this map.', true);
       } else {
-        const conditions = token
-          ? await readSigned(config.conditions, token, validateConditions)
-          : await readPublic(config.conditions, config.browserApiKey, validateConditions);
+        const conditions = await readPublic(config.conditions, config.cacheUrl, validateConditions);
         const roads = network ?? await loadNetwork(config);
         if (request !== generation) return;
         network = roads;

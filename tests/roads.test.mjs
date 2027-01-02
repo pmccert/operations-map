@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { buildNetwork, detourFeatures, highwayFeatures, mergeHighwayFeatures, route } from '../roads/network.mjs';
 import {
-  EditConflictError, emptyConditions, emptyDetours, initialsFrom, parseControlPoints, rebaseDetour,
-  saveShared, setConditions, setDetour, validateConditions
+  EditConflictError, emptyConditions, emptyDetours, initialsFrom, parseControlPoints, readPublic, readRoadsConfig,
+  rebaseDetour, saveShared, setConditions, setDetour, validateConditions
 } from '../roads/store.mjs';
 
 const line = (name, ...coords) => ({
@@ -176,6 +177,28 @@ test('a save that loses the race is reapplied to the newer file', async t => {
   const saved = await saveShared({ fileId: 'f' }, 'token', validateConditions,
     current => setConditions(current, { mine: report }, { mine: null }));
   assert.deepEqual(Object.keys(saved.segments).sort(), ['mine', 'other']);
+});
+
+test('public reads go through the file cache, never straight to Drive', async t => {
+  const config = JSON.parse(await readFile(new URL('../assets/roads-config.json', import.meta.url), 'utf8'));
+  const requested = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    requested.push(String(url));
+    return Response.json(String(url).endsWith('roads-config.json') ? config : emptyConditions());
+  });
+  const loaded = await readRoadsConfig();
+  await readPublic(loaded.conditions, loaded.cacheUrl, validateConditions);
+  assert.equal(requested.at(-1),
+    `https://us-central1-pmc-cert.cloudfunctions.net/sheets-cache/files/${loaded.conditions.fileId}`);
+});
+
+test('a road configuration without a usable cache address is rejected', async t => {
+  const files = { conditions: { fileId: 'a', resourceKey: '' }, detours: { fileId: 'b', resourceKey: '' } };
+  let cacheUrl;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ ...files, cacheUrl }));
+  for (cacheUrl of [undefined, 'http://example.test/files/', 'https://example.test/files']) {
+    await assert.rejects(readRoadsConfig(), /configuration is invalid/);
+  }
 });
 
 test('highway reports become snowplow-style features, unreported pieces stay unknown', () => {
