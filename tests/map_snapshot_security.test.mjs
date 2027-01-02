@@ -123,6 +123,7 @@ const functions = [
   'updateMapAlerts', 'normalizeVectorLayerConfig', 'normalizeVectorLayerConfigs',
   'detectDataSourceUrl', 'extractDriveFileId', 'serializeVectorLayers',
   'vectorLayerDataUrl', 'fetchVectorLayerGeoJson', 'parseKmlGeoJson',
+  'loadPmcDivisions',
   'applyMapSnapshot', 'importMapSnapshot', 'pullSharedMapFromDrive', 'startSharedMapPolling',
   'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
   'setIconInputValidity', 'confirmIconSelection', 'selectIconTile', 'renderSeverityGradient',
@@ -176,7 +177,7 @@ function harness() {
     renderAllCustomFeatures: () => {}, renderSheetsModal: () => {}, updateMatchSourceMapButton: () => {},
     applySharedLayerState: () => {}, checkLocalAddresses: async () => {},
     handleSubmit: async () => {}, setStatus: () => {}, saveCustomFeatures: () => {},
-    setVectorLayers: () => {}, remoteApplyInProgress: false,
+    setVectorLayers: () => {}, clearThirdPartyLayer: () => {}, remoteApplyInProgress: false,
     refreshSharedMapMetadata: async () => ({ version: '2' }),
     updateSharedMapStatusLabel: () => {}, updateSharedMapAlertTimer: () => {},
     stopSharedMapPolling: () => {}, requireDriveFileId: value => value, persistSharedMapLinkInUrl: () => {},
@@ -221,6 +222,35 @@ test('PMC divisions are a built-in public My Maps third-party layer', () => {
   assert.match(html, /mid=1pD-XdnHO6nscNChGysQZmjGTiuw7MPI/);
   assert.match(html, /else if \(layerName === 'PMC Divisions'\)/);
   assert.match(html, /await loadPmcDivisions\(thirdPartyLayers\[layerName\]\)/);
+});
+
+test('PMC divisions do not reappear after a load is disabled', async () => {
+  const { context: c } = harness();
+  let resolveFetch;
+  c.fetchVectorLayerGeoJson = () => new Promise(resolve => { resolveFetch = resolve; });
+  let cleared = 0;
+  let added = 0;
+  c.clearThirdPartyLayer = () => { cleared += 1; };
+  const config = {
+    activated: true,
+    entry: {
+      url: 'https://www.google.com/maps/d/viewer?mid=map_123',
+      sourceType: 'google-mymaps',
+      loaded: false,
+      loading: null,
+      loadToken: 0
+    },
+    layer: { addData: () => { added += 1; } }
+  };
+  const load = c.loadPmcDivisions(config);
+  config.activated = false;
+  config.entry.loading = null;
+  config.entry.loadToken += 1;
+  resolveFetch({ type: 'FeatureCollection', features: [] });
+  await load;
+  assert.equal(cleared, 0);
+  assert.equal(added, 0);
+  assert.equal(config.entry.loaded, false);
 });
 
 test('import validator rejects malicious sheet colors and icons before rendering', () => {

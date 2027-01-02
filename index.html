@@ -4824,7 +4824,8 @@ const ALL_FA_ICONS = [
       sourceType: 'google-mymaps',
       color: '#1f6f78',
       loaded: false,
-      loading: null
+      loading: null,
+      loadToken: 0
     };
     entry.layer = L.geoJSON(null, {
       style: () => vectorLayerStyle(entry.color),
@@ -4859,16 +4860,23 @@ const ALL_FA_ICONS = [
   async function loadPmcDivisions(config) {
     if (!config.entry || config.entry.loaded) return;
     if (config.entry.loading) return config.entry.loading;
-    config.entry.loading = (async () => {
-      const data = await fetchVectorLayerGeoJson(config.entry);
-      clearThirdPartyLayer(config.layer);
-      config.layer.addData(data);
-      config.entry.loaded = true;
+    const loadToken = ++config.entry.loadToken;
+    const loading = (async () => {
+      try {
+        const data = await fetchVectorLayerGeoJson(config.entry);
+        if (!config.activated || config.entry.loadToken !== loadToken) return;
+        clearThirdPartyLayer(config.layer);
+        config.layer.addData(data);
+        config.entry.loaded = true;
+      } catch (err) {
+        if (config.activated && config.entry.loadToken === loadToken) throw err;
+      }
     })();
+    config.entry.loading = loading;
     try {
-      await config.entry.loading;
+      await loading;
     } finally {
-      config.entry.loading = null;
+      if (config.entry.loading === loading) config.entry.loading = null;
     }
   }
 
@@ -7268,6 +7276,8 @@ const ALL_FA_ICONS = [
       }
       if (layerName === 'PMC Divisions') {
         thirdPartyLayers[layerName].entry.loaded = false;
+        thirdPartyLayers[layerName].entry.loading = null;
+        thirdPartyLayers[layerName].entry.loadToken += 1;
       }
       persistAppState();
       updateLegend();
