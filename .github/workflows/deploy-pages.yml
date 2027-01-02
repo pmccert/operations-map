@@ -98,6 +98,7 @@ jobs:
         with:
           ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/head', github.event.pull_request.number) || github.sha }}
           path: source
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Checkout production baseline
@@ -106,6 +107,7 @@ jobs:
         with:
           ref: main
           path: baseline
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Build changelog data
@@ -125,6 +127,7 @@ jobs:
             else
               python3 source/scripts/build_changelog.py \
                 --repo-dir source \
+                --ref HEAD \
                 --repo "$GITHUB_REPOSITORY" \
                 --output source/assets/changelog.json
             fi

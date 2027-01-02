@@ -192,10 +192,11 @@ def slug_to_summary(slug):
     return text[:1].upper() + text[1:] if text else "Application update"
 
 
-def read_merge_history(repo_dir):
-    """Read merge commits that belong to the current main history.
+def read_merge_history(repo_dir, ref="main"):
+    """Read merge commits reachable from the requested revision.
 
-    @pre repo_dir identifies a Git checkout.
+    @pre repo_dir identifies a Git checkout with full history for ref.
+         ref is a resolvable Git revision, defaulting to main.
     @post Returns dictionaries containing sha, date, subject, and PR number.
     @throws RuntimeError when git metadata cannot be read.
     """
@@ -204,7 +205,7 @@ def read_merge_history(repo_dir):
         "-C",
         str(repo_dir),
         "log",
-        "main",
+        ref,
         "--merges",
         "--date=iso-strict",
         "--format=%H%x09%cs%x09%s",
@@ -212,7 +213,7 @@ def read_merge_history(repo_dir):
     try:
         output = subprocess.check_output(command, text=True, stderr=subprocess.STDOUT)
     except (OSError, subprocess.CalledProcessError) as exc:
-        raise RuntimeError("Could not read main merge history") from exc
+        raise RuntimeError(f"Could not read {ref} merge history") from exc
 
     merges = []
     for line in output.splitlines():
@@ -340,16 +341,17 @@ def rewrite_summary(title):
     return text or "Application update"
 
 
-def build_changelog(repo_dir, repo_name):
+def build_changelog(repo_dir, repo_name, ref="main"):
     """Build changelog entries from merge history and optional PR metadata.
 
-    @pre repo_dir is a Git checkout and repo_name is owner/repo.
+    @pre repo_dir is a Git checkout with full history for the resolvable
+         revision ref (default main), and repo_name is owner/repo.
     @post Returns a changelog document with version 1 and sorted entries.
     """
     titles = fetch_pull_request_titles(repo_name)
     entries = []
     seen = set()
-    for merge in read_merge_history(repo_dir):
+    for merge in read_merge_history(repo_dir, ref):
         pr_number = merge["pull_request"]
         metadata = titles.get(pr_number, {}) if pr_number else {}
         summary = metadata.get("title")
@@ -387,12 +389,13 @@ def main():
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo-dir", default=".")
+    parser.add_argument("--ref", default="main", help="Git revision to read merge history from")
     parser.add_argument("--repo", required=True)
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
 
     try:
-        document = build_changelog(Path(args.repo_dir), args.repo)
+        document = build_changelog(Path(args.repo_dir), args.repo, args.ref)
         output = Path(args.output)
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
