@@ -380,7 +380,7 @@ test('map diagnostics aggregate current sheets and keep unmatched incidents in t
   await h.app.fetchAndPlotSheet('a');
   assert.equal(h.node('map-information-count').textContent, '1 incident: 0 open, 1 closed');
   assert.equal(h.node('map-information-time').textContent, 'Not yet available');
-  assert.equal(h.node('map-information-unmatched').textContent, '1 unmatched location');
+  assert.equal(h.node('map-information-unmatched').textContent, '1 unmatched address');
 
   h.responses.set('b', rows('Live incident', 'Another live incident'));
   await h.app.fetchAndPlotSheet('b');
@@ -392,6 +392,109 @@ test('map diagnostics aggregate current sheets and keep unmatched incidents in t
   h.app.reconcileSheetRefreshStates();
   assert.equal(h.node('map-information-count').textContent, '2 incidents: 2 open, 0 closed');
   assert.equal(h.node('map-information-unmatched').classList.contains('hidden'), true);
+});
+
+test('blank locations and unmatched addresses are reported separately without plotting empty rows', async () => {
+  const h = harness();
+  h.addSheet('a', 'Incidents');
+  h.app.map.getZoom = () => 13;
+  h.app.currentBaseLayer = { options: {} };
+  h.app.buildSharedMapAlertMessage = () => '';
+  h.app.updateMapAlerts = vm.runInContext(
+    `${declaration('updateMapAlerts')}; updateMapAlerts`,
+    h.app
+  );
+  h.responses.set('a', [
+    ['Location', 'Status', 'Label', 'Assigned Team'],
+    ['', 'open', 'Power outage', 'Team A'],
+    ['Unknown address', 'closed', 'Tree down', 'Team A'],
+    ['34.80, -119.15', 'open', 'Mapped incident', 'Team A'],
+    ['', '', '', '']
+  ]);
+
+  await h.app.fetchAndPlotSheet('a');
+  const stats = h.app.sheetRefreshStates.get('a').plot;
+  const summary = h.app.summarizeMapSheetData();
+
+  assert.equal(stats.count, 3);
+  assert.deepEqual(Object.keys(h.app.incidentMarkers), ['a__2']);
+  assert.equal(summary.count, 3);
+  assert.equal(summary.incidentsWithoutLocation.length, 1);
+  assert.equal(summary.incidentsWithoutLocation[0].label, 'Power outage');
+  assert.equal(summary.incidentsWithoutLocation[0].status, 'Open');
+  assert.equal(summary.unmatchedLocations.length, 1);
+  assert.equal(summary.unmatchedLocations[0].address, 'Unknown address');
+  h.app.updateMapAlerts();
+  assert.equal(
+    h.node('map-information-unmatched').textContent,
+    '1 incident missing a location; 1 unmatched address'
+  );
+  assert.equal(h.node('map-information-unmatched').classList.contains('hidden'), false);
+  assert.equal(h.app.mapInformationToggle.classList.contains('has-warning'), true);
+  assert.match(h.node('map-information-warning').textContent, /1 incident missing a location/);
+
+  h.responses.set('a', rows());
+  await h.app.fetchAndPlotSheet('a');
+  h.app.updateMapAlerts();
+  assert.equal(h.node('map-information-unmatched').classList.contains('hidden'), true);
+  assert.equal(h.app.mapInformationToggle.classList.contains('has-warning'), false);
+});
+
+test('unlocated incident details are grouped by source sheet in the existing modal', () => {
+  const createElement = tagName => {
+    const children = [];
+    let ownText = '';
+    const node = {
+      tagName,
+      children,
+      className: '',
+      appendChild(child) { children.push(child); return child; },
+      append(...items) { children.push(...items); },
+      replaceChildren(...items) { children.splice(0, children.length, ...items); },
+      setAttribute() {},
+      get textContent() { return ownText + children.map(child => child.textContent).join(''); },
+      set textContent(value) { ownText = String(value); children.length = 0; }
+    };
+    return node;
+  };
+  let opened = false;
+  const modal = createElement('div');
+  const dialog = createElement('div');
+  const list = createElement('div');
+  const context = vm.createContext({
+    Map,
+    document: {
+      createElement,
+      createTextNode: text => {
+        const node = createElement('#text');
+        node.textContent = text;
+        return node;
+      }
+    },
+    unmatchedLocationsModal: modal,
+    unmatchedLocationsDialog: dialog,
+    unmatchedLocationsList: list,
+    unmatchedLocationsCloseBtn: null,
+    summarizeMapSheetData: () => ({
+      incidentsWithoutLocation: [{
+        sheetId: 'a',
+        sheetName: 'Incidents',
+        sheetUrl: null,
+        label: 'Power outage',
+        status: 'Open',
+        rowNumber: 2
+      }],
+      unmatchedLocations: []
+    }),
+    openManagedModal: () => { opened = true; }
+  });
+  vm.runInContext(`${declaration('openUnmatchedLocationsModal')}; openUnmatchedLocationsModal()`, context);
+
+  assert.equal(opened, true);
+  assert.equal(list.children.length, 1);
+  assert.match(list.textContent, /Location not provided/);
+  assert.match(list.textContent, /Incidents/);
+  assert.match(list.textContent, /Power outage — Open — no location provided/);
 });
 
 test('map information warns until all map warnings clear, without elevating shared notices', () => {
