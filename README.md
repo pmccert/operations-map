@@ -232,7 +232,10 @@ publicly accessible Google Sheet.
   Legacy `Status: Cindered` records retain dotted blue styling.
   Blank or unrecognized statuses use long gray dashes labeled "Unknown status".
   Select a street to see its name, **Status**, plowed/cindered dates, and
-  update time. The GeoJSON service reads the original snowplow sheet through
+  update time. Hover over a street or focus it with the keyboard to see its name
+  and status, including whether it is cindered, without opening its details;
+  press Escape to dismiss the tooltip.
+  The GeoJSON service reads the original snowplow sheet through
   the Sheets cache for both live maps. The public map links to the
   [published sheet](https://docs.google.com/spreadsheets/u/1/d/e/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As/pubhtml)
   for non-map details; that published copy is not the maps' data source.

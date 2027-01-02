@@ -148,6 +148,17 @@
   }
 
   /**
+   * Build tooltip text from a validated street, its road condition, and cindering status.
+   * @pre Properties belong to a validated street feature.
+   * @post Returns a detached text-only element; unknown road and cindering statuses remain explicit.
+   */
+  function streetTooltip(properties) {
+    const tooltip = document.createElement('span');
+    tooltip.textContent = `${properties.Street.trim()} - ${roadStyle(properties).label} - Cindered: ${cinderStatus(properties)}`;
+    return tooltip;
+  }
+
+  /**
    * Build a semantic, non-spatial alternative containing every reported street, including unmapped ones.
    * @pre The document exists; data is a decoded street FeatureCollection.
    * @post Returns a detached table with scoped headers and decorative icons for Clear, Plowed,
@@ -236,11 +247,39 @@
   /**
    * Bind a text popup and keyboard-operable SVG road without intercepting map navigation keys.
    * @pre The road is a Leaflet path for a validated feature.
-   * @post Enter/Space open details, Escape closes them, and focus has a full textual street description.
-   * @sideEffects Registers layer events and assigns SVG accessibility attributes after each addition.
+   * @post Hover and keyboard focus show the street name, road status, and cindering; Enter/Space open details and Escape dismisses them.
+   * Focus has a full textual street description.
+   * @sideEffects Registers layer events and assigns SVG accessibility attributes and tooltip content.
+   * A document Escape listener exists only while the tooltip is open.
    */
   function bindStreetDetails(feature, road) {
     road.bindPopup(streetPopup(feature.properties));
+    road.bindTooltip(streetTooltip(feature.properties), { sticky: true, className: 'snowplow-street-label' });
+    const dismissTooltip = event => {
+      if (event.key === 'Escape') road.closeTooltip();
+    };
+    let tooltipMap;
+    /**
+     * Keep an open tooltip narrow enough for Leaflet's automatic left/right placement.
+     * @pre The tooltip is open and tooltipMap is the road's map.
+     * @sideEffects Updates tooltip sizing and position after a map resize.
+     */
+    const resizeTooltip = () => {
+      const tooltip = road.getTooltip();
+      const spacing = 20; // Pixels reserved for the tooltip arrow, borders, and map edge.
+      tooltip.getElement().style.maxWidth = `${Math.max(0, tooltipMap.getSize().x / 2 - spacing)}px`;
+      tooltip.update();
+    };
+    road.on('tooltipopen', () => {
+      tooltipMap = road._map;
+      resizeTooltip();
+      tooltipMap.on('resize', resizeTooltip);
+      document.addEventListener('keydown', dismissTooltip);
+    });
+    road.on('tooltipclose', () => {
+      tooltipMap.off('resize', resizeTooltip);
+      document.removeEventListener('keydown', dismissTooltip);
+    });
     let clearHighlight = () => {};
     const unhighlight = () => clearHighlight();
     const highlight = () => {
@@ -261,7 +300,10 @@
         if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
-        if (event.key === 'Escape') road.closePopup();
+        if (event.key === 'Escape') {
+          road.closeTooltip();
+          road.closePopup();
+        }
         else road.openPopup();
       };
     });
@@ -480,7 +522,7 @@
      * Reconcile reported streets without replacing geometry for existing street occurrences.
      * @pre Features are validated, mapped streets. Duplicate names are matched in feed order.
      * @post Existing road paths retain their original geometry and focus; new and removed streets
-     * are added and removed. Status, popup, accessible name, treatment dots, and warnings stay current.
+     * are added and removed. Status, tooltip, popup, accessible name, treatment dots, and warnings stay current.
      * @sideEffects Mutates Leaflet layers and DOM paths; geometry changes require reactivation.
      */
     function updateRoads(features) {
@@ -521,6 +563,7 @@
         }
         if (JSON.stringify(oldProperties) !== JSON.stringify(feature.properties)) {
           record.road.setPopupContent(streetPopup(feature.properties));
+          record.road.setTooltipContent(streetTooltip(feature.properties));
           updateStreetName(record.feature, record.road);
         }
         if (oldCindered !== cinderStatus(feature.properties) ||
