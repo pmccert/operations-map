@@ -224,33 +224,63 @@ test('PMC divisions are a built-in public My Maps third-party layer', () => {
   assert.match(html, /await loadPmcDivisions\(thirdPartyLayers\[layerName\]\)/);
 });
 
-test('PMC divisions do not reappear after a load is disabled', async () => {
+test('PMC divisions load public KML and reload after shared state disables them', async () => {
   const { context: c } = harness();
-  let resolveFetch;
-  c.fetchVectorLayerGeoJson = () => new Promise(resolve => { resolveFetch = resolve; });
-  let cleared = 0;
-  let added = 0;
-  c.clearThirdPartyLayer = () => { cleared += 1; };
-  const config = {
-    activated: true,
-    entry: {
-      url: 'https://www.google.com/maps/d/viewer?mid=map_123',
-      sourceType: 'google-mymaps',
-      loaded: false,
-      loading: null,
-      loadToken: 0
-    },
-    layer: { addData: () => { added += 1; } }
+  vm.runInContext([
+    'createPmcDivisionsOverlay', 'resetPmcDivisions', 'clearThirdPartyLayer',
+    'loadThirdPartyLayer', 'applySharedLayerState'
+  ].map(name => functionSource(name)).join('\n'), c);
+  const layer = {
+    data: [],
+    addData(data) { this.data.push(...data.features); },
+    clearLayers() { this.data = []; }
   };
-  const load = c.loadPmcDivisions(config);
-  config.activated = false;
-  config.entry.loading = null;
-  config.entry.loadToken += 1;
-  resolveFetch({ type: 'FeatureCollection', features: [] });
-  await load;
-  assert.equal(cleared, 0);
-  assert.equal(added, 0);
+  c.L.geoJSON = () => layer;
+  const config = c.createPmcDivisionsOverlay();
+  c.thirdPartyLayers = { 'PMC Divisions': config };
+  const activeLayers = new Set();
+  c.map = {
+    hasLayer: value => activeLayers.has(value),
+    addLayer: value => activeLayers.add(value),
+    removeLayer: value => activeLayers.delete(value)
+  };
+  c.canEnableThirdPartyLayer = () => true;
+  const requests = [];
+  c.fetch = (url, options) => new Promise(resolve => requests.push({ url, options, resolve }));
+  c.parseKmlGeoJson = text => ({ type: 'FeatureCollection', features: [{ name: text }] });
+  const loads = [];
+  const loadLayer = c.loadThirdPartyLayer;
+  c.loadThirdPartyLayer = name => { loads.push(loadLayer(name)); };
+  const enable = () => c.applySharedLayerState('', ['PMC Divisions']);
+  const disable = () => c.applySharedLayerState('', []);
+  const respond = (index, text) => requests[index].resolve({ ok: true, text: async () => text });
+
+  enable();
+  assert.equal(requests[0].url, 'https://www.google.com/maps/d/kml?mid=1pD-XdnHO6nscNChGysQZmjGTiuw7MPI&forcekml=1');
+  assert.equal(requests[0].options.credentials, 'omit');
+  respond(0, 'first');
+  await loads[0];
+  assert.deepEqual(layer.data, [{ name: 'first' }]);
+  assert.equal(config.entry.loaded, true);
+  await c.loadPmcDivisions(config);
+  assert.equal(requests.length, 1);
+
+  disable();
   assert.equal(config.entry.loaded, false);
+  assert.deepEqual(layer.data, []);
+  enable();
+  assert.equal(requests.length, 2);
+  disable();
+  enable();
+  assert.equal(requests.length, 3);
+  respond(1, 'stale');
+  await loads[1];
+  assert.deepEqual(layer.data, []);
+  assert.equal(config.entry.loaded, false);
+  respond(2, 'current');
+  await loads[2];
+  assert.deepEqual(layer.data, [{ name: 'current' }]);
+  assert.equal(config.entry.loaded, true);
 });
 
 test('import validator rejects malicious sheet colors and icons before rendering', () => {

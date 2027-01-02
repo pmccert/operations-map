@@ -4849,6 +4849,19 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Invalidate cached and in-flight PMC divisions data when the overlay is disabled.
+   *
+   * @pre `config` is the PMC divisions overlay entry.
+   * @post The next enable starts a fresh load; prior requests cannot add data.
+   * @sideEffects Updates the entry's load state.
+   */
+  function resetPmcDivisions(config) {
+    config.entry.loaded = false;
+    config.entry.loading = null;
+    config.entry.loadToken += 1;
+  }
+
+  /**
    * Load the PMC divisions My Maps KML export into its Leaflet layer.
    *
    * @pre `config.entry` is a normalized public My Maps source and Leaflet/network APIs are available.
@@ -7275,9 +7288,7 @@ const ALL_FA_ICONS = [
         clearThirdPartyLayer(thirdPartyLayers[layerName].layer);
       }
       if (layerName === 'PMC Divisions') {
-        thirdPartyLayers[layerName].entry.loaded = false;
-        thirdPartyLayers[layerName].entry.loading = null;
-        thirdPartyLayers[layerName].entry.loadToken += 1;
+        resetPmcDivisions(thirdPartyLayers[layerName]);
       }
       persistAppState();
       updateLegend();
@@ -9647,6 +9658,7 @@ const ALL_FA_ICONS = [
       const shouldEnable = enabled.has(name);
       if (shouldEnable && !canEnableThirdPartyLayer(config, name, { notify: false })) {
         config.activated = false;
+        if (name === 'PMC Divisions') resetPmcDivisions(config);
         if (map.hasLayer(config.layer)) {
           if (config.clearOnDisable) clearThirdPartyLayer(config.layer);
           map.removeLayer(config.layer);
@@ -9654,6 +9666,7 @@ const ALL_FA_ICONS = [
         return;
       }
       config.activated = shouldEnable;
+      if (!shouldEnable && name === 'PMC Divisions') resetPmcDivisions(config);
       if (shouldEnable && !map.hasLayer(config.layer)) {
         map.addLayer(config.layer);
         loadThirdPartyLayer(name);
