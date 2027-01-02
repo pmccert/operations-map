@@ -553,8 +553,9 @@ Once signed in, the header shows the email address of the account in use. The
 initials of that account's name are recorded with each change, and a note by
 each save button says what is saved. The page shows who made a change only to
 signed-in users.
-A save is rejected if someone else changed the same segment or detour first, and
-you are asked whether to replace their change. Road segment IDs come from the
+A save is rejected if someone else changed the same segment or detour first.
+For a detour edit, you can load the latest version and apply your changes for
+review, force overwrite, or cancel. Road segment IDs come from the
 road geometry, so redrawing a road drops its reports and marks affected detours
 for redrawing.
 

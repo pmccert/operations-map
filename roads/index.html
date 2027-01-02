@@ -139,6 +139,20 @@
       </div>
     </form>
   </dialog>
+  <dialog id="detour-conflict-dialog" aria-labelledby="detour-conflict-title">
+    <form method="dialog">
+      <div class="dialog-title-row">
+        <h2 id="detour-conflict-title">This detour changed</h2>
+        <button class="dialog-close" value="cancel" aria-label="Cancel">&times;</button>
+      </div>
+      <p id="detour-conflict-detail"></p>
+      <div class="actions">
+        <button type="submit" value="review">Load latest and apply for review</button>
+        <button type="submit" class="danger-button" value="overwrite">Force overwrite</button>
+        <button type="submit" value="cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
   <noscript><p>Enable JavaScript to view road conditions.</p></noscript>
 </body>
 </html>

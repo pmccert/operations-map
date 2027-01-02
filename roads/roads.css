@@ -67,6 +67,13 @@ fieldset .actions { margin-bottom: 0; }
 #start-dialog p { margin: 0 0 14px; font-size: 0.88rem; color: #555; }
 .dialog-close { border: 0; background: none; color: #888; font-size: 1.5rem; line-height: 1; padding: 0 4px; }
 .dialog-close:hover { color: #333; }
+.dialog-close:focus-visible { border-radius: 4px; }
+#detour-conflict-dialog { width: min(520px, 94vw); padding: 20px 24px; border: 0; border-radius: 8px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25); }
+#detour-conflict-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+#detour-conflict-dialog h2 { margin: 0 0 8px; }
+#detour-conflict-dialog p { margin: 0 0 14px; color: #555; }
+.danger-button { border-color: #b91c1c; background: #dc2626; color: #fff; }
+.danger-button:hover { background: #b91c1c; }
 .start-section { padding: 14px; border: 1px solid #d0d7de; border-radius: 8px; background: #f8fafc; }
 .start-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
 .start-option { display: flex; flex-direction: column; align-items: center; padding: 12px 10px; border: 2px solid #d0d7de; border-radius: 8px; background: #fff; text-align: center; transition: border-color 0.15s, background 0.15s; }

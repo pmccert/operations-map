@@ -62,7 +62,14 @@ export const emptyDetours = () => ({ version: 1, detours: [] });
 
 /** Throws when a stored item differs from the version the user was looking at. */
 function assertUnchanged(current, seen, keys) {
-  const changed = keys.filter(key => (current(key)?.updatedAt ?? null) !== (seen[key] ?? null));
+  const changed = keys.filter(key => {
+    const item = current(key);
+    const known = seen[key];
+    if (isObject(known)) {
+      return (item?.updatedAt ?? null) !== known.updatedAt || (item?.updatedBy ?? null) !== known.updatedBy;
+    }
+    return (item?.updatedAt ?? null) !== (known ?? null);
+  });
   if (changed.length) throw new EditConflictError(changed);
 }
 
@@ -84,7 +91,8 @@ export function setConditions(doc, changes, seen) {
 
 /**
  * Returns a copy of `doc` with the detour added or replaced, or removed when `detour` is null.
- * @param {Record<string, string|null>|null} seen `updatedAt` per ID as the user saw it; null overwrites.
+ * @param {Record<string, string|{updatedAt: string, updatedBy: string}|null>|null} seen
+ *        Version per ID as the user saw it; null overwrites. String timestamps remain supported.
  * @throws {EditConflictError} When the detour changed since the user saw it.
  */
 export function setDetour(doc, id, detour, seen) {
@@ -93,6 +101,29 @@ export function setDetour(doc, id, detour, seen) {
   if (detour) detours.push(detour);
   detours.sort((a, b) => a.name.localeCompare(b.name));
   return validateDetours({ ...doc, detours });
+}
+
+/**
+ * Applies only the editor's changes since `original` to the latest saved detour.
+ * @param {object|null} original Detour when editing began, or null for a new detour.
+ * @param {object|null} latest Newest saved detour, or null if it was deleted.
+ * @param {object} edit The editor's proposed detour.
+ * @pre Non-null detours are valid and have the same ID.
+ * @post Preserves latest untouched fields and activation state. If deleted, returns the proposed detour.
+ * @throws {Error} If the inputs are invalid or IDs differ.
+ */
+export function rebaseDetour(original, latest, edit) {
+  for (const item of [original, latest, edit]) {
+    if (item === null && item !== edit) continue;
+    validateDetours({ version: 1, detours: [item] });
+    if (item.id !== edit.id) throw new Error('Cannot merge different detours.');
+  }
+  if (!latest) return edit;
+  const merged = { ...latest, updatedAt: edit.updatedAt, updatedBy: edit.updatedBy };
+  for (const field of ['name', 'tcpName', 'notes', 'segments']) {
+    if (!original || JSON.stringify(edit[field]) !== JSON.stringify(original[field])) merged[field] = edit[field];
+  }
+  return validateDetours({ version: 1, detours: [merged] }).detours[0];
 }
 
 /**
