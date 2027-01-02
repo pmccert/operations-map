@@ -1726,6 +1726,20 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       border-radius: 50%;
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
     }
+    #pmc-cert-logo-button {
+      flex: none;
+      width: var(--cert-logo-size);
+      height: var(--cert-logo-size);
+      padding: 0;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+      pointer-events: auto;
+    }
+    #pmc-cert-logo-button:focus-visible {
+      outline: 2px solid #fff;
+      outline-offset: 2px;
+    }
     #map-information {
       flex: 1;
       min-width: 0;
@@ -2956,7 +2970,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 
 <!-- PMC CERT logo and map information (lower left) -->
 <div id="map-information-control">
-  <img id="pmc-cert-logo" src="assets/pmc-cert-logo.png" alt="PMC CERT logo" />
+  <button id="pmc-cert-logo-button" type="button" aria-label="Open PMC CERT map credits">
+    <img id="pmc-cert-logo" src="assets/pmc-cert-logo.png" alt="" />
+  </button>
   <div id="map-information">
     <button id="map-information-toggle" type="button" aria-label="Map information" aria-controls="map-information-panel" aria-expanded="false">
       <i class="fa-solid fa-info" aria-hidden="true"></i>
@@ -5785,6 +5801,7 @@ const ALL_FA_ICONS = [
   const commitInfoDialog = commitInfoModal ? commitInfoModal.querySelector('.modal-box') : null;
   const commitInfoCloseBtn = document.getElementById('commit-info-close');
   const commitInfoDoneBtn = document.getElementById('commit-info-done');
+  const commitInfoLogoBtn = document.getElementById('pmc-cert-logo-button');
   const changelogStatus = document.getElementById('changelog-status');
   const changelogList = document.getElementById('changelog-list');
   const layerMetadataModal = document.getElementById('layer-metadata-modal');
@@ -5827,9 +5844,9 @@ const ALL_FA_ICONS = [
    * Validate and normalize changelog JSON from the static asset boundary.
    * @pre value may be any parsed JSON value.
    * @post Returns a valid normalized entry array or throws for contract violations.
-   * @invariant Only entries with an ISO date, non-empty summary, and safe PR/commit metadata are accepted.
+   * @invariant Entries have an ISO merge timestamp (or a legacy ISO date), non-empty summary, and safe PR/commit metadata.
    * @param {*} value Parsed JSON data.
-   * @returns {Array<{date:string,summary:string,pullRequest:(number|null),mergeCommit:string}>}
+   * @returns {Array<{timestamp:(string|null),date:(string|null),summary:string,pullRequest:(number|null),mergeCommit:string}>}
    * @throws {Error} Throws when the document shape or an entry is invalid.
    * @sideEffects None.
    */
@@ -5838,8 +5855,12 @@ const ALL_FA_ICONS = [
       throw new Error('Invalid changelog document.');
     }
     return value.entries.map(function (entry) {
-      if (!entry || typeof entry.date !== 'string' ||
-          !/^\d{4}-\d{2}-\d{2}$/.test(entry.date) ||
+      const hasTimestamp = entry && typeof entry.timestamp === 'string' &&
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(entry.timestamp) &&
+        Number.isFinite(Date.parse(entry.timestamp));
+      const hasLegacyDate = entry && typeof entry.date === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(entry.date);
+      if (!entry || (!hasTimestamp && !hasLegacyDate) ||
           typeof entry.summary !== 'string' || !entry.summary.trim() ||
           typeof entry.mergeCommit !== 'string' ||
           !/^[0-9a-f]{7,64}$/i.test(entry.mergeCommit)) {
@@ -5850,7 +5871,8 @@ const ALL_FA_ICONS = [
         throw new Error('Invalid changelog pull request.');
       }
       return {
-        date: entry.date,
+        timestamp: hasTimestamp ? entry.timestamp : null,
+        date: hasTimestamp ? null : entry.date,
         summary: entry.summary.trim(),
         pullRequest: entry.pullRequest === undefined ? null : entry.pullRequest,
         mergeCommit: entry.mergeCommit.toLowerCase()
@@ -5861,9 +5883,9 @@ const ALL_FA_ICONS = [
   /**
    * Render validated changelog entries into a DOM target.
    * @pre target is a DOM element and entries contain normalized safe fields.
-   * @post Replaces target content with dated summaries and repository links.
+   * @post Replaces target content with merge-timestamped summaries and repository links.
    * @param {HTMLElement} target Container for changelog entries.
-   * @param {Array<{date:string,summary:string,pullRequest:(number|null),mergeCommit:string}>} entries
+   * @param {Array<{timestamp:(string|null),date:(string|null),summary:string,pullRequest:(number|null),mergeCommit:string}>} entries
    * @returns {number} Number of entries rendered.
    * @throws {Error} Throws when target or repository metadata is unavailable.
    * @sideEffects Mutates target and creates anchor elements.
@@ -5875,8 +5897,16 @@ const ALL_FA_ICONS = [
       const article = document.createElement('article');
       article.className = 'changelog-entry';
       const date = document.createElement('time');
-      date.dateTime = entry.date;
-      date.textContent = new Date(entry.date + 'T12:00:00').toLocaleDateString();
+      if (entry.timestamp) {
+        date.dateTime = entry.timestamp;
+        date.textContent = new Date(entry.timestamp).toLocaleString(undefined, {
+          dateStyle: 'medium',
+          timeStyle: 'short'
+        });
+      } else {
+        date.dateTime = entry.date;
+        date.textContent = new Date(entry.date + 'T12:00:00').toLocaleDateString();
+      }
       const summary = document.createElement('p');
       summary.textContent = entry.summary;
       if (entry.pullRequest) {
@@ -6937,18 +6967,28 @@ const ALL_FA_ICONS = [
     });
     return pendingSharedMapPublicChoicePromise;
   }
+  /**
+   * Open the credits dialog and load its changelog.
+   * @pre The credits dialog controls are available.
+   * @post The dialog is visible and changelog loading has started.
+   * @sideEffects Opens a modal and fetches static changelog data.
+   */
+  function openCommitInfoDialog() {
+    openManagedModal(commitInfoModal, {
+      dialogPanel: commitInfoDialog,
+      initialFocus: commitInfoCloseBtn || commitInfoDialog
+    });
+    commitInfoDialog?.classList.add('changelog-enabled');
+    loadChangelog().catch(function () {});
+  }
   document.addEventListener('click', function (e) {
     const attributionLink = e.target.closest('#pmc-cert-attribution-link');
     if (attributionLink) {
       e.preventDefault();
-      openManagedModal(commitInfoModal, {
-        dialogPanel: commitInfoDialog,
-        initialFocus: commitInfoCloseBtn || commitInfoDialog
-      });
-      commitInfoDialog?.classList.add('changelog-enabled');
-      loadChangelog().catch(function () {});
+      openCommitInfoDialog();
     }
   });
+  if (commitInfoLogoBtn) commitInfoLogoBtn.addEventListener('click', openCommitInfoDialog);
   if (commitInfoCloseBtn) commitInfoCloseBtn.addEventListener('click', closeCommitInfoModal);
   if (commitInfoDoneBtn) commitInfoDoneBtn.addEventListener('click', closeCommitInfoModal);
   layerMetadataClose.addEventListener('click', closeLayerMetadata);
