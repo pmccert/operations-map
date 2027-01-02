@@ -1,0 +1,172 @@
+<!doctype html>
+<!--
+THESIS: Compare line textures without changing color or thickness.
+OWN-WORLD: Preserve the public map's white, slate, blue, and system typography.
+STORY: Compare swatches, inspect the same patterns on bends, and zoom out.
+FIRST VIEWPORT: A compact options table beside an actual Leaflet drawing.
+FORM: Read-only experimental comparison, not reported road conditions.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leaflet line patterns | PMC CERT</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="../public-maps.css">
+  <style>
+    main { max-width: 90rem; margin: auto; padding: 1rem; }
+    header { margin-bottom: 1.25rem; }
+    h1 { margin-block: 0.5rem; font-size: 1.5rem; }
+    p { max-width: 72ch; margin-block: 0.5rem; }
+    .comparison { display: grid; grid-template-columns: minmax(22rem, 1fr) 2fr; gap: 1.5rem; }
+    #pattern-map { height: 40rem; background: #f8fafc; border: 1px solid #cbd5e1; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 0.6rem 0.35rem; text-align: left; border-bottom: 1px solid #cbd5e1; }
+    th { font-size: 0.875rem; }
+    td svg { width: 7rem; height: 1.5rem; display: block; }
+    code { font-size: 0.8rem; }
+    label { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; }
+    button { min-height: 44px; padding: 0.4rem 0.75rem; font: inherit; cursor: pointer; }
+    button:hover { background: #e2e8f0; }
+    button:focus-visible, input:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-block: 0.75rem; }
+    .line-label { background: white; border: 0; box-shadow: none; color: #1e293b; font-size: 12px; }
+    .line-label::before { display: none; }
+    footer { margin-top: 1.5rem; }
+    @media (max-width: 800px) {
+      .comparison { grid-template-columns: 1fr; }
+      #pattern-map { height: 36rem; }
+      main { padding: 0.75rem; }
+    }
+  </style>
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <a href="./">Live snowplow map</a>
+      <h1>Same color. Same width. Different patterns.</h1>
+      <p>Leaflet 1.9.4 polylines, all <strong>5 px</strong>, <strong>Unplowed red (#8b0000)</strong>, and fully opaque. Synthetic lines, not road conditions. Pan and zoom to see what survives at a smaller scale.</p>
+    </header>
+    <div class="controls">
+      <label><input id="backing" type="checkbox"> Show the map's white backing</label>
+      <label><input id="background-enabled" type="checkbox"> Add solid background line</label>
+      <label>Background color <input id="background-color" type="color" value="#ffffff"></label>
+      <label>Background width (px) <input id="background-width" type="number" min="1" max="20" step="1" value="9" required style="width: 4rem"></label>
+      <button id="reset" type="button">Reset view</button>
+    </div>
+    <div class="comparison">
+      <table aria-label="Line patterns and Leaflet options">
+        <thead><tr><th scope="col">Pattern</th><th scope="col">5 px sample</th><th scope="col">dashArray</th></tr></thead>
+        <tbody id="patterns"></tbody>
+      </table>
+      <div id="pattern-map" role="region" aria-label="Leaflet line pattern comparison" aria-describedby="map-help"></div>
+    </div>
+    <p id="map-help">Each row draws the same bend using its listed pattern. Dash lengths and gaps are screen pixels, so zooming changes the road length but not the stroke width or dash size.</p>
+    <p>The background is a separate solid polyline underneath each red pattern. Wider backgrounds create an edge; narrower backgrounds appear mainly through gaps. Its width can be 1-20 px.</p>
+    <p id="status" role="status">Loading Leaflet...</p>
+    <footer>
+      <h2>What Leaflet supports</h2>
+      <p><code>dashArray</code> alternates painted lengths and gaps. <code>lineCap</code> can be <code>round</code>, <code>butt</code>, or <code>square</code>; round caps extend past each dash's nominal length. Zero-length dashes with round caps create dots. <code>dashOffset</code> shifts the pattern's starting point; <code>lineJoin</code> controls corners.</p>
+      <p>Arrows, repeated symbols, and parallel casings need additional layers, SVG/CSS, or a plugin; they are not native dash patterns. Dots may be confused with the map's existing cindering treatment. Short dashes are worth comparing first for Unplowed.</p>
+    </footer>
+  </main>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const patterns = [
+        ['Solid', null, 'round'],
+        ['Short dashes', '6 10', 'butt'],
+        ['Long dashes', '16 10', 'butt'],
+        ['Rounded dashes', '10 12', 'round'],
+        ['Dots', '0 12', 'round'],
+        ['Spaced dots', '0 20', 'round'],
+        ['Dash-dot', '12 10 0 10', 'round'],
+        ['Dash-dot-dot', '12 10 0 10 0 10', 'round']
+      ];
+      const weight = 5; // Fixed screen-pixel width for every comparison stroke.
+      const color = '#8b0000';
+      const table = document.getElementById('patterns');
+      for (const [name, dashArray, lineCap] of patterns) {
+        const row = document.createElement('tr');
+        const heading = document.createElement('th');
+        heading.scope = 'row';
+        heading.textContent = name;
+        const sample = document.createElement('td');
+        sample.innerHTML = `<svg viewBox="0 0 112 24" aria-hidden="true"><path class="background-sample" d="M4 12H108" fill="none"
+          stroke="#ffffff" stroke-width="9" stroke-linecap="round" visibility="hidden"/><path d="M4 12H108" fill="none"
+          stroke="${color}" stroke-width="${weight}" stroke-linecap="${lineCap}"
+          stroke-dasharray="${dashArray || 'none'}"/></svg>`;
+        const options = document.createElement('td');
+        const code = document.createElement('code');
+        code.textContent = dashArray ? `'${dashArray}'` : 'null';
+        options.append(code, document.createElement('br'), `cap: ${lineCap}`);
+        row.append(heading, sample, options);
+        table.append(row);
+      }
+      const status = document.getElementById('status');
+      if (!window.L) {
+        status.textContent = 'Leaflet could not load. The swatches still work; reload to retry the map.';
+        console.error('Line pattern prototype requires Leaflet.');
+        return;
+      }
+      const map = L.map('pattern-map', {
+        crs: L.CRS.Simple, zoomSnap: 0.25, minZoom: -3, maxZoom: 3,
+        zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false
+      });
+      const geometries = patterns.map((pattern, index) => {
+        const y = (patterns.length - index) * 55; // Space synthetic rows apart in drawing units.
+        return [[y, 0], [y, 85], [y + 15, 130], [y - 12, 180], [y, 230], [y, 310]];
+      });
+      const backgroundLines = geometries.map(points => L.polyline(points, {
+        color: '#ffffff', weight: 9, opacity: 0, interactive: false, lineCap: 'round', lineJoin: 'round'
+      }).addTo(map));
+      const lines = patterns.map(([name, dashArray, lineCap], index) => {
+        return L.polyline(geometries[index],
+          { color, weight, opacity: 1, dashArray, lineCap, lineJoin: 'round' })
+          .bindTooltip(name, { permanent: true, direction: 'right', className: 'line-label' }).addTo(map);
+      });
+      /**
+       * Apply valid background controls to every map underlay and table sample.
+       * @pre Leaflet layers and controls exist; color uses the native color input.
+       * @post Foreground strokes are unchanged; invalid widths report a validation error.
+       * @sideEffects Updates background strokes, swatches, and the visible status message.
+       */
+      function updateBackground() {
+        const widthInput = document.getElementById('background-width');
+        if (!widthInput.reportValidity()) {
+          status.textContent = 'Enter a whole background width from 1 to 20 px.';
+          return;
+        }
+        const enabled = document.getElementById('background-enabled').checked;
+        const backgroundColor = document.getElementById('background-color').value;
+        const backgroundWeight = widthInput.valueAsNumber;
+        for (const line of backgroundLines) {
+          line.setStyle({ color: backgroundColor, weight: backgroundWeight, opacity: enabled ? 1 : 0 });
+        }
+        for (const sample of document.querySelectorAll('.background-sample')) {
+          sample.setAttribute('stroke', backgroundColor);
+          sample.setAttribute('stroke-width', String(backgroundWeight));
+          sample.setAttribute('visibility', enabled ? 'visible' : 'hidden');
+        }
+        status.textContent = enabled
+          ? `Eight red 5 px patterns with a ${backgroundWeight} px ${backgroundColor} solid background.`
+          : 'Eight red patterns rendered at 5 px without a background line.';
+      }
+      for (const id of ['background-enabled', 'background-color', 'background-width']) {
+        document.getElementById(id).addEventListener('input', updateBackground);
+      }
+      const bounds = L.featureGroup(lines).getBounds();
+      document.getElementById('reset').addEventListener('click', () => map.fitBounds(bounds, { padding: [45, 45] }));
+      document.getElementById('backing').addEventListener('change', event => {
+        for (const line of lines) {
+          line.getElement().style.filter = event.target.checked
+            ? 'drop-shadow(1px 0 0 white) drop-shadow(-1px 0 0 white) drop-shadow(0 1px 0 white) drop-shadow(0 -1px 0 white)' : '';
+        }
+      });
+      map.fitBounds(bounds, { padding: [45, 45] });
+      updateBackground();
+      window.linePatternPrototype = { map, lines, backgroundLines };
+    });
+  </script>
+</body>
+</html>
