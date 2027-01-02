@@ -122,7 +122,7 @@ const functions = [
   'renderSheetShortcut', 'legendStyleToggle', 'updateLegend',
   'updateMapAlerts', 'normalizeVectorLayerConfig', 'normalizeVectorLayerConfigs',
   'detectDataSourceUrl', 'extractDriveFileId', 'serializeVectorLayers',
-  'vectorLayerDataUrl', 'fetchVectorLayerGeoJson', 'parseKmlGeoJson', 'addPmcDivisionLabel',
+  'vectorLayerDataUrl', 'fetchVectorLayerGeoJson', 'parseKmlGeoJson', 'addPmcDivisionLabel', 'pmcDivisionStyle',
   'loadPmcDivisions',
   'applyMapSnapshot', 'importMapSnapshot', 'pullSharedMapFromDrive', 'startSharedMapPolling',
   'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
@@ -166,6 +166,8 @@ function harness() {
     toCsvUrl: value => value, populateSelect: () => {}, renderCategoryStyles: () => {},
     buildSharedMapAlertMessage: () => '', updateMapSheetInformation: () => {},
     VECTOR_LAYER_POPUP_MAX_PROPERTIES: 20,
+    PMC_DIVISION_FILL_OPACITY: 0.18,
+    VECTOR_LAYER_STROKE_WEIGHT: 2,
     VECTOR_LAYER_SOURCE_LABELS: { geojson: 'GeoJSON', kml: 'KML', 'google-mymaps': 'Google My Maps' },
     MY_MAPS_EXPORT_HINT: 'Check that the map is public and allows export, or add a hosted .kml export instead.',
     disasterModes: { defaultModeId: 'test', modes: [{ id: 'test' }] }, selectedDisasterModeId: 'test',
@@ -261,6 +263,72 @@ test('PMC division polygons receive permanent labels from KML names', () => {
   }
   assert.match(html, /\.leaflet-tooltip\.pmc-division-label \{/);
   assert.match(html, /text-shadow:/);
+});
+
+test('PMC division styling uses My Maps colors and a light fallback', () => {
+  const { context: c } = harness();
+  const style = c.pmcDivisionStyle({
+    kmlStyle: { color: '#87CEAC', fillColor: '#87CEAC' }
+  }, { color: '#1F6F78' });
+  assert.deepEqual(plain(style), {
+    color: '#87CEAC',
+    weight: 2,
+    fillColor: '#87CEAC',
+    fillOpacity: 0.18
+  });
+  assert.deepEqual(plain(c.pmcDivisionStyle({}, { color: '#1F6F78' })), {
+    color: '#1F6F78',
+    weight: 2,
+    fillColor: '#1F6F78',
+    fillOpacity: 0.18
+  });
+});
+
+test('KML parser resolves My Maps StyleMap colors to CSS feature styles', () => {
+  const { context: c } = harness();
+  const namespaceURI = 'http://www.opengis.net/kml/2.2';
+  const element = (localName, content, attributes = {}) => ({
+    localName,
+    namespaceURI,
+    children: Array.isArray(content) ? content : [],
+    textContent: typeof content === 'string' ? content : '',
+    getAttribute: key => attributes[key] ?? null
+  });
+  const lineStyle = element('LineStyle', [element('color', 'ffacce87')]);
+  const polyStyle = element('PolyStyle', [element('color', '4dacce87')]);
+  const style = element('Style', [lineStyle, polyStyle], { id: 'poly-87CEAC-1200-77-nodesc-normal' });
+  const styleMap = element('StyleMap', [
+    element('Pair', [
+      element('key', 'normal'),
+      element('styleUrl', '#poly-87CEAC-1200-77-nodesc-normal')
+    ]),
+    element('Pair', [
+      element('key', 'highlight'),
+      element('styleUrl', '#poly-87CEAC-1200-77-nodesc-highlight')
+    ])
+  ], { id: 'poly-87CEAC-1200-77-nodesc' });
+  const boundary = element('outerBoundaryIs', [
+    element('LinearRing', [element('coordinates', '0,0 2,0 2,2 0,0')])
+  ]);
+  const placemark = element('Placemark', [
+    element('name', 'Division Alpha'),
+    element('styleUrl', '#poly-87CEAC-1200-77-nodesc'),
+    element('Polygon', [boundary])
+  ]);
+  const root = element('kml', []);
+  root.getElementsByTagNameNS = (_namespace, name) => {
+    if (name === 'Placemark') return [placemark];
+    if (name === 'Style') return [style];
+    if (name === 'StyleMap') return [styleMap];
+    return [];
+  };
+  c.DOMParser = class { parseFromString() { return { documentElement: root, doctype: null, getElementsByTagNameNS: () => [] }; } };
+
+  const data = c.parseKmlGeoJson('<kml/>');
+  assert.deepEqual(plain(data.features[0].kmlStyle), {
+    color: '#87CEAC',
+    fillColor: '#87CEAC'
+  });
 });
 
 test('PMC divisions load public KML and reload after shared state disables them', async () => {

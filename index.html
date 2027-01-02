@@ -4882,6 +4882,9 @@ const ALL_FA_ICONS = [
     return () => highway?.refresh();
   }
 
+  const VECTOR_LAYER_STROKE_WEIGHT = 2; // Outline width, in pixels, for vector features.
+  const PMC_DIVISION_FILL_OPACITY = 0.18; // Translucent fill keeps division source colors from hiding map details underneath.
+
   /**
    * Add a permanent, contrast-safe label for a named PMC divisions polygon.
    *
@@ -4926,12 +4929,15 @@ const ALL_FA_ICONS = [
       url: 'https://www.google.com/maps/d/viewer?mid=1pD-XdnHO6nscNChGysQZmjGTiuw7MPI',
       sourceType: 'google-mymaps',
       color: '#1f6f78',
+      legendItems: [
+        { label: 'PMC division boundary', color: '#1f6f78', colorName: 'teal' }
+      ],
       loaded: false,
       loading: null,
       loadToken: 0
     };
     entry.layer = L.geoJSON(null, {
-      style: () => vectorLayerStyle(entry.color),
+      style: feature => pmcDivisionStyle(feature, entry),
       onEachFeature: (feature, featureLayer) => {
         featureLayer.bindPopup(() => vectorFeaturePopupHtml(entry.name, feature, true));
         addPmcDivisionLabel(feature, featureLayer);
@@ -4945,10 +4951,32 @@ const ALL_FA_ICONS = [
       icon: 'fa-solid fa-map',
       color: entry.color,
       infoUrl: entry.url,
-      legendItems: [
-        { label: 'PMC division boundary', color: entry.color, colorName: 'teal' }
-      ],
+      get legendItems() { return entry.legendItems; },
       entry
+    };
+  }
+
+  /**
+   * Build the Leaflet style for one PMC division feature.
+   *
+   * @param {object} feature Parsed GeoJSON feature.
+   * @param {object} entry PMC divisions overlay entry.
+   * @returns {object} Leaflet path options using the My Maps color or a contrast-safe fallback.
+   * @pre `entry.color` is a valid CSS hex fallback.
+   * @post Source RGB colors retain their exported palette with a light translucent fill; malformed
+   *       or missing source styles retain the teal fallback.
+   * @sideEffects None.
+   * @throws {Error} Never throws for malformed feature data.
+   */
+  function pmcDivisionStyle(feature, entry) {
+    const sourceColor = normalizeHexColor(feature?.kmlStyle?.color);
+    const fillColor = normalizeHexColor(feature?.kmlStyle?.fillColor) ?? sourceColor ?? entry.color;
+    const color = sourceColor ?? entry.color;
+    return {
+      color,
+      weight: VECTOR_LAYER_STROKE_WEIGHT,
+      fillColor,
+      fillOpacity: PMC_DIVISION_FILL_OPACITY
     };
   }
 
@@ -4984,6 +5012,18 @@ const ALL_FA_ICONS = [
         if (!config.activated || config.entry.loadToken !== loadToken) return false;
         clearThirdPartyLayer(config.layer);
         config.layer.addData(data);
+        const legendItems = [];
+        const legendNames = new Set();
+        for (const feature of data.features ?? []) {
+          const name = typeof feature?.properties?.name === 'string' ? feature.properties.name.trim() : '';
+          if (!name || legendNames.has(name)) continue;
+          legendNames.add(name);
+          const color = normalizeHexColor(feature.kmlStyle?.color) ?? config.entry.color;
+          legendItems.push({ label: name, color, colorName: name });
+        }
+        config.entry.legendItems = legendItems.length ? legendItems : [
+          { label: 'PMC division boundary', color: config.entry.color, colorName: 'teal' }
+        ];
         config.entry.loaded = true;
         return true;
       } catch (err) {
@@ -5086,7 +5126,6 @@ const ALL_FA_ICONS = [
   // ── User-added vector layers (GeoJSON / feature services / tile services) ────
 
   const VECTOR_LAYER_FILL_OPACITY = 0.35; // Fill transparency shared with the 100 Year Flood Zone style.
-  const VECTOR_LAYER_STROKE_WEIGHT = 2; // Outline width, in pixels, for user-added vector features.
   const VECTOR_LAYER_POINT_RADIUS = 6; // Circle-marker radius, in pixels, for point features.
   const VECTOR_LAYER_POPUP_MAX_PROPERTIES = 20; // Maximum feature attributes listed in a popup.
   const VECTOR_TILE_OPACITY = 0.7; // Tile overlay opacity so the basemap remains visible underneath.
@@ -5372,8 +5411,8 @@ const ALL_FA_ICONS = [
    * @returns {object} A non-empty FeatureCollection with 2D coordinates in longitude/latitude
    *                   order. Present names and descriptions are plain strings, including blanks;
    *                   absent elements are omitted. Extended data is an ordered list of label/value
-   *                   pairs in `kmlFields`, preserving duplicates and blanks.
-   *                   Styles and links are not loaded.
+   *                   pairs in `kmlFields`, preserving duplicates and blanks. Recognized KML line and
+   *                   polygon styles are returned in `kmlStyle`; links are not loaded.
    * @sideEffects None. The parsed document stays detached and no referenced resources are loaded.
    * @throws {Error} On invalid XML, invalid supported geometry, or no supported Placemark geometry.
    */
@@ -5389,6 +5428,47 @@ const ALL_FA_ICONS = [
     const children = (element, name) => Array.from(element?.children ?? [])
       .filter(child => child.namespaceURI === root.namespaceURI && (!name || child.localName === name));
     const first = (element, name) => children(element, name)[0];
+
+    /**
+     * Convert an eight-digit KML ABGR color to a validated CSS hex color.
+     * @param {string} value KML color text.
+     * @returns {string|null} CSS `#RRGGBB` color or null for malformed input.
+     * @pre `value` is optional untrusted text.
+     * @post No alpha or style metadata is returned; only opaque RGB output is produced.
+     * @sideEffects None.
+     * @throws {Error} Never throws.
+     */
+    function kmlAbgrToHexColor(value) {
+      if (typeof value !== 'string' || !/^[0-9a-f]{8}$/i.test(value.trim())) return null;
+      const abgr = value.trim().toLowerCase();
+      return `#${abgr.slice(6, 8)}${abgr.slice(4, 6)}${abgr.slice(2, 4)}`.toUpperCase();
+    }
+
+    const stylesById = new Map();
+    for (const style of root.getElementsByTagNameNS(root.namespaceURI, 'Style')) {
+      const id = style.getAttribute('id');
+      if (!id) continue;
+      const lineStyle = first(style, 'LineStyle');
+      const polyStyle = first(style, 'PolyStyle');
+      stylesById.set(id, {
+        color: kmlAbgrToHexColor(first(lineStyle, 'color')?.textContent),
+        fillColor: kmlAbgrToHexColor(first(polyStyle, 'color')?.textContent)
+      });
+    }
+
+    const styleMapsById = new Map();
+    for (const styleMap of root.getElementsByTagNameNS(root.namespaceURI, 'StyleMap')) {
+      const id = styleMap.getAttribute('id');
+      if (!id) continue;
+      let normalStyleUrl = null;
+      for (const pair of children(styleMap, 'Pair')) {
+        const key = first(pair, 'key')?.textContent.trim();
+        if (key !== 'normal') continue;
+        normalStyleUrl = first(pair, 'styleUrl')?.textContent.trim().replace(/^#/, '') || null;
+        break;
+      }
+      if (normalStyleUrl) styleMapsById.set(id, normalStyleUrl);
+    }
 
     /**
      * Read KML positions from a geometry or ring; discard altitude for the 2D map.
@@ -5477,10 +5557,25 @@ const ALL_FA_ICONS = [
           }
         }
       }
+      let kmlStyle = null;
+      const inlineStyle = first(placemark, 'Style');
+      const styleUrl = first(placemark, 'styleUrl')?.textContent.trim().replace(/^#/, '');
+      const resolvedStyleId = styleMapsById.get(styleUrl) ?? styleUrl;
+      if (inlineStyle) {
+        const lineStyle = first(inlineStyle, 'LineStyle');
+        const polyStyle = first(inlineStyle, 'PolyStyle');
+        kmlStyle = {
+          color: kmlAbgrToHexColor(first(lineStyle, 'color')?.textContent),
+          fillColor: kmlAbgrToHexColor(first(polyStyle, 'color')?.textContent)
+        };
+      } else if (resolvedStyleId) {
+        kmlStyle = stylesById.get(resolvedStyleId) ?? null;
+      }
       features.push({
         type: 'Feature',
         properties,
         geometry: geometries.length === 1 ? geometries[0] : { type: 'GeometryCollection', geometries },
+        kmlStyle: kmlStyle && (kmlStyle.color || kmlStyle.fillColor) ? kmlStyle : undefined,
         kmlFields
       });
     }
