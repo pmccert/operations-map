@@ -1,7 +1,9 @@
 // Road-condition and detour documents: validation, merging, cached public reads, and shared-drive persistence.
 import { PublishConflictError, readJson, readVersionedJson, writeVersionedJson } from '../assets/map-defaults.mjs';
 
-const CONDITIONS = new Set(['icy', 'plowed', 'clear']);
+const LEGACY_CONDITIONS = new Set(['icy', 'plowed', 'clear']);
+const PLOW_STATUSES = new Set(['plowed', 'clear', 'unknown']);
+const DRIVABILITY_STATUSES = new Set(['ok', 'icy', 'hazardous', 'unknown']);
 const SAVE_ATTEMPTS = 3; // Rebase and retry when another save lands first.
 const HTTPS_DIRECTORY = /^https:\/\/[^?#]+\/$/; // File IDs are appended to the cache address.
 const DRIVE_ID = /^[A-Za-z0-9_-]+$/;
@@ -34,14 +36,39 @@ export function initialsFrom(displayName, email = '') {
   return letters.map(word => [...word][0] ?? '').join('').toUpperCase();
 }
 
-/** @throws {Error} Unless `doc` is a version 1 conditions document. */
+/**
+ * Validate a version 1 conditions document and migrate legacy single-condition reports in memory.
+ * @post Every returned report has separate `plowStatus` and `drivability` fields. Legacy icy reports
+ *       become Icy drivability with unknown plow status; legacy plowed and clear reports keep that status.
+ * @throws {Error} Unless the document and every report satisfy the version 1 contract.
+ */
 export function validateConditions(doc) {
-  const valid = isObject(doc) && doc.version === 1 && isObject(doc.segments) &&
-    Object.values(doc.segments).every(entry => isObject(entry) && CONDITIONS.has(entry.condition) &&
-      typeof entry.cindered === 'boolean' && !(entry.condition === 'clear' && entry.cindered) &&
-      isStamp(entry.updatedAt) && isAuthor(entry.updatedBy));
-  if (!valid) throw new Error('The road conditions file is not valid.');
-  return doc;
+  if (!isObject(doc) || doc.version !== 1 || !isObject(doc.segments)) {
+    throw new Error('The road conditions file is not valid.');
+  }
+  const segments = {};
+  for (const [id, entry] of Object.entries(doc.segments)) {
+    if (!isObject(entry)) throw new Error('The road conditions file is not valid.');
+    let report = entry;
+    if (Object.hasOwn(entry, 'condition')) {
+      if (!LEGACY_CONDITIONS.has(entry.condition) || Object.hasOwn(entry, 'plowStatus') ||
+          Object.hasOwn(entry, 'drivability')) {
+        throw new Error('The road conditions file is not valid.');
+      }
+      report = {
+        ...entry,
+        plowStatus: entry.condition === 'plowed' || entry.condition === 'clear' ? entry.condition : 'unknown',
+        drivability: entry.condition === 'icy' ? 'icy' : 'unknown'
+      };
+      delete report.condition;
+    }
+    const valid = PLOW_STATUSES.has(report.plowStatus) && DRIVABILITY_STATUSES.has(report.drivability) &&
+      typeof report.cindered === 'boolean' && !(report.plowStatus === 'clear' && report.cindered) &&
+      isStamp(report.updatedAt) && isAuthor(report.updatedBy);
+    if (!valid) throw new Error('The road conditions file is not valid.');
+    segments[id] = report;
+  }
+  return { ...doc, segments };
 }
 
 /** @throws {Error} Unless `doc` is a version 1 detours document with unique IDs. */
@@ -81,7 +108,7 @@ function assertUnchanged(current, seen, keys) {
  */
 export function setConditions(doc, changes, seen) {
   if (seen) assertUnchanged(id => doc.segments[id], seen, Object.keys(changes));
-  const segments = { ...doc.segments };
+  const segments = { ...validateConditions(doc).segments };
   for (const [id, report] of Object.entries(changes)) {
     if (report) segments[id] = { ...report };
     else delete segments[id];

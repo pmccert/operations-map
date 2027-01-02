@@ -13,11 +13,15 @@ const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
 const CENTER = [34.857, -119.155]; // Pine Mountain Club, in latitude/longitude.
 const ZOOM = 13; // Town overview until roads load.
 const CONDITION_STYLES = {
-  icy: { color: '#d55e00', weight: 7, dashArray: null },
   plowed: { color: '#003b8e', weight: 6, dashArray: null },
   clear: { color: '#009e73', weight: 3, dashArray: null },
   unknown: { color: '#808080', weight: 3, dashArray: '12 6' }
 };
+const DRIVABILITY_STYLES = {
+  icy: { color: '#8bdcf0', borderColor: '#003b8e', label: 'Icy', icon: '❄' },
+  hazardous: { color: '#d55e00', borderColor: '#8b3800', label: 'Hazardous', icon: '⚠' }
+};
+const DRIVABILITY_BORDER_WEIGHT = 14; // Two-pixel border on each side of the ten-pixel drivability stroke.
 const CINDER_DASH = '0 8'; // Round dots every eight pixels, so even a ten-pixel piece shows two.
 const CINDER_STROKES = [
   { color: '#fff', weight: 6.5 }, // White ring one pixel wide around each dot.
@@ -91,8 +95,15 @@ const byLine = author => (state.token || state.practice ? `${author}, ` : '');
 /** Describes a segment's unsaved change, or its report including age. */
 function describeReport(id) {
   const entry = shownEntry(id);
-  const name = entry ? entry.condition[0].toUpperCase() + entry.condition.slice(1) : 'Unknown';
-  const text = `${name}${entry?.cindered ? ', cindered' : ''}`;
+  const plowStatus = entry?.plowStatus ?? 'unknown';
+  const drivability = entry?.drivability ?? 'unknown';
+  const drivabilityLabel = drivability === 'ok' ? 'OK'
+    : drivability === 'unknown' ? '' : drivability[0].toUpperCase() + drivability.slice(1);
+  const text = [
+    plowStatus === 'unknown' ? 'Plow status unknown' : `Plow status ${plowStatus}`,
+    drivabilityLabel ? `Drivability ${drivabilityLabel}` : '',
+    entry?.cindered ? 'cindered' : ''
+  ].filter(Boolean).join(', ');
   if (state.pending.has(id)) return `${text} · not saved yet`;
   if (!entry) return text;
   return `${text} · ${byLine(entry.updatedBy)}` +
@@ -105,22 +116,35 @@ function hazards(steps) {
   for (const { id } of steps) {
     const segment = state.network?.segments.get(id);
     if (!segment) found.add('Part of this route no longer matches the road map. Redraw it.');
-    else if (segment.network === 'pmc' && PLOW_WARNINGS.test(segment.status)) {
-      found.add(`${segment.name} is reported ${segment.status}.`);
-    } else if (conditionOf(id)?.condition === 'icy') found.add(`${segment.name} is reported icy.`);
+    else if (segment.network === 'pmc') {
+      if (PLOW_WARNINGS.test(segment.status)) found.add(`${segment.name} is reported ${segment.status}.`);
+      if (['icy', 'hazardous'].includes(segment.drivability)) {
+        found.add(`${segment.name} is reported ${segment.drivability}.`);
+      }
+    } else if (['icy', 'hazardous'].includes(conditionOf(id)?.drivability)) {
+      found.add(`${segment.name} is reported ${conditionOf(id).drivability}.`);
+    }
   }
   return [...found];
 }
 
 const latLngs = segment => segment.coords.map(([lng, lat]) => [lat, lng]);
 
-function symbol(segment, text, className) {
+/**
+ * Create an accessible-map decorative warning triangle for drivability.
+ * @pre `segment` belongs to the current road network and `drivability` is a warning state.
+ * @post Returns a noninteractive marker with a built-in icy or hazardous symbol.
+ */
+function symbol(segment, drivability) {
   const points = latLngs(segment);
   const middle = Math.floor((points.length - 1) / 2);
   const [a, b] = [points[middle], points[middle + 1]];
+  if (!DRIVABILITY_STYLES[drivability]) throw new Error(`Invalid highway drivability warning: ${drivability}`);
+  const marker = window.SnowplowOverlay.warningShape(drivability);
   return L.marker([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], {
     interactive: false, keyboard: false,
-    icon: L.divIcon({ className: `map-symbol ${className}`, iconSize: [20, 20], html: `<div>${text}</div>` })
+    icon: L.divIcon({ className: `map-symbol ${drivability}`, iconSize: [20, 20],
+      html: `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">${marker}</svg>` })
   });
 }
 
@@ -191,14 +215,16 @@ function renderStrip() {
     const { id } = segment;
     const entry = shownEntry(id);
     const selected = state.selected.has(id);
-    const classes = [entry?.condition ?? 'unknown', entry?.cindered && 'cindered',
+    const classes = [entry?.plowStatus ?? 'unknown',
+      entry?.drivability && entry.drivability !== 'unknown' && `drivability-${entry.drivability}`,
+      entry?.cindered && 'cindered',
       entry && !entry.unsaved && isStale(entry) && 'stale', state.pending.has(id) && 'pending',
       selected && 'selected'];
     const cell = el('button', {
       type: 'button', id: `strip-${id}`, className: classes.filter(Boolean).join(' '),
       tabIndex: id === state.rove ? 0 : -1,
       ariaLabel: `${segmentLabel(state.network, id)}: ${describeReport(id)}`
-    }, entry?.condition === 'icy' ? '⚠' : '');
+    }, DRIVABILITY_STYLES[entry?.drivability]?.icon ?? '');
     cell.dataset.segment = id;
     cell.style.flexGrow = segment.length;
     cell.setAttribute('aria-pressed', String(selected));
@@ -307,7 +333,7 @@ function renderMap() {
     const entry = shownEntry(segment.id);
     const stale = entry && !entry.unsaved && isStale(entry);
     const style = highway
-      ? { ...CONDITION_STYLES[entry?.condition ?? 'unknown'], opacity: stale ? 0.55 : 1 }
+      ? { ...CONDITION_STYLES[entry?.plowStatus ?? 'unknown'], opacity: stale ? 0.55 : 1 }
       : { color: segment.drivable ? '#64748b' : '#cbd5e1', weight: 3, dashArray: null, opacity: 0.8 };
     if (selection.has(segment.id) && state.tab === 'conditions') {
       L.polyline(latLngs(segment), { color: '#facc15', weight: 16, interactive: false }).addTo(roadLayer);
@@ -315,14 +341,21 @@ function renderMap() {
     if (state.pending.has(segment.id) && state.tab === 'conditions') {
       L.polyline(latLngs(segment), { color: '#17202a', weight: 11, interactive: false }).addTo(roadLayer);
     }
+    const driveStyle = DRIVABILITY_STYLES[entry?.drivability];
+    if (highway && driveStyle) {
+      L.polyline(latLngs(segment), { color: driveStyle.borderColor, weight: DRIVABILITY_BORDER_WEIGHT, opacity: stale ? 0.55 : 1,
+        interactive: false }).addTo(roadLayer);
+      L.polyline(latLngs(segment), { color: driveStyle.color, weight: 10, opacity: stale ? 0.55 : 1,
+        interactive: false }).addTo(roadLayer);
+    }
     L.polyline(latLngs(segment), { ...style, interactive: false }).addTo(roadLayer);
     if (highway && entry?.cindered) {
       for (const stroke of CINDER_STROKES) {
         L.polyline(latLngs(segment), { ...stroke, dashArray: CINDER_DASH, interactive: false }).addTo(roadLayer);
       }
     }
-    if (highway && entry?.condition === 'icy') {
-      symbol(segment, '⚠', entry.cindered ? 'warning lifted' : 'warning').addTo(roadLayer);
+    if (highway && DRIVABILITY_STYLES[entry?.drivability]) {
+      symbol(segment, entry.drivability).addTo(roadLayer);
     }
     const pickable = state.tab === 'conditions' ? highway : Boolean(state.draft) && canEdit() && segment.drivable;
     // A wide transparent line gives touch users a usable target.
@@ -424,12 +457,14 @@ function renderDraft() {
   byId('route-steps').replaceChildren(...segments.map(step => el('li', {}, segmentLabel(state.network, step.id))));
 }
 
-const chosenCondition = () => byId('apply-form').elements.condition.value; // Empty until one is picked.
+const chosenPlowStatus = () => byId('apply-form').elements.plowStatus.value; // Empty until one is picked.
+const chosenDrivability = () => byId('apply-form').elements.drivability.value; // Empty until one is picked.
 
-/** Enables Apply once there is both a selection and a status, and Cindered only where it can apply. */
+/** Enables Apply when a selected segment has at least one chosen field to update. */
 function updateApply() {
-  byId('apply-report').disabled = !state.selected.size || !chosenCondition();
-  byId('cindered').disabled = ['clear', 'unknown'].includes(chosenCondition());
+  const plowStatus = chosenPlowStatus();
+  byId('apply-report').disabled = !state.selected.size || (!plowStatus && !chosenDrivability());
+  byId('cindered').disabled = plowStatus !== 'plowed';
 }
 
 /** Redraws the map and panel, keeping keyboard focus on rebuilt controls. */
@@ -478,7 +513,7 @@ function renderSaveNotes() {
     : `${text} Anyone with the file link can read it.`);
   byId('report-save-note').textContent = note(
     `Saving records each changed piece's status, whether it is cindered, the time, and ${who}. ` +
-    'Marking a piece Unknown removes its report.');
+    'A report is removed only when both statuses are Unknown and it is not cindered.');
   byId('detour-save-note').textContent = note(
     `Saving records the name, control point, notes, route, whether it is active, the time, and ${who}.`);
   byId('toggle-save-note').textContent = note(`Activating or deactivating a detour records the time and ${who}.`);
@@ -616,13 +651,27 @@ async function saveChange(kind, change, seen, conflictEdit, activationIntent = f
 }
 
 /**
- * Stages a condition for every selected segment and clears the selection; nothing is saved yet.
- * @param {'icy'|'plowed'|'clear'|'unknown'} condition Unknown removes a saved report.
+ * Stage selected plow-status and drivability changes without saving them.
+ * @param {'plowed'|'clear'|'unknown'|''} plowStatus Empty preserves the existing plow status.
+ * @param {'ok'|'icy'|'hazardous'|'unknown'|''} drivability Empty preserves existing drivability.
+ * @pre At least one field is selected and every selected segment has a seen report version.
+ * @post Reports retain unchanged fields; fully unknown, uncindered reports are removed.
  */
-function mark(condition) {
-  const cindered = condition !== 'clear' && byId('cindered').checked;
-  const report = condition === 'unknown' ? null : { condition, cindered };
+function mark(plowStatus, drivability) {
+  if (!plowStatus && !drivability) throw new Error('Choose plow status or drivability before applying.');
+  if ((plowStatus && !['plowed', 'clear', 'unknown'].includes(plowStatus)) ||
+      (drivability && !['ok', 'icy', 'hazardous', 'unknown'].includes(drivability))) {
+    throw new Error('Choose a supported plow status and drivability value.');
+  }
   for (const [id, seen] of state.selected) {
+    const current = shownEntry(id) ?? { plowStatus: 'unknown', drivability: 'unknown', cindered: false };
+    const next = {
+      plowStatus: plowStatus || current.plowStatus,
+      drivability: drivability || current.drivability,
+      cindered: plowStatus === 'plowed' ? byId('cindered').checked
+        : plowStatus === 'clear' ? false : current.cindered
+    };
+    const report = next.plowStatus === 'unknown' && next.drivability === 'unknown' && !next.cindered ? null : next;
     if (!report && !conditionOf(id)) state.pending.delete(id); // Already unknown: nothing to save.
     // Keep what was seen when first staged, even "no report", so later reports still count as conflicts.
     else state.pending.set(id, { report, seen: state.pending.has(id) ? state.pending.get(id).seen : seen });
@@ -855,7 +904,7 @@ byId('apply-form').addEventListener('change', updateApply);
 // Enter in the form also clicks Apply, as its submit button.
 byId('apply-report').addEventListener('click', event => {
   event.preventDefault();
-  mark(chosenCondition());
+  mark(chosenPlowStatus(), chosenDrivability());
   // Applying disables the button, so keyboard users go back to the strip.
   if (!event.detail) byId(`strip-${state.rove}`)?.focus();
 });

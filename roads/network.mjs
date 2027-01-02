@@ -45,7 +45,10 @@ function readLines(collection, network, defaultName) {
       Math.abs(position[0]) <= 180 && Math.abs(position[1]) <= 90));
     if (!valid) throw new Error(`Invalid ${network} road geometry for ${name}.`);
     return parts.map(part => ({
-      network, name, status: properties?.Status ?? '', coords: part.map(p => [p[0], p[1]]),
+      network, name, status: properties?.Status ?? '',
+      drivability: typeof (properties?.Driveability ?? properties?.Drivability) === 'string'
+        ? (properties.Driveability ?? properties.Drivability).trim().toLowerCase() : '',
+      coords: part.map(p => [p[0], p[1]]),
       id: properties?.id, miles: properties?.miles
     }));
   });
@@ -185,7 +188,8 @@ export function buildNetwork({ pmc, mph = null, centerline = null }) {
     }
   };
   const describe = (line, id, coords) => ({
-    id, network: line.network, name: line.name, status: line.status, coords, length: pathLength(coords),
+    id, network: line.network, name: line.name, status: line.status, drivability: line.drivability,
+    coords, length: pathLength(coords),
     from: keyOf(coords[0]), to: keyOf(coords[coords.length - 1]),
     drivable: !NON_DRIVABLE.has(line.name.toLowerCase())
   });
@@ -243,11 +247,11 @@ export function segmentLabel(network, id) {
 }
 
 /**
- * Merges adjacent pieces with the same displayed status and cindered treatment.
+ * Merges adjacent pieces with the same plow status, drivability, and cindered treatment.
  * @param {object} collection A validated highway FeatureCollection.
  * @pre Features have LineString geometry and a Status and Cindered property.
  * @post Returns a FeatureCollection whose contiguous equal-treatment pieces share one feature;
- *       pieces separated by a status or cindered change remain separate. Underlying segment IDs
+ *       pieces separated by a status, drivability, or cindered change remain separate. Underlying segment IDs
  *       and geometry are not changed, because this is display-only.
  * @returns {object} The merged highway FeatureCollection.
  * @throws {Error} If feature geometry is not a LineString.
@@ -266,7 +270,7 @@ export function mergeHighwayFeatures(collection) {
     const coords = feature.geometry.coordinates;
     if (coords.length < 2) throw new Error('A highway line needs at least two positions.');
     const properties = feature.properties ?? {};
-    const key = `${properties.Status ?? 'Unknown'}\n${properties.Cindered ?? ''}`;
+    const key = `${properties.Status ?? 'Unknown'}\n${properties.Drivability ?? 'Unknown'}\n${properties.Cindered ?? ''}`;
     const groups = chains.get(key) ?? [];
     let joined = null;
     for (const chain of groups) {
@@ -316,7 +320,8 @@ export function mergeHighwayFeatures(collection) {
  * @post Unreported segments have Unknown status; reports older than `staleMs` are marked as stale.
  */
 export function highwayFeatures(network, conditions, now = Date.now(), staleMs = STALE_MS) {
-  const labels = { icy: 'Icy/Hazardous', plowed: 'Plowed', clear: 'Clear' };
+  const plowStatusLabels = { plowed: 'Plowed', clear: 'Clear' };
+  const drivabilityLabels = { ok: 'OK', icy: 'Icy', hazardous: 'Hazardous' };
   const features = [...network.segments.values()].filter(segment => segment.network === 'mph').map(segment => {
     const report = conditions.segments[segment.id];
     const time = report && new Date(report.updatedAt);
@@ -324,7 +329,8 @@ export function highwayFeatures(network, conditions, now = Date.now(), staleMs =
       type: 'Feature',
       properties: {
         Street: segmentLabel(network, segment.id),
-        Status: labels[report?.condition] ?? 'Unknown',
+        Status: plowStatusLabels[report?.plowStatus] ?? 'Unknown',
+        Drivability: drivabilityLabels[report?.drivability] ?? 'Unknown',
         Cindered: report ? (report.cindered ? 'Yes' : 'No') : '',
         'Time updated': report ? `${time.toLocaleString()}${now - time > staleMs ? ' (STALE)' : ''}` : ''
       },
