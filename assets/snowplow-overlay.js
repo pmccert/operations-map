@@ -21,6 +21,9 @@
   const WARNING_SPACING = 56; // Screen pixels between triangle centers, leaving room for cinder dots.
   const WARNING_SWATCH_SIZE = 16; // Small enough to leave cinder dots visible at both ends of a swatch.
   const WARNING_Z_OFFSET = -1000; // Keeps warning triangles underneath incident markers.
+  const HIGHLIGHT_COLOR = '#ff2bd6'; // Magenta is unused by road statuses, detours, and selection.
+  const HIGHLIGHT_WEIGHT = 18; // Pixel width of the glow, visible on both sides of the widest road.
+  const HIGHLIGHT_END_RADIUS = 7; // Pixel radius of the dots marking where a segment starts and ends.
   // Black edge separates the triangle from the basemap; white exclamation point reads against the fill.
   const WARNING_SHAPE = `
     <path d="M12 3 22 21H2Z" fill="${ICY_COLOR}" stroke="#000000" stroke-width="2" stroke-linejoin="round" />
@@ -204,6 +207,28 @@
   }
 
   /**
+   * Mark the extent of a road segment with a glow under the road and a dot at each end.
+   * @pre The map has a view; latlngs is a Leaflet line or multi-line with at least two points per part.
+   * @post Points shared by two parts are joins, not ends, so they get no dot.
+   * @returns {Function} Removes the highlight; safe to call more than once.
+   */
+  function highlightSegment(map, latlngs) {
+    const lines = Array.isArray(latlngs[0]) && typeof latlngs[0][0] !== 'number' ? latlngs : [latlngs];
+    const halo = L.polyline(lines, { color: HIGHLIGHT_COLOR, weight: HIGHLIGHT_WEIGHT,
+      opacity: 0.75, interactive: false }).addTo(map);
+    halo.bringToBack();
+    const ends = new Map();
+    for (const point of lines.flatMap(line => [line[0], line[line.length - 1]])) {
+      const key = String(point);
+      ends.set(key, ends.has(key) ? null : point);
+    }
+    const marks = [halo, ...[...ends.values()].filter(Boolean).map(point => L.circleMarker(point,
+      { radius: HIGHLIGHT_END_RADIUS, color: '#000000', weight: 3, fillColor: HIGHLIGHT_COLOR,
+        fillOpacity: 1, interactive: false }).addTo(map))];
+    return () => marks.forEach(mark => mark.remove());
+  }
+
+  /**
    * Bind a text popup and keyboard-operable SVG road without intercepting map navigation keys.
    * @pre The road is a Leaflet path for a validated feature.
    * @post Enter/Space open details, Escape closes them, and focus has a full textual street description.
@@ -211,11 +236,22 @@
    */
   function bindStreetDetails(feature, road) {
     road.bindPopup(streetPopup(feature.properties));
+    let clearHighlight = () => {};
+    const unhighlight = () => clearHighlight();
+    const highlight = () => {
+      clearHighlight();
+      clearHighlight = highlightSegment(road._map, road.getLatLngs());
+    };
+    road.on('mouseover', highlight);
+    road.on('mouseout', unhighlight);
+    road.on('remove', unhighlight);
     road.on('add', () => {
       const path = road.getElement();
       path.setAttribute('tabindex', '0');
       path.setAttribute('role', 'button');
       updateStreetName(feature, road);
+      path.onfocus = highlight;
+      path.onblur = unhighlight;
       path.onkeydown = event => {
         if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Escape') return;
         event.preventDefault();
@@ -641,5 +677,6 @@
     };
   }
 
-  window.SnowplowOverlay = { create, createPreview, streetTable, syncOutlineFilter, legendItems, legendSwatch };
+  window.SnowplowOverlay = { feedUrl: FEED_URL, create, createPreview, streetTable, syncOutlineFilter, legendItems, legendSwatch,
+    highlightSegment };
 })();

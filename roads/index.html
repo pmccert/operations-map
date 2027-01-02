@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Road Segment Status Editor: MPH Conditions</title>
+  <script async src="../assets/analytics.js"></script>
+  <link rel="icon" href="../assets/pmc-cert-logo.png" type="image/png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <link rel="stylesheet" href="roads.css">
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script defer src="../assets/google-oauth-config.js"></script>
+  <script defer src="../assets/snowplow-overlay.js"></script>
+  <script defer src="https://accounts.google.com/gsi/client"></script>
+  <script type="module" src="roads.mjs"></script>
+</head>
+<body>
+  <header>
+    <a href="../">Operations map</a>
+    <h1>Road Segment Status Editor: <span id="mode-name">MPH Conditions</span>
+      <button type="button" id="change-mode" aria-label="Change what you are editing" title="Change what you are editing">
+        <i class="fa-solid fa-pencil" aria-hidden="true"></i>
+      </button>
+    </h1>
+    <div class="account">
+      <span id="signed-in" role="status" hidden></span>
+      <button type="button" id="sign-in">Sign in to edit</button>
+      <button type="button" id="sign-out" hidden>Sign out</button>
+    </div>
+  </header>
+  <p id="mode-notice" class="notice" hidden></p>
+  <main>
+    <div class="map-column">
+      <div id="map" role="region" aria-label="Road map"></div>
+      <div id="segment-card" hidden></div>
+      <div id="strip" hidden>
+        <div id="strip-cells" role="toolbar" aria-label="Highway segments, west to east"></div>
+        <div class="strip-ends"><span id="strip-west"></span><span>East end, mile 0</span></div>
+      </div>
+    </div>
+    <div class="panel">
+      <p id="status" role="status">Loading roads&hellip;</p>
+      <section id="conditions" aria-labelledby="conditions-title">
+        <h2 id="conditions-title">Mil Potrero Highway</h2>
+        <ul class="legend">
+          <li><span class="swatch icy"></span>Icy &#9888;</li>
+          <li><span class="swatch plowed"></span>Plowed</li>
+          <li><span class="swatch clear"></span>Clear</li>
+          <li><span class="swatch unknown"></span>Unknown</li>
+          <li><span class="swatch cindered"></span>Cindered</li>
+          <li><span class="swatch pending"></span>Not saved yet</li>
+        </ul>
+        <p id="highway-missing" hidden>Highway geometry is unavailable.</p>
+        <div id="report-form" hidden>
+          <p id="selection-count"></p>
+          <form id="apply-form">
+            <fieldset>
+              <legend>Mark selected pieces as</legend>
+              <div class="actions">
+                <label class="check"><input type="radio" name="condition" value="icy"> Icy</label>
+                <label class="check"><input type="radio" name="condition" value="plowed"> Plowed</label>
+                <label class="check"><input type="radio" name="condition" value="clear"> Clear</label>
+                <label class="check"><input type="radio" name="condition" value="unknown"> Unknown</label>
+              </div>
+              <label class="check"><input type="checkbox" id="cindered"> Cindered (Icy or Plowed only)</label>
+              <div class="actions">
+                <button type="submit" id="apply-report">Apply</button>
+                <button type="button" id="deselect">Deselect all</button>
+              </div>
+            </fieldset>
+          </form>
+          <p id="pending-count" role="status"></p>
+          <p id="report-save-note" class="save-note"></p>
+          <div class="actions">
+            <button type="button" id="save-report"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save changes</button>
+            <button type="button" id="discard-report"><i class="fa-solid fa-trash-can" aria-hidden="true"></i> Discard changes</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="detours" aria-labelledby="detours-title" hidden>
+        <h2 id="detours-title">Detours</h2>
+        <p id="tcp-status"></p>
+        <p id="toggle-save-note" class="save-note" hidden></p>
+        <ul id="detour-list" class="list"></ul>
+        <span class="tip-host">
+          <button type="button" id="new-detour" aria-describedby="new-detour-tip" hidden><i class="fa-solid fa-plus" aria-hidden="true"></i> New detour</button>
+          <span id="new-detour-tip" class="tip" role="tooltip">Sign in to create a new detour.</span>
+        </span>
+        <form id="detour-form" hidden>
+          <h3 id="detour-form-title">New detour</h3>
+          <label>Name <input id="detour-name" required maxlength="80"></label>
+          <label>Traffic Control Point <input id="detour-tcp" list="tcp-names" maxlength="80"></label>
+          <datalist id="tcp-names"></datalist>
+          <label>Notes <textarea id="detour-notes" rows="2" maxlength="500"></textarea></label>
+          <p>Click roads on the map from one end of the detour to the other; it runs both ways. The shortest connection is filled in; add more points to change the route.</p>
+          <div class="actions">
+            <button type="button" id="undo-point">Undo last point</button>
+            <button type="button" id="clear-route">Clear route</button>
+          </div>
+          <p id="route-summary" role="status"></p>
+          <details id="route-details">
+            <summary>Selected segments</summary>
+            <ol id="route-steps"></ol>
+          </details>
+          <p id="detour-save-note" class="save-note"></p>
+          <div class="actions">
+            <button type="submit">Save detour</button>
+            <button type="button" id="cancel-detour">Cancel</button>
+          </div>
+        </form>
+      </section>
+      <p class="footer"><a href="../public/#analytics-privacy">Analytics privacy</a></p>
+    </div>
+  </main>
+  <dialog id="start-dialog" aria-labelledby="start-title">
+    <form method="dialog">
+      <div class="dialog-title-row">
+        <h2 id="start-title">What would you like to edit?</h2>
+        <button class="dialog-close" value="" aria-label="Close dialog">&times;</button>
+      </div>
+      <p>You can switch at any time. Saving needs Google sign-in.</p>
+      <div class="start-section">
+        <div class="start-options">
+          <button class="start-option" value="conditions" autofocus>
+            <span class="start-icon"><i class="fa-solid fa-road" aria-hidden="true"></i></span>
+            <strong>MPH conditions</strong>
+            <span>Mark Mil Potrero Highway as icy, plowed, or clear.</span>
+          </button>
+          <button class="start-option" value="detours">
+            <span class="start-icon"><i class="fa-solid fa-route" aria-hidden="true"></i></span>
+            <strong>PMC detours</strong>
+            <span>Build detour routes on Pine Mountain Club roads.</span>
+          </button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+  <noscript><p>Enable JavaScript to view road conditions.</p></noscript>
+</body>
+</html>

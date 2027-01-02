@@ -244,13 +244,23 @@ async function readEtag(config, token) {
  * @throws When the file cannot be read, keeps changing, or holds an invalid catalog.
  */
 export async function readCatalogForEditing(config, baseline, token) {
+  const { data, etag } = await readVersionedJson(config, token);
+  return { catalog: validateCatalog(data, baseline), etag };
+}
+
+/**
+ * Reads any Drive JSON file for editing and returns `{ data, etag }` for the same version.
+ * `config` needs `fileId` and optionally `resourceKey`. The caller must validate `data`.
+ * @throws When the file cannot be read or keeps changing.
+ */
+export async function readVersionedJson(config, token) {
   const url = new URL(config.fileId, driveFilesUrl);
   url.searchParams.set('alt', 'media');
   url.searchParams.set('supportsAllDrives', 'true');
   for (let attempt = 0; attempt < etagReadAttempts; attempt += 1) {
     const etag = await readEtag(config, token);
-    const catalog = await readJson(url, signedHeaders(config, token));
-    if (await readEtag(config, token) === etag) return { catalog: validateCatalog(catalog, baseline), etag };
+    const data = await readJson(url, signedHeaders(config, token));
+    if (await readEtag(config, token) === etag) return { data, etag };
   }
   throw new Error('The defaults file kept changing while it was loading. Try again in a moment.');
 }
@@ -268,6 +278,15 @@ export async function readCatalogForEditing(config, baseline, token) {
  */
 export async function publishCatalog(config, baseline, token, catalog, etag) {
   validateCatalog(catalog, baseline);
+  return writeVersionedJson(config, token, catalog, etag);
+}
+
+/**
+ * Replaces any Drive JSON file only if it is still at `etag`, and resolves to the new etag.
+ * @pre The caller has validated `data`.
+ * @throws {PublishConflictError|PublishUnknownError|Error} As documented on publishCatalog.
+ */
+export async function writeVersionedJson(config, token, data, etag) {
   if (!nonblank(etag)) throw new Error('Reload the console before publishing.');
   const url = new URL(config.fileId, driveV2UploadUrl);
   url.searchParams.set('uploadType', 'media');
@@ -280,7 +299,7 @@ export async function publishCatalog(config, baseline, token, catalog, etag) {
       cache: 'no-store',
       credentials: 'omit',
       headers: signedHeaders(config, token, { 'Content-Type': 'application/json', 'If-Match': etag }),
-      body: `${JSON.stringify(catalog, null, 2)}\n`,
+      body: `${JSON.stringify(data, null, 2)}\n`,
       signal: AbortSignal.timeout(publishTimeoutMs)
     });
   } catch (error) {

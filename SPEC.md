@@ -173,9 +173,15 @@ The application operates without a dedicated backend server, resolving incident 
     stale. On the main map, warnings shall not appear in the legend. If a
     warning is present and no roads are mapped, Snowplow Status shall stay
     out of the main map legend.
+  * While Snowplow Status is on, the main map shall also draw saved Mil Potrero
+    Highway conditions (signed in, or with the browser API key), check them
+    every minute, keep the last copy if a check fails, and report problems in
+    the legend. Turning the layer off shall remove them.
   * The main map's Map Actions menu shall link to `/public/`, an index of
-    public maps. `/public/snowplow/` shall show only the basemap and the
-    read-only Snowplow Status overlay, without sign-in or setup. It shall load
+    public maps. `/public/snowplow/` shall show only the basemap, the
+    read-only Snowplow Status overlay and, when a browser API key is
+    configured, saved Mil Potrero Highway conditions (checked every minute,
+    keeping the last copy if a check fails), without sign-in or setup. It shall load
     the same feed on opening, refresh every minute, and keep the shared
     road-style legend visible regardless of feed status. Existing roads shall
     retain their geometry during refresh while styles and details update;
@@ -329,6 +335,32 @@ The application operates without a dedicated backend server, resolving incident 
   * Users shall be able to delete saved custom features from the Custom Features dialog.
 
 ---
+
+### 2.10 Road Conditions and Detours (`/roads/`)
+
+- Road lines are split at junctions into segments whose IDs derive from network
+  and geometry. Loose street ends within 15 m of the highway or 5 m of another
+  street are joined.
+- Highway segments, at most 250 m long, are static data stored in
+  `assets/highway-segments.geojson`. Street feed changes do not alter them; a
+  street that meets one away from its ends cannot be routed onto it, and the
+  page says so.
+- On load a modal dialog asks whether to edit highway conditions or detours;
+  dismissing it shows highway conditions.
+- Highway segments take Icy, Plowed, Clear, or Unknown (no report); Clear is
+  never cindered. Reports carry time and the editor's initials, derived from the Google account name, and are stale after 4 hours.
+- Conditions are staged per segment, shown as unsaved, and written together in
+  one save. The save applies nothing if any staged segment changed since it was
+  selected, unless the user confirms replacing it.
+- Highway segments are shown on the map and on a west-to-east bar that is
+  keyboard operable. Segment details appear in a map-corner card.
+- Detours are ordered segments, usable in both directions, with a name, notes, optional Traffic
+  Control Point name, and operator-controlled active state.
+- The main map has an off-by-default Detours third-party layer showing active
+  detours, refreshed every minute. It reads with the signed-in account, or the
+  public browser key when configured.
+- Reads are public; writes require Google sign-in and use a Drive etag
+  precondition. Without configured files, and on previews, nothing is saved.
 
 ## 3. Address Extraction CLI Tool (`scripts/fetch_addresses.py`)
 

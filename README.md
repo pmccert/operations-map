@@ -112,7 +112,14 @@ publicly accessible Google Sheet.
   spreadsheet for non-map street details. The **(i)** button
   beside the legend title explains the road styles and keyboard controls. If any
   streets lack geometry, a notice beside **Analytics privacy** lists their names
-  on hover, focus, or tap.
+  on hover, focus, or tap. Pointing at or focusing a road also highlights it,
+  with a dot at each end. Mil Potrero Highway conditions saved on the
+  [Road Conditions and Detours page](roads/) appear with the same road styles and
+  are checked every minute. This needs `browserApiKey` in
+  `assets/roads-config.json`; without it the map says they are not available.
+  The main map draws the same highway conditions while its **Snowplow Status**
+  layer is on, reading them with your Google sign-in when you have one and
+  noting any problem in the legend.
   CHP markers refresh every five minutes and preserve the last valid snapshot
   if a refresh fails.
   It fits the view to the mapped streets when they first load, unless you've
@@ -476,6 +483,79 @@ sheet, and all row field values.
     the legend checkboxes for other enabled overlays, or use the chevron
     (**Hide colors** / **Show colors**) to collapse or expand a layer's color
     ramp.
+
+## Road conditions and detours
+
+The [Road Conditions and Detours page](roads/) (`/roads/`) records Mil Potrero
+Highway conditions and builds detour routes. Opening the page asks which of the
+two to edit (closing the dialog shows highway conditions). The page title names
+the current choice, and the pencil beside it reopens the dialog. Pointing at a road segment
+highlights it, with a dot at each end, and shows its details in the map's corner.
+Clicking keeps the details there; clicking the map background dismisses them.
+
+Below the map, the highway is also drawn as one bar, west on the left, colored by
+condition. Its pieces highlight the matching road and can be clicked to select
+it, or dragged across to select several (dragging from a selected piece clears
+them). From the keyboard, Tab reaches the bar and the arrow keys, Home, and End
+move along it.
+
+- **Highway conditions:** the map shows only the highway. Select segments, choose
+  Icy, Plowed, Clear, or Unknown (Icy and Plowed may also be cindered), and press
+  **Apply**. Applied marks are outlined as not saved yet, so different
+  stretches can take different statuses before one **Save changes** writes them
+  all (saving needs sign-in; **Discard changes** drops them). Segments without a
+  report show as Unknown, and reports older than four hours are flagged as stale.
+- **Detours:** click roads from one end of the route to the other (detours run
+  both ways); the shortest connection is filled
+  in. A detour can name a point from the Traffic Control Points sheet. The page
+  suggests activating it when that point reports Slowdown or Gridlock, and an
+  operator confirms. Routes using icy, unplowed, or unserviceable roads are
+  flagged.
+
+The main map's optional **Detours** third-party layer draws the activated
+detours, rechecking every minute; click one for its name, control point, and
+notes. It needs Google sign-in until `browserApiKey` is set (see below).
+
+Street geometry comes from the snowplow feed. The highway segments, covering the
+Y to Apache Saddle in pieces of at most 250 m labeled by miles from the east
+end, are stored in `assets/highway-segments.geojson` so that street changes
+cannot move them. The page shows the county's attribution and disclaimer
+(`assets/highway-disclaimer.txt`, which must stay with the data).
+
+To add or move break points, run `node scripts/build_highway_segments.mjs`. It
+cuts the `kern-mil-potrero-highway` STAC dataset where streets in the current
+feed meet it. Reports and detours on any segment whose ID disappears are lost;
+the script says how many IDs it dropped. The roads page warns when a street
+meets the highway away from a break point, because routes cannot turn there.
+
+Until shared storage is configured, and always on pull-request previews, the
+page runs in practice mode: edits stay in the browser tab and nothing is saved.
+To turn on saving:
+
+1. In the CERT shared drive, create `road-conditions.json` containing
+   `{"version":1,"segments":{}}` and `detours.json` containing
+   `{"version":1,"detours":[]}`.
+2. Give each file anyone-with-link reader access (the shared drive's sharing
+   policy must allow it). Both are public, and each saved report and detour
+   records the editor's initials, which anyone with the link can read. Do not
+   put personal information in detour notes.
+3. Set each `fileId` (and `resourceKey` if needed) in
+   `assets/roads-config.json`.
+4. Set `browserApiKey` to a browser key restricted to the site's origin and the
+   Drive API. Without it, viewers must sign in to see reports. The key in this
+   repository is public by design. Its allowed addresses are managed in
+   `pmccert-cloud-infra` (`terraform/api-keys.tf`) and do not include
+   `localhost`, so sign in to see reports when testing locally.
+
+Anyone can view. Saving needs Google sign-in and Drive edit access to the file.
+Once signed in, the header shows the email address of the account in use. The
+initials of that account's name are recorded with each change, and a note by
+each save button says what is saved. The page shows who made a change only to
+signed-in users.
+A save is rejected if someone else changed the same segment or detour first, and
+you are asked whether to replace their change. Road segment IDs come from the
+road geometry, so redrawing a road drops its reports and marks affected detours
+for redrawing.
 
 ## Published map defaults
 

@@ -5,9 +5,9 @@ import globals from "globals";
 export default [
   js.configs.recommended,
   {
-    files: ["assets/map-defaults.mjs", "admin/admin.mjs"],
+    files: ["assets/map-defaults.mjs", "admin/admin.mjs", "roads/*.mjs", "public/snowplow/*.mjs"],
     languageOptions: {
-      globals: globals.browser,
+      globals: { ...globals.browser, L: "readonly" },
     },
   },
   {
