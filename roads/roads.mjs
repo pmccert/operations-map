@@ -3,7 +3,7 @@ import { readJson } from '../assets/map-defaults.mjs';
 import { STALE_MS, buildNetwork, route, segmentLabel } from './network.mjs';
 import {
   EditConflictError, emptyConditions, emptyDetours, initialsFrom, needsDetour, parseControlPoints, readPublic,
-  readRoadsConfig, readSigned, saveShared, setConditions, setDetour, validateConditions, validateDetours
+  readRoadsConfig, readSigned, rebaseDetour, saveShared, setConditions, setDetour, validateConditions, validateDetours
 } from './store.mjs';
 
 const POLL_MS = 15000; // Shared files and control points refresh every 15 seconds.
@@ -39,6 +39,7 @@ const state = {
   selected: new Map(), // Segment ID to the report time the user saw when selecting it.
   pending: new Map(), // Segment ID to an unsaved change: its report (null for unknown) and the time seen.
   saving: false,
+  savingDetour: false,
   inspected: null, // Segment last clicked, shown in the card when nothing is pointed at.
   rove: null, // Strip segment reachable with Tab; arrow keys move between the rest.
   draft: null, // Detour being edited.
@@ -336,7 +337,7 @@ function renderMap() {
 /** Handles choosing a segment on the map. */
 function pick(id) {
   if (state.tab === 'detours') {
-    addWaypoint(id);
+    if (!state.savingDetour) addWaypoint(id);
     return;
   }
   if (state.selected.has(id)) state.selected.delete(id);
@@ -366,7 +367,7 @@ function renderReportForm() {
 function renderDetourList() {
   // Shown to everyone; without sign-in it stays focusable so that its tooltip can explain why it does nothing.
   byId('new-detour').hidden = Boolean(state.draft) || !state.network;
-  byId('new-detour').setAttribute('aria-disabled', String(!canEdit()));
+  byId('new-detour').setAttribute('aria-disabled', String(!canEdit() || state.savingDetour));
   const items = state.detours.detours.map(detour => {
     const point = state.points.find(entry => entry.name.toLowerCase() === detour.tcpName.toLowerCase());
     const tcp = !detour.tcpName ? 'No control point'
@@ -377,6 +378,7 @@ function renderDetourList() {
     const actions = el('div', { className: 'actions' });
     const button = (action, text, handler) => {
       const node = el('button', { type: 'button', id: `${action}-${detour.id}` }, text);
+      if (action !== 'show') node.disabled = state.savingDetour;
       node.addEventListener('click', handler);
       actions.append(node);
     };
@@ -389,7 +391,8 @@ function renderDetourList() {
       button('edit', 'Edit', () => editDetour(detour));
       button('delete', 'Delete', () => {
         if (confirm(`Delete the detour "${detour.name}"?`)) {
-          save('detours', (doc, seen) => setDetour(doc, detour.id, null, seen), { [detour.id]: detour.updatedAt });
+          save('detours', (doc, seen) => setDetour(doc, detour.id, null, seen),
+            { [detour.id]: { updatedAt: detour.updatedAt, updatedBy: detour.updatedBy } });
         }
       });
     }
@@ -437,6 +440,7 @@ function render() {
   renderSaveNotes();
   byId('sign-in').hidden = Boolean(state.token) || state.practice;
   byId('sign-out').hidden = !state.token;
+  byId('sign-out').disabled = state.savingDetour;
   byId('signed-in').hidden = !state.token;
   byId('signed-in').textContent = state.email ? `Signed in as ${state.email}` : 'Signed in';
   byId('selection-count').textContent = `${state.selected.size} segment(s) selected.`;
@@ -450,6 +454,9 @@ function render() {
   renderReportForm();
   renderDetourList();
   renderDraft();
+  for (const control of byId('detour-form').querySelectorAll('input, textarea, button')) {
+    control.disabled = state.savingDetour;
+  }
   renderStrip();
   renderMap();
   if (focused) byId(focused)?.focus();
@@ -493,11 +500,58 @@ function author() {
 }
 
 /**
+ * Prompts for a detour conflict resolution.
+ * @param {object|null} latest The newest saved detour, or null if it was deleted.
+ * @pre The detour conflict dialog exists in the page.
+ * @post Returns 'review', 'overwrite', 'cancel', or '' after the dialog closes.
+ * @returns {Promise<string>} The user's chosen conflict resolution.
+ */
+function askDetourConflict(latest) {
+  const dialog = byId('detour-conflict-dialog');
+  byId('detour-conflict-detail').textContent = latest
+    ? `It is now saved by ${latest.updatedBy} at ${new Date(latest.updatedAt).toLocaleString()}. ` +
+      'Load the latest version and review your edits before saving, or force your version over it.'
+    : 'The detour was deleted after you opened it. Load the latest file and apply your edits for review, ' +
+      'force your version to recreate it, or cancel.';
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true });
+  });
+}
+
+/**
  * Applies an edit locally in practice mode, otherwise to the shared file.
  * @param {(doc: object, seen: object|null) => object} change Pure document edit.
+ * @param {object|null} conflictEdit Detour draft to rebase when this detour edit conflicts.
+ * @param {boolean} activationIntent Whether the draft explicitly requested activation.
  * @returns {Promise<boolean>} Whether the edit was saved.
  */
-async function save(kind, change, seen) {
+async function save(kind, change, seen, conflictEdit = null, activationIntent = false) {
+  if (kind !== 'detours') return saveChange(kind, change, seen, conflictEdit);
+  if (state.savingDetour) return false;
+  state.savingDetour = true;
+  render();
+  try {
+    return await saveChange(kind, change, seen, conflictEdit, activationIntent);
+  } finally {
+    state.savingDetour = false;
+    render();
+  }
+}
+
+/**
+ * Saves one change, resolving conflicts without releasing the detour save lock.
+ * @pre Detour saves hold the lock in `save`; `change` validates the resulting document.
+ * @post Returns true only after a successful save; failed or cancelled drafts remain unsaved.
+ * @param {string} kind Document kind to save.
+ * @param {Function} change Applies the proposed change to the latest document.
+ * @param {object|null} seen Versions seen for conflict detection.
+ * @param {object|null} conflictEdit Detour draft to rebase when this detour edit conflicts.
+ * @param {boolean} activationIntent Whether the draft explicitly requested activation.
+ * @returns {Promise<boolean>} Whether the edit was saved.
+ */
+async function saveChange(kind, change, seen, conflictEdit, activationIntent = false) {
   try {
     if (state.practice) {
       state[kind] = change(state[kind], seen);
@@ -513,8 +567,41 @@ async function save(kind, change, seen) {
   } catch (error) {
     if (error instanceof EditConflictError) {
       report('save');
+      if (kind === 'detours' && conflictEdit) {
+        let doc;
+        try {
+          doc = state.practice ? state.detours : await readSigned(state.config.detours, state.token, validateDetours);
+        } catch (loadError) {
+          if (loadError.status === 401) expireSession();
+          report('save', `Not saved: the latest detours could not be loaded: ${loadError.message}`);
+          return false;
+        }
+        revisions.detours += 1;
+        state.detours = doc;
+        state.loaded.detours = true;
+        report('detours');
+        const latest = doc.detours.find(detour => detour.id === conflictEdit.id) ?? null;
+        const choice = await askDetourConflict(latest);
+        if (choice === 'review' && conflictEdit) {
+          const merged = rebaseDetour(state.draft.original, latest, conflictEdit, activationIntent);
+          state.draft.original = latest;
+          state.draft.segments = merged.segments;
+          state.draft.waypoints = merged.segments.map(step => step.id);
+          byId('detour-name').value = merged.name;
+          byId('detour-tcp').value = merged.tcpName;
+          byId('detour-notes').value = merged.notes;
+          report('save', 'Latest detour loaded. Review your changes, then save again.');
+          render();
+          byId('detour-name').focus();
+          return false;
+        }
+        if (choice === 'overwrite') return saveChange(kind, change, null, conflictEdit);
+        report('save', 'Not saved. Your detour draft is still open.');
+        render();
+        return false;
+      }
       if (confirm('Someone else changed the same item after you selected it. Replace their change with yours?')) {
-        return save(kind, change, null);
+        return saveChange(kind, change, null, conflictEdit);
       }
       report('save', kind === 'conditions'
         ? 'Not saved. Your changes are still marked here; discard them to see the latest.'
@@ -576,7 +663,8 @@ function toggleDetour(detour) {
   const next = { ...detour, active: !detour.active, updatedAt: now, updatedBy: by };
   next.activatedAt = next.active ? now : null;
   next.activatedBy = next.active ? by : null;
-  save('detours', (doc, seen) => setDetour(doc, detour.id, next, seen), { [detour.id]: detour.updatedAt });
+  save('detours', (doc, seen) => setDetour(doc, detour.id, next, seen),
+    { [detour.id]: { updatedAt: detour.updatedAt, updatedBy: detour.updatedBy } });
 }
 
 function editDetour(detour) {
@@ -787,7 +875,7 @@ byId('deselect').addEventListener('click', () => {
   render();
 });
 byId('new-detour').addEventListener('click', event => {
-  if (canEdit()) editDetour(null);
+  if (canEdit() && !state.savingDetour) editDetour(null);
   else event.currentTarget.focus(); // Taps do not focus buttons in every browser; focus shows the tooltip.
 });
 byId('cancel-detour').addEventListener('click', closeDraft);
@@ -817,13 +905,22 @@ byId('detour-form').addEventListener('submit', async event => {
     return;
   }
   report('route');
+  const activate = event.submitter?.value === 'activate';
+  const now = new Date().toISOString();
   const detour = {
     active: false, ...draft.original, id: draft.id, name,
     tcpName: byId('detour-tcp').value.trim(), notes: byId('detour-notes').value.trim(),
-    segments: draft.segments, updatedAt: new Date().toISOString(), updatedBy: by
+    segments: draft.segments, updatedAt: now, updatedBy: by
   };
-  const seen = { [draft.id]: draft.original?.updatedAt ?? null };
-  if (await save('detours', (doc, known) => setDetour(doc, draft.id, detour, known), seen)) {
+  if (activate) {
+    detour.active = true;
+    detour.activatedAt = now;
+    detour.activatedBy = by;
+  }
+  const seen = { [draft.id]: draft.original
+    ? { updatedAt: draft.original.updatedAt, updatedBy: draft.original.updatedBy }
+    : null };
+  if (await save('detours', (doc, known) => setDetour(doc, draft.id, detour, known), seen, detour, activate)) {
     state.shown = draft.id;
     closeDraft();
   }

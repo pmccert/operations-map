@@ -225,10 +225,17 @@ publicly accessible Google Sheet.
   road status without replacing its color. Blank or unrecognized treatment
   values are **Unknown**, not **No**; dates do not imply treatment.
   Road condition remains visible between the dots.
+  Unplowed roads have a 5-pixel dark-red core with long dashes over a 6-pixel bright-red
+  (`#ff5757`) solid background; both live maps and the legend use this styling.
+  The dark-red pattern uses 16-pixel dashes, 4-pixel gaps, and an 8-pixel offset
+  so cinder dots fall at dash centers on the shared 20-pixel repeat.
   Legacy `Status: Cindered` records retain dotted blue styling.
   Blank or unrecognized statuses use long gray dashes labeled "Unknown status".
   Select a street to see its name, **Status**, plowed/cindered dates, and
-  update time. The GeoJSON service reads the original snowplow sheet through
+  update time. Hover over a street or focus it with the keyboard to see its name
+  and status, including whether it is cindered, without opening its details;
+  press Escape to dismiss the tooltip.
+  The GeoJSON service reads the original snowplow sheet through
   the Sheets cache for both live maps. The public map links to the
   [published sheet](https://docs.google.com/spreadsheets/u/1/d/e/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As/pubhtml)
   for non-map details; that published copy is not the maps' data source.
@@ -478,7 +485,9 @@ sheet, and all row field values.
     **Current-Year Fire Perimeters**, **Landslide Risk Map**, **100 Year
     Flood Zone**, **Genasys Protect Zones**, **Snowplow Status**, or
     **PMC Divisions** to load those third-party overlays. The info buttons show
-    layer metadata or open the source page.
+    layer metadata or open the source page. The PMC Divisions overlay uses
+    exported division colors with light translucent fills and displays its
+    exported division names permanently on the map.
     Use the layer-menu checkboxes to toggle Genasys Protect Zones; use
     the legend checkboxes for other enabled overlays, or use the chevron
     (**Hide colors** / **Show colors**) to collapse or expand a layer's color
@@ -552,8 +561,9 @@ Once signed in, the header shows the email address of the account in use. The
 initials of that account's name are recorded with each change, and a note by
 each save button says what is saved. The page shows who made a change only to
 signed-in users.
-A save is rejected if someone else changed the same segment or detour first, and
-you are asked whether to replace their change. Road segment IDs come from the
+A save is rejected if someone else changed the same segment or detour first.
+For a detour edit, you can load the latest version and apply your changes for
+review, force overwrite, or cancel. Road segment IDs come from the
 road geometry, so redrawing a road drops its reports and marks affected detours
 for redrawing.
 

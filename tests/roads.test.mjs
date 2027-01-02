@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildNetwork, detourFeatures, highwayFeatures, mergeHighwayFeatures, route } from '../roads/network.mjs';
 import {
-  EditConflictError, emptyConditions, initialsFrom, parseControlPoints, saveShared, setConditions, validateConditions
+  EditConflictError, emptyConditions, emptyDetours, initialsFrom, parseControlPoints, rebaseDetour,
+  saveShared, setConditions, setDetour, validateConditions
 } from '../roads/store.mjs';
 
 const line = (name, ...coords) => ({
@@ -115,6 +116,46 @@ test('one save applies different statuses together, or none when any segment cha
   assert.equal(after.segments.b.condition, 'plowed');
   assert.deepEqual(Object.keys(after.segments).sort(), ['a', 'b', 'taken']);
   assert.throws(() => setConditions(before, { a: report, taken: null }, { a: null, taken: null }), EditConflictError);
+});
+
+test('detour edits rebase onto the latest item and can force overwrite', () => {
+  const original = {
+    id: 'detour-a', name: 'Original name', tcpName: 'TCP A', notes: 'Original notes',
+    active: false, updatedAt: '2027-01-01T00:00:00.000Z', updatedBy: 'EF',
+    segments: [{ id: 'pmc-a' }]
+  };
+  const latest = {
+    ...original, name: 'Latest name', notes: 'Latest notes',
+    active: true, activatedAt: '2027-01-01T01:00:00.000Z', activatedBy: 'AB',
+    updatedAt: '2027-01-01T02:00:00.000Z', updatedBy: 'AB',
+    segments: [{ id: 'pmc-b' }]
+  };
+  const edit = {
+    ...original, tcpName: 'TCP B', updatedAt: '2027-01-01T03:00:00.000Z', updatedBy: 'CD'
+  };
+  const rebased = rebaseDetour(original, latest, edit);
+  assert.equal(rebased.name, 'Latest name');
+  assert.equal(rebased.tcpName, 'TCP B');
+  assert.equal(rebased.notes, 'Latest notes');
+  assert.deepEqual(rebased.segments, [{ id: 'pmc-b' }]);
+  assert.equal(rebased.active, true);
+  assert.equal(rebased.activatedAt, latest.activatedAt);
+  assert.equal(rebased.updatedBy, 'CD');
+  const routeEdit = { ...edit, segments: [{ id: 'pmc-c' }] };
+  assert.deepEqual(rebaseDetour(original, latest, routeEdit).segments, routeEdit.segments);
+  assert.deepEqual(rebaseDetour(original, null, edit), edit);
+  assert.throws(() => rebaseDetour(original, { ...latest, id: 'other' }, edit), /different detours/);
+
+  const before = setDetour(emptyDetours(), latest.id, latest, null);
+  assert.throws(() => setDetour(before, latest.id, edit, { [latest.id]: '2027-01-01T01:00:00.000Z' }), EditConflictError);
+  assert.throws(() => setDetour(before, latest.id, edit, {
+    [latest.id]: { updatedAt: latest.updatedAt, updatedBy: 'EF' }
+  }), EditConflictError);
+  assert.doesNotThrow(() => setDetour(before, latest.id, edit, {
+    [latest.id]: { updatedAt: latest.updatedAt, updatedBy: latest.updatedBy }
+  }));
+  const overwritten = setDetour(before, latest.id, edit, null);
+  assert.equal(overwritten.detours[0].name, 'Original name');
 });
 
 test('a save that loses the race is reapplied to the newer file', async t => {

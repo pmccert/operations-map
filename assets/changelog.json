@@ -2,6 +2,54 @@
   "version": 1,
   "entries": [
     {
+      "timestamp": "2027-01-02T11:02:10-08:00",
+      "summary": "Make detours active by default",
+      "pullRequest": 259,
+      "mergeCommit": "dcae9701341e6ee4859ace0fec0da1b2eab51637"
+    },
+    {
+      "timestamp": "2027-01-02T11:01:00-08:00",
+      "summary": "Update incident marker styling",
+      "pullRequest": 260,
+      "mergeCommit": "60f6fcf1cc33d2161a0b75e5350c46762708d77a"
+    },
+    {
+      "timestamp": "2027-01-02T11:00:13-08:00",
+      "summary": "Make snowplow street names visible",
+      "pullRequest": 258,
+      "mergeCommit": "f111aa6f752f2116985430e5bb9620410e1c687d"
+    },
+    {
+      "timestamp": "2027-01-02T10:41:51-08:00",
+      "summary": "Make unplowed lines less thick",
+      "pullRequest": 257,
+      "mergeCommit": "b030592fb9f524aaf1359e9c8ad6ba8884e75bcb"
+    },
+    {
+      "timestamp": "2027-01-02T10:38:26-08:00",
+      "summary": "Add colors divisions map",
+      "pullRequest": 255,
+      "mergeCommit": "ba3bf8ce0239eb88c5c820637f6dde5137cd9b53"
+    },
+    {
+      "timestamp": "2027-01-02T10:34:03-08:00",
+      "summary": "Allow overwriting detour edit",
+      "pullRequest": 256,
+      "mergeCommit": "3da8d8045c063862b348d6adaa80f4f761b6e086"
+    },
+    {
+      "timestamp": "2027-01-02T10:10:44-08:00",
+      "summary": "Improve mobile button alignment",
+      "pullRequest": 254,
+      "mergeCommit": "7888f8eb25b87f0f66bf6df9ea3ad0bcfa167b5c"
+    },
+    {
+      "timestamp": "2027-01-02T09:52:32-08:00",
+      "summary": "Add labels divisions map",
+      "pullRequest": 253,
+      "mergeCommit": "978dcb2bc5816a0fef9eb7cd3896ba93695b774e"
+    },
+    {
       "timestamp": "2027-01-01T17:34:45-08:00",
       "summary": "Map mph road segments",
       "pullRequest": 244,

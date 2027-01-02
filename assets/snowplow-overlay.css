@@ -11,6 +11,10 @@
     drop-shadow(0 1px 0 white) drop-shadow(0 -1px 0 white);
 }
 
+.snowplow-road.snowplow-road-unplowed {
+  filter: none;
+}
+
 .snowplow-road.snowplow-road-outline {
   filter: url(#snowplow-road-outline-filter) drop-shadow(1px 0 0 white)
     drop-shadow(-1px 0 0 white) drop-shadow(0 1px 0 white) drop-shadow(0 -1px 0 white);
@@ -26,6 +30,12 @@
 .leaflet-container .snowplow-road:focus {
   outline: 3px solid #1e293b;
   outline-offset: 3px;
+}
+
+.leaflet-tooltip.snowplow-street-label {
+  width: max-content;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .snowplow-street-table {

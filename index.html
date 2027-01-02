@@ -10,7 +10,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="app-version" content="af636db" />
+  <meta name="app-version" content="dcae970" />
   <title>PMC CERT Map</title>
   <script async src="assets/analytics.js"></script>
   <link rel="stylesheet" href="assets/snowplow-overlay.css" />
@@ -562,6 +562,48 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       align-items: center;
       gap: 8px;
       flex: 1;
+      min-width: 0;
+    }
+    .sheet-card-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .btn-refresh-sheet {
+      background: #f1f3f4;
+      border: 1px solid #ccc;
+      color: #333;
+      border-radius: 4px;
+      padding: 4px 8px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-height: 30px;
+    }
+    .btn-refresh-sheet:hover {
+      background: #e8f0fe;
+      border-color: #1a73e8;
+    }
+    @media (max-width: 540px) {
+      .sheet-card-header {
+        flex-wrap: wrap;
+      }
+      .sheet-card-title-group {
+        width: 100%;
+      }
+      .sheet-card-title-group .sheet-name-input {
+        flex: 1;
+        min-width: 0;
+        max-width: none;
+      }
+      .sheet-card-actions {
+        width: 100%;
+      }
     }
     .sheet-url-row {
       display: flex;
@@ -635,7 +677,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       padding: 4px 8px;
       display: flex;
       align-items: center;
+      justify-content: center;
       gap: 4px;
+      min-height: 30px;
       transition: background 0.15s, color 0.15s;
     }
     .btn-remove-sheet:hover {
@@ -2206,6 +2250,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     .incident-marker-icon {
       width: 32px;
       height: 32px;
+      box-sizing: border-box;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -2217,6 +2262,12 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     .incident-marker-icon.closed {
       opacity: 0.55;
       box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+    }
+    .incident-marker-icon.deployed {
+      box-shadow: inset 0 0 0 2px #fff, 0 0 0 2px var(--marker-color), 0 2px 6px rgba(0,0,0,0.35);
+    }
+    .incident-marker-icon.in-progress {
+      border: 2px dashed #1f2937;
     }
 
     [data-point-cluster-hidden] { visibility: hidden; }
@@ -2474,6 +2525,21 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       white-space: nowrap;
     }
     .leaflet-tooltip.genasys-zone-label::before {
+      display: none;
+    }
+    .leaflet-tooltip.pmc-division-label {
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      color: #183a43;
+      font-size: 12px; /* Keep division names readable without overpowering the boundary lines. */
+      font-weight: 800;
+      padding: 0;
+      text-align: center;
+      text-shadow: -1px 0 #fff, 1px 0 #fff, 0 -1px #fff, 0 1px #fff;
+      white-space: nowrap;
+    }
+    .leaflet-tooltip.pmc-division-label::before {
       display: none;
     }
     .map-legend .legend-color-swatch {
@@ -2999,8 +3065,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     </div>
     <div class="commit-info-details">
       <div>Commit: <a href="https://github.com/phargogh/pmccert-map-data-from-google-sheet/commit/11b0c42" target="_blank" rel="noopener noreferrer">11b0c42</a></div>
-      <div>Commit timestamp: <time id="commit-date">2027-01-01 17:34:45 -0800</time></div>
-      <div>Built: <time id="build-date">2027-01-02T01:35:45Z</time> (<span id="build-age">calculating age...</span>)</div>
+      <div>Commit timestamp: <time id="commit-date">2027-01-02 11:02:10 -0800</time></div>
+      <div>Built: <time id="build-date">2027-01-02T19:35:26Z</time> (<span id="build-age">calculating age...</span>)</div>
       <div>Website: <a href="https://pmccert.com" target="_blank" rel="noopener noreferrer">pmccert.com</a></div>
     </div>
     <details id="changelog-details" class="changelog-details">
@@ -4823,6 +4889,37 @@ const ALL_FA_ICONS = [
     return () => highway?.refresh();
   }
 
+  const VECTOR_LAYER_STROKE_WEIGHT = 2; // Outline width, in pixels, for vector features.
+  const PMC_DIVISION_FILL_OPACITY = 0.18; // Translucent fill keeps division source colors from hiding map details underneath.
+
+  /**
+   * Add a permanent, contrast-safe label for a named PMC divisions polygon.
+   *
+   * @pre `feature` is a parsed GeoJSON feature and `featureLayer` is its Leaflet layer.
+   * @post A named polygon or multipolygon receives a permanent tooltip from the exported
+   *       KML placemark name; unnamed and non-polygon features receive no label.
+   * @sideEffects Creates a DOM span and binds a permanent Leaflet tooltip to the feature.
+   * @throws {Error} Never throws for missing properties or unsupported geometry.
+   */
+  function addPmcDivisionLabel(feature, featureLayer) {
+    const geometryType = feature?.geometry?.type;
+    const hasPolygonGeometry = geometryType === 'Polygon' || geometryType === 'MultiPolygon' ||
+      (geometryType === 'GeometryCollection' &&
+        (feature.geometry.geometries ?? []).some(geometry =>
+          geometry?.type === 'Polygon' || geometry?.type === 'MultiPolygon'));
+    if (!hasPolygonGeometry) return;
+    const name = feature?.properties?.name;
+    if (typeof name !== 'string' || !name.trim()) return;
+    const labelElement = document.createElement('span');
+    labelElement.textContent = name.trim();
+    featureLayer.bindTooltip(labelElement, {
+      permanent: true,
+      direction: 'center',
+      className: 'pmc-division-label',
+      interactive: false
+    });
+  }
+
   /**
    * Create the PMC divisions My Maps overlay.
    *
@@ -4839,14 +4936,18 @@ const ALL_FA_ICONS = [
       url: 'https://www.google.com/maps/d/viewer?mid=1pD-XdnHO6nscNChGysQZmjGTiuw7MPI',
       sourceType: 'google-mymaps',
       color: '#1f6f78',
+      legendItems: [
+        { label: 'PMC division boundary', color: '#1f6f78', colorName: 'teal' }
+      ],
       loaded: false,
       loading: null,
       loadToken: 0
     };
     entry.layer = L.geoJSON(null, {
-      style: () => vectorLayerStyle(entry.color),
+      style: feature => pmcDivisionStyle(feature, entry),
       onEachFeature: (feature, featureLayer) => {
         featureLayer.bindPopup(() => vectorFeaturePopupHtml(entry.name, feature, true));
+        addPmcDivisionLabel(feature, featureLayer);
       }
     });
     return {
@@ -4857,10 +4958,32 @@ const ALL_FA_ICONS = [
       icon: 'fa-solid fa-map',
       color: entry.color,
       infoUrl: entry.url,
-      legendItems: [
-        { label: 'PMC division boundary', color: entry.color, colorName: 'teal' }
-      ],
+      get legendItems() { return entry.legendItems; },
       entry
+    };
+  }
+
+  /**
+   * Build the Leaflet style for one PMC division feature.
+   *
+   * @param {object} feature Parsed GeoJSON feature.
+   * @param {object} entry PMC divisions overlay entry.
+   * @returns {object} Leaflet path options using the My Maps color or a contrast-safe fallback.
+   * @pre `entry.color` is a valid CSS hex fallback.
+   * @post Source RGB colors retain their exported palette with a light translucent fill; malformed
+   *       or missing source styles retain the teal fallback.
+   * @sideEffects None.
+   * @throws {Error} Never throws for malformed feature data.
+   */
+  function pmcDivisionStyle(feature, entry) {
+    const sourceColor = normalizeHexColor(feature?.kmlStyle?.color);
+    const fillColor = normalizeHexColor(feature?.kmlStyle?.fillColor) ?? sourceColor ?? entry.color;
+    const color = sourceColor ?? entry.color;
+    return {
+      color,
+      weight: VECTOR_LAYER_STROKE_WEIGHT,
+      fillColor,
+      fillOpacity: PMC_DIVISION_FILL_OPACITY
     };
   }
 
@@ -4883,7 +5006,8 @@ const ALL_FA_ICONS = [
    * @pre `config.entry` is a normalized public My Maps source and Leaflet/network APIs are available.
    * @post Returns true when the current request adds data, or false if already loaded or invalidated.
    *       Reuses an in-progress load and clears stale data only before successful replacement.
-   * @sideEffects Performs a credential-free network request and mutates the Leaflet GeoJSON layer.
+   * @sideEffects Performs a credential-free network request, mutates the Leaflet GeoJSON layer,
+   *              and refreshes the legend after a current request succeeds.
    * @throws {Error} Rejects with a fetch or KML parsing failure from the existing source loader.
    */
   async function loadPmcDivisions(config) {
@@ -4896,7 +5020,20 @@ const ALL_FA_ICONS = [
         if (!config.activated || config.entry.loadToken !== loadToken) return false;
         clearThirdPartyLayer(config.layer);
         config.layer.addData(data);
+        const legendItems = [];
+        const legendNames = new Set();
+        for (const feature of data.features ?? []) {
+          const name = typeof feature?.properties?.name === 'string' ? feature.properties.name.trim() : '';
+          if (!name || legendNames.has(name)) continue;
+          legendNames.add(name);
+          const color = normalizeHexColor(feature.kmlStyle?.color) ?? config.entry.color;
+          legendItems.push({ label: name, color, colorName: name });
+        }
+        config.entry.legendItems = legendItems.length ? legendItems : [
+          { label: 'PMC division boundary', color: config.entry.color, colorName: 'teal' }
+        ];
         config.entry.loaded = true;
+        updateLegend();
         return true;
       } catch (err) {
         if (config.activated && config.entry.loadToken === loadToken) throw err;
@@ -4998,7 +5135,6 @@ const ALL_FA_ICONS = [
   // ── User-added vector layers (GeoJSON / feature services / tile services) ────
 
   const VECTOR_LAYER_FILL_OPACITY = 0.35; // Fill transparency shared with the 100 Year Flood Zone style.
-  const VECTOR_LAYER_STROKE_WEIGHT = 2; // Outline width, in pixels, for user-added vector features.
   const VECTOR_LAYER_POINT_RADIUS = 6; // Circle-marker radius, in pixels, for point features.
   const VECTOR_LAYER_POPUP_MAX_PROPERTIES = 20; // Maximum feature attributes listed in a popup.
   const VECTOR_TILE_OPACITY = 0.7; // Tile overlay opacity so the basemap remains visible underneath.
@@ -5284,8 +5420,8 @@ const ALL_FA_ICONS = [
    * @returns {object} A non-empty FeatureCollection with 2D coordinates in longitude/latitude
    *                   order. Present names and descriptions are plain strings, including blanks;
    *                   absent elements are omitted. Extended data is an ordered list of label/value
-   *                   pairs in `kmlFields`, preserving duplicates and blanks.
-   *                   Styles and links are not loaded.
+   *                   pairs in `kmlFields`, preserving duplicates and blanks. Recognized KML line and
+   *                   polygon styles are returned in `kmlStyle`; links are not loaded.
    * @sideEffects None. The parsed document stays detached and no referenced resources are loaded.
    * @throws {Error} On invalid XML, invalid supported geometry, or no supported Placemark geometry.
    */
@@ -5301,6 +5437,47 @@ const ALL_FA_ICONS = [
     const children = (element, name) => Array.from(element?.children ?? [])
       .filter(child => child.namespaceURI === root.namespaceURI && (!name || child.localName === name));
     const first = (element, name) => children(element, name)[0];
+
+    /**
+     * Convert an eight-digit KML ABGR color to a validated CSS hex color.
+     * @param {string} value KML color text.
+     * @returns {string|null} CSS `#RRGGBB` color or null for malformed input.
+     * @pre `value` is optional untrusted text.
+     * @post No alpha or style metadata is returned; only opaque RGB output is produced.
+     * @sideEffects None.
+     * @throws {Error} Never throws.
+     */
+    function kmlAbgrToHexColor(value) {
+      if (typeof value !== 'string' || !/^[0-9a-f]{8}$/i.test(value.trim())) return null;
+      const abgr = value.trim().toLowerCase();
+      return `#${abgr.slice(6, 8)}${abgr.slice(4, 6)}${abgr.slice(2, 4)}`.toUpperCase();
+    }
+
+    const stylesById = new Map();
+    for (const style of root.getElementsByTagNameNS(root.namespaceURI, 'Style')) {
+      const id = style.getAttribute('id');
+      if (!id) continue;
+      const lineStyle = first(style, 'LineStyle');
+      const polyStyle = first(style, 'PolyStyle');
+      stylesById.set(id, {
+        color: kmlAbgrToHexColor(first(lineStyle, 'color')?.textContent),
+        fillColor: kmlAbgrToHexColor(first(polyStyle, 'color')?.textContent)
+      });
+    }
+
+    const styleMapsById = new Map();
+    for (const styleMap of root.getElementsByTagNameNS(root.namespaceURI, 'StyleMap')) {
+      const id = styleMap.getAttribute('id');
+      if (!id) continue;
+      let normalStyleUrl = null;
+      for (const pair of children(styleMap, 'Pair')) {
+        const key = first(pair, 'key')?.textContent.trim();
+        if (key !== 'normal') continue;
+        normalStyleUrl = first(pair, 'styleUrl')?.textContent.trim().replace(/^#/, '') || null;
+        break;
+      }
+      if (normalStyleUrl) styleMapsById.set(id, normalStyleUrl);
+    }
 
     /**
      * Read KML positions from a geometry or ring; discard altitude for the 2D map.
@@ -5389,10 +5566,25 @@ const ALL_FA_ICONS = [
           }
         }
       }
+      let kmlStyle = null;
+      const inlineStyle = first(placemark, 'Style');
+      const styleUrl = first(placemark, 'styleUrl')?.textContent.trim().replace(/^#/, '');
+      const resolvedStyleId = styleMapsById.get(styleUrl) ?? styleUrl;
+      if (inlineStyle) {
+        const lineStyle = first(inlineStyle, 'LineStyle');
+        const polyStyle = first(inlineStyle, 'PolyStyle');
+        kmlStyle = {
+          color: kmlAbgrToHexColor(first(lineStyle, 'color')?.textContent),
+          fillColor: kmlAbgrToHexColor(first(polyStyle, 'color')?.textContent)
+        };
+      } else if (resolvedStyleId) {
+        kmlStyle = stylesById.get(resolvedStyleId) ?? null;
+      }
       features.push({
         type: 'Feature',
         properties,
         geometry: geometries.length === 1 ? geometries[0] : { type: 'GeometryCollection', geometries },
+        kmlStyle: kmlStyle && (kmlStyle.color || kmlStyle.fillColor) ? kmlStyle : undefined,
         kmlFields
       });
     }
@@ -12077,20 +12269,37 @@ const ALL_FA_ICONS = [
   /**
    * build div icon.
    *
-   * @pre Referenced DOM elements, map layers, and application state are initialized; arguments satisfy the documented shape.
-   * @post Returns the requested value or leaves the UI/map/state consistent with the new operation.
-   * @sideEffects May mutate DOM, Leaflet layers, timers, persisted state, or shared-map synchronization state.
-   * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
+   * @pre isOpen is a boolean, iconFa is a Font Awesome class, color and closedColor are hex colors or fallbacks, and statusRaw is a primitive status value or null/undefined.
+   * @post Returns a Leaflet div icon with the incident type icon and status-dependent handling treatment.
+   * @throws {Error} Throws if a required Leaflet dependency is unavailable.
+   * @sideEffects No persistent state changes.
    */
-  function buildDivIcon(isOpen, iconFa, color, closedColor = '#7F8C8D') {
-    const closedClass = isOpen ? '' : ' closed';
-    const pointColor = isOpen
-      ? normalizeHexColor(color) || COLOR_PALETTE[0]
-      : normalizeHexColor(closedColor) || '#7F8C8D';
+  function buildDivIcon(isOpen, iconFa, color, closedColor = '#7F8C8D', statusRaw = '') {
+    const normalizedStatus = String(statusRaw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\s_-]+/g, '-');
+    const handlingState = !isOpen
+      ? 'closed'
+      : ['deployed', 'assigned', 'dispatched'].includes(normalizedStatus)
+        ? 'deployed'
+        : ['in-progress', 'active', 'working'].includes(normalizedStatus)
+          ? 'in-progress'
+          : ['complete', 'completed', 'done', 'closed'].includes(normalizedStatus)
+            ? 'closed'
+            : 'unhandled';
+    const useClosedStyle = !isOpen || handlingState === 'closed';
+    const closedClass = useClosedStyle ? ' closed' : '';
+    const stateClass = handlingState && handlingState !== 'unhandled'
+      ? ` ${handlingState}`
+      : '';
+    const pointColor = useClosedStyle
+      ? normalizeHexColor(closedColor) || '#7F8C8D'
+      : normalizeHexColor(color) || COLOR_PALETTE[0];
     return L.divIcon({
       className: '',
       pointColor,
-      html: `<div class="incident-marker-icon${closedClass}" style="background-color: ${escHtml(pointColor)};"><i class="${escHtml(iconFa)}"></i></div>`,
+      html: `<div class="incident-marker-icon${closedClass}${stateClass}" style="background-color: ${escHtml(pointColor)}; --marker-color: ${escHtml(pointColor)};" aria-hidden="true"><i class="${escHtml(iconFa)}"></i></div>`,
       iconSize: [32, 32],
       iconAnchor: [16, 16],
       popupAnchor: [0, -18]
@@ -12804,6 +13013,7 @@ const ALL_FA_ICONS = [
       if (incidentMarkers[key]) {
         const m = incidentMarkers[key];
         m._isOpen = isOpen;
+        m._statusRaw = statusRaw;
         m._sheetId = sheet.id;
         m._categoryValue = categoryValue;
         m._colorMappingValue = colorMappingValue;
@@ -12825,7 +13035,7 @@ const ALL_FA_ICONS = [
         } else {
           syncIncidentMarkerLayer(m, false);
         }
-        m.setIcon(buildDivIcon(isOpen, incidentStyle.icon.fa, markerColor, sheet.closedColor));
+        m.setIcon(buildDivIcon(isOpen, incidentStyle.icon.fa, markerColor, sheet.closedColor, statusRaw));
         if (!fieldTeamMode) {
           m.setPopupContent(popupHtml(incident, sheet));
         } else {
@@ -12841,7 +13051,7 @@ const ALL_FA_ICONS = [
       } else if (geo) {
         const marker = L.marker([lat, lon], {
           clusterPoint: true,
-          icon: buildDivIcon(isOpen, incidentStyle.icon.fa, markerColor, sheet.closedColor)
+          icon: buildDivIcon(isOpen, incidentStyle.icon.fa, markerColor, sheet.closedColor, statusRaw)
         });
         if (fieldTeamMode) {
           marker.options.title = incidentTitle;
@@ -12849,6 +13059,7 @@ const ALL_FA_ICONS = [
         }
         if (!fieldTeamMode) marker.bindPopup(popupHtml(incident, sheet));
         marker._isOpen = isOpen;
+        marker._statusRaw = statusRaw;
         marker._sheetId = sheet.id;
         marker._categoryValue = categoryValue;
         marker._colorMappingValue = colorMappingValue;
@@ -14336,7 +14547,7 @@ const ALL_FA_ICONS = [
         ? String(marker._row[mappingColumn]).trim()
         : marker._colorMappingValue;
       const style = getIncidentStyle(sheet, marker._categoryValue, mappingValue, marker._severityValue);
-      marker.setIcon(buildDivIcon(marker._isOpen, style.icon.fa, style.color, sheet.closedColor));
+      marker.setIcon(buildDivIcon(marker._isOpen, style.icon.fa, style.color, sheet.closedColor, marker._statusRaw));
       if (marker._incident) marker.setPopupContent(popupHtml(marker._incident, sheet));
     });
     schedulePointClustering();
