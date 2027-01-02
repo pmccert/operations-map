@@ -2262,6 +2262,12 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       opacity: 0.55;
       box-shadow: 0 1px 3px rgba(0,0,0,0.25);
     }
+    .incident-marker-icon.deployed {
+      box-shadow: inset 0 0 0 2px #fff, 0 0 0 2px var(--marker-color), 0 2px 6px rgba(0,0,0,0.35);
+    }
+    .incident-marker-icon.in-progress {
+      border: 2px dashed #1f2937;
+    }
 
     [data-point-cluster-hidden] { visibility: hidden; }
     .map-point-cluster {
@@ -12262,20 +12268,37 @@ const ALL_FA_ICONS = [
   /**
    * build div icon.
    *
-   * @pre Referenced DOM elements, map layers, and application state are initialized; arguments satisfy the documented shape.
-   * @post Returns the requested value or leaves the UI/map/state consistent with the new operation.
-   * @sideEffects May mutate DOM, Leaflet layers, timers, persisted state, or shared-map synchronization state.
-   * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
+   * @pre isOpen is a boolean, iconFa is a Font Awesome class, color and closedColor are hex colors or fallbacks, and statusRaw is a primitive status value or null/undefined.
+   * @post Returns a Leaflet div icon with the incident type icon and status-dependent handling treatment.
+   * @throws {Error} Throws if a required Leaflet dependency is unavailable.
+   * @sideEffects No persistent state changes.
    */
-  function buildDivIcon(isOpen, iconFa, color, closedColor = '#7F8C8D') {
-    const closedClass = isOpen ? '' : ' closed';
-    const pointColor = isOpen
-      ? normalizeHexColor(color) || COLOR_PALETTE[0]
-      : normalizeHexColor(closedColor) || '#7F8C8D';
+  function buildDivIcon(isOpen, iconFa, color, closedColor = '#7F8C8D', statusRaw = '') {
+    const normalizedStatus = String(statusRaw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\s_-]+/g, '-');
+    const handlingState = !isOpen
+      ? 'closed'
+      : ['deployed', 'assigned', 'dispatched'].includes(normalizedStatus)
+        ? 'deployed'
+        : ['in-progress', 'active', 'working'].includes(normalizedStatus)
+          ? 'in-progress'
+          : ['complete', 'completed', 'done', 'closed'].includes(normalizedStatus)
+            ? 'closed'
+            : 'unhandled';
+    const useClosedStyle = !isOpen || handlingState === 'closed';
+    const closedClass = useClosedStyle ? ' closed' : '';
+    const stateClass = handlingState && handlingState !== 'unhandled'
+      ? ` ${handlingState}`
+      : '';
+    const pointColor = useClosedStyle
+      ? normalizeHexColor(closedColor) || '#7F8C8D'
+      : normalizeHexColor(color) || COLOR_PALETTE[0];
     return L.divIcon({
       className: '',
       pointColor,
-      html: `<div class="incident-marker-icon${closedClass}" style="background-color: ${escHtml(pointColor)};"><i class="${escHtml(iconFa)}"></i></div>`,
+      html: `<div class="incident-marker-icon${closedClass}${stateClass}" style="background-color: ${escHtml(pointColor)}; --marker-color: ${escHtml(pointColor)};" aria-hidden="true"><i class="${escHtml(iconFa)}"></i></div>`,
       iconSize: [32, 32],
       iconAnchor: [16, 16],
       popupAnchor: [0, -18]
@@ -12989,6 +13012,7 @@ const ALL_FA_ICONS = [
       if (incidentMarkers[key]) {
         const m = incidentMarkers[key];
         m._isOpen = isOpen;
+        m._statusRaw = statusRaw;
         m._sheetId = sheet.id;
         m._categoryValue = categoryValue;
         m._colorMappingValue = colorMappingValue;
@@ -13010,7 +13034,7 @@ const ALL_FA_ICONS = [
         } else {
           syncIncidentMarkerLayer(m, false);
         }
-        m.setIcon(buildDivIcon(isOpen, incidentStyle.icon.fa, markerColor, sheet.closedColor));
+        m.setIcon(buildDivIcon(isOpen, incidentStyle.icon.fa, markerColor, sheet.closedColor, statusRaw));
         if (!fieldTeamMode) {
           m.setPopupContent(popupHtml(incident, sheet));
         } else {
@@ -13026,7 +13050,7 @@ const ALL_FA_ICONS = [
       } else if (geo) {
         const marker = L.marker([lat, lon], {
           clusterPoint: true,
-          icon: buildDivIcon(isOpen, incidentStyle.icon.fa, markerColor, sheet.closedColor)
+          icon: buildDivIcon(isOpen, incidentStyle.icon.fa, markerColor, sheet.closedColor, statusRaw)
         });
         if (fieldTeamMode) {
           marker.options.title = incidentTitle;
@@ -13034,6 +13058,7 @@ const ALL_FA_ICONS = [
         }
         if (!fieldTeamMode) marker.bindPopup(popupHtml(incident, sheet));
         marker._isOpen = isOpen;
+        marker._statusRaw = statusRaw;
         marker._sheetId = sheet.id;
         marker._categoryValue = categoryValue;
         marker._colorMappingValue = colorMappingValue;
@@ -14521,7 +14546,7 @@ const ALL_FA_ICONS = [
         ? String(marker._row[mappingColumn]).trim()
         : marker._colorMappingValue;
       const style = getIncidentStyle(sheet, marker._categoryValue, mappingValue, marker._severityValue);
-      marker.setIcon(buildDivIcon(marker._isOpen, style.icon.fa, style.color, sheet.closedColor));
+      marker.setIcon(buildDivIcon(marker._isOpen, style.icon.fa, style.color, sheet.closedColor, marker._statusRaw));
       if (marker._incident) marker.setPopupContent(popupHtml(marker._incident, sheet));
     });
     schedulePointClustering();

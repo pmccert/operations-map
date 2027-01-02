@@ -634,6 +634,18 @@ test('picker supports shorthand but never returns malformed classes or permits i
   assert.equal(c.faCustomError.textContent, '');
 });
 
+test('incident handling states have distinct marker treatments and safe fallbacks', () => {
+  const { context: c } = harness();
+  const deployed = c.buildDivIcon(true, 'fa-solid fa-fire', '#27ae60', '#7f8c8d', 'deployed').html;
+  const inProgress = c.buildDivIcon(true, 'fa-solid fa-fire', '#f39c12', '#7f8c8d', 'in-progress').html;
+  const complete = c.buildDivIcon(true, 'fa-solid fa-fire', '#27ae60', '#7f8c8d', 'closed').html;
+  assert.match(deployed, /incident-marker-icon deployed/);
+  assert.match(deployed, /--marker-color: #27AE60/i);
+  assert.match(inProgress, /incident-marker-icon in-progress/);
+  assert.match(complete, /incident-marker-icon closed/);
+  assert.match(complete, /background-color: #7f8c8d/i);
+});
+
 test('HTML sinks escape unnormalized attributes independently of the import validator', () => {
   const { context: c, elements } = harness();
   const unsafe = { ...c.validateImportedSheet(sheet(), 0), color: payload,
