@@ -478,8 +478,9 @@ sheet, and all row field values.
     **Current-Year Fire Perimeters**, **Landslide Risk Map**, **100 Year
     Flood Zone**, **Genasys Protect Zones**, **Snowplow Status**, or
     **PMC Divisions** to load those third-party overlays. The info buttons show
-    layer metadata or open the source page. The PMC Divisions overlay displays
-    its exported division names permanently on the map.
+    layer metadata or open the source page. The PMC Divisions overlay uses
+    exported division colors with light translucent fills and displays its
+    exported division names permanently on the map.
     Use the layer-menu checkboxes to toggle Genasys Protect Zones; use
     the legend checkboxes for other enabled overlays, or use the chevron
     (**Hide colors** / **Show colors**) to collapse or expand a layer's color
