@@ -33,6 +33,17 @@ test('roads split at junctions, and repeated geometry under an alias adds no spl
   assert.deepEqual(new Set(buildNetwork({ pmc: reversed }).segments.keys()), new Set(network.segments.keys()));
 });
 
+test('road segments retain independent drivability from either sheet header spelling', () => {
+  for (const header of ['Driveability', 'Drivability']) {
+    const main = line('Main', [0, 0], [0.001, 0], [0.002, 0]);
+    main.properties.Status = 'Plowed';
+    main.properties[header] = ' Icy ';
+    const network = buildNetwork({ pmc: collection(main, streets.features[1]) });
+    assert.ok(named(network, 'Main').every(segment =>
+      segment.status === 'Plowed' && segment.drivability === 'icy'));
+  }
+});
+
 test('only active detours are mapped, and missing roads are reported', () => {
   const network = buildNetwork({ pmc: streets });
   const [id] = network.segments.keys();

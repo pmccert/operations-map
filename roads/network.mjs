@@ -45,7 +45,10 @@ function readLines(collection, network, defaultName) {
       Math.abs(position[0]) <= 180 && Math.abs(position[1]) <= 90));
     if (!valid) throw new Error(`Invalid ${network} road geometry for ${name}.`);
     return parts.map(part => ({
-      network, name, status: properties?.Status ?? '', coords: part.map(p => [p[0], p[1]]),
+      network, name, status: properties?.Status ?? '',
+      drivability: typeof (properties?.Driveability ?? properties?.Drivability) === 'string'
+        ? (properties.Driveability ?? properties.Drivability).trim().toLowerCase() : '',
+      coords: part.map(p => [p[0], p[1]]),
       id: properties?.id, miles: properties?.miles
     }));
   });
@@ -185,7 +188,8 @@ export function buildNetwork({ pmc, mph = null, centerline = null }) {
     }
   };
   const describe = (line, id, coords) => ({
-    id, network: line.network, name: line.name, status: line.status, coords, length: pathLength(coords),
+    id, network: line.network, name: line.name, status: line.status, drivability: line.drivability,
+    coords, length: pathLength(coords),
     from: keyOf(coords[0]), to: keyOf(coords[coords.length - 1]),
     drivable: !NON_DRIVABLE.has(line.name.toLowerCase())
   });

@@ -248,7 +248,7 @@ publicly accessible Google Sheet.
   The Sheets cache must allow this exact range rather than the old
   `'Street Status'!A10:F` range; the scheduled snapshot refresh must use the new
   range as well.
-  [Cartography prototype](public/snowplow/prototype.html) shows six dated sample
+  [Cartography prototype](public/snowplow/prototype.html) shows seven dated sample
   rows on real catalog street geometry, not live conditions, with a combination
   key pairing plow statuses and drivability with cindered variants. Its icy and
   hazardous drivability values are made-up examples.

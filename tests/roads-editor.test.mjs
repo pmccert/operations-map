@@ -113,3 +113,35 @@ test('force overwrite reapplies the draft and the save lock prevents duplicate s
   assert.equal(app.state.detours.detours[0].name, original.name);
   assert.equal(app.state.savingDetour, false);
 });
+
+test('successive unsaved edits preserve the other staged road fields', () => {
+  const state = { conditions: { segments: {} }, selected: new Map([['road-a', null]]), pending: new Map() };
+  const nodes = { cindered: { checked: true }, 'apply-form': { reset() {} } };
+  const context = vm.createContext({
+    state, byId: id => nodes[id], conditionOf: id => state.conditions.segments[id], render() {}
+  });
+  for (const name of ['shownEntry', 'mark']) {
+    const match = source.match(new RegExp(`^function ${name}\\([^]*?^}`, 'm'));
+    assert.ok(match, `Missing ${name}`);
+    vm.runInContext(match[0], context);
+  }
+  context.mark('plowed', '');
+  state.selected.set('road-a', null);
+  context.mark('', 'icy');
+  assert.deepEqual(JSON.parse(JSON.stringify(state.pending.get('road-a'))), {
+    report: { plowStatus: 'plowed', drivability: 'icy', cindered: true }, seen: null
+  });
+});
+
+test('detour warnings include independently reported street drivability', () => {
+  const state = { network: { segments: new Map([
+    ['road-a', { network: 'pmc', name: 'Main', status: 'Plowed', drivability: 'icy' }],
+    ['road-b', { network: 'pmc', name: 'Side', status: 'Unplowed', drivability: 'hazardous' }]
+  ]) } };
+  const context = vm.createContext({ state, PLOW_WARNINGS: /icy|hazard|unplowed|not servi/i, conditionOf: () => null });
+  const match = source.match(/^function hazards\([^]*?^}/m);
+  assert.ok(match, 'Missing hazards');
+  vm.runInContext(match[0], context);
+  assert.deepEqual(Array.from(context.hazards([{ id: 'road-a' }, { id: 'road-b' }])),
+    ['Main is reported icy.', 'Side is reported Unplowed.', 'Side is reported hazardous.']);
+});

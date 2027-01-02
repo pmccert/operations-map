@@ -574,6 +574,16 @@
       item.toGeoJSON = undefined; // Leaflet skips these, so exports keep one feature per street.
       layer.addLayer(item);
     };
+    for (const feature of mapped.features) {
+      if (!roadStyle(feature.properties).background) continue;
+      const group = decorate([feature], { ...UNPLOWED_BACKGROUND, opacity: 1, lineCap: 'round', className: 'snowplow-road' });
+      for (const path of group.getLayers()) {
+        group.removeLayer(path);
+        path.snowplowBackground = true;
+        path.on('add', () => path.bringToBack());
+        addDecoration(path);
+      }
+    }
     for (const outline of drivabilityOutlineLayers(mapped.features)) addDecoration(outline);
     // Round zero-length dashes form alternating large and small circular grains.
     for (const group of CINDER_STROKES.map(stroke => decorate(treated, stroke))) {
@@ -585,16 +595,6 @@
     for (const type of ['icy', 'hazardous']) {
       const warnings = mapped.features.filter(feature => drivabilityType(feature.properties) === type);
       if (warnings.length) addDecoration(warningTrail(warnings, type));
-    }
-    for (const feature of mapped.features) {
-      if (!roadStyle(feature.properties).background) continue;
-      const group = decorate([feature], { ...UNPLOWED_BACKGROUND, opacity: 1, lineCap: 'round', className: 'snowplow-road' });
-      for (const path of group.getLayers()) {
-        group.removeLayer(path);
-        path.snowplowBackground = true;
-        path.on('add', () => path.bringToBack());
-        addDecoration(path);
-      }
     }
     return layer;
   }
@@ -664,6 +664,7 @@
             record.background = preview.getLayers().find(item => item.snowplowBackground);
             preview.removeLayer(record.background);
             layer.addLayer(record.background);
+            for (const outline of record.drivabilityOutlines) outline.bringToBack();
           }
         }
         if (JSON.stringify(oldProperties) !== JSON.stringify(feature.properties)) {

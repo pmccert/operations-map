@@ -154,7 +154,7 @@ function harness({
             setPopupContent(markup) { this.popup = markup; },
             setStyle(style) { this.style = { ...this.style, ...style }; this.styleUpdates = (this.styleUpdates || 0) + 1; },
             bringToFront() {},
-            bringToBack() {},
+            bringToBack() { this.backCalls = (this.backCalls || 0) + 1; },
             on(event, callback) { this.events[event] = callback; },
             getElement() { return this.path; },
             openPopup() { this.popupOpen = true; },
@@ -225,6 +225,24 @@ test('unplowed backing follows status refresh without duplicating exported stree
   assert.deepEqual(layer.getLayers(), [road]);
   assert.equal(road.style.dashOffset, null);
   assert.equal(road.style.dashArray, null);
+});
+
+test('unplowed backing remains above drivability outlines when created or refreshed', async () => {
+  const { layer, requests, timers, snowplow } = harness();
+  const preview = snowplow.createPreview(collection(street('Unplowed', 'Road', 'Icy')));
+  const previewItems = preview.getLayers();
+  const background = previewItems.findIndex(item => item.snowplowBackground);
+  const outline = previewItems.findIndex(item => item.snowplowDrivabilityOutline);
+  assert.ok(background >= 0 && background < outline, 'backing must be added before bring-to-back outlines');
+
+  layer.events.add();
+  requests[0].respond(collection(street('Plowed', 'Road', 'Icy')));
+  await flush();
+  const refresh = [...timers.values()][0].callback();
+  requests[1].respond(collection(street('Unplowed', 'Road', 'Icy')));
+  await refresh;
+  assert.ok(layer.getLayers().filter(item => item.snowplowDrivabilityOutline)
+    .every(item => item.backCalls === 1), 'outlines must be restacked after a new backing is added');
 });
 
 test('snowplow feed renders all mapped statuses and the legend uses the same styles', async () => {

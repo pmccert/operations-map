@@ -116,8 +116,11 @@ function hazards(steps) {
   for (const { id } of steps) {
     const segment = state.network?.segments.get(id);
     if (!segment) found.add('Part of this route no longer matches the road map. Redraw it.');
-    else if (segment.network === 'pmc' && PLOW_WARNINGS.test(segment.status)) {
-      found.add(`${segment.name} is reported ${segment.status}.`);
+    else if (segment.network === 'pmc') {
+      if (PLOW_WARNINGS.test(segment.status)) found.add(`${segment.name} is reported ${segment.status}.`);
+      if (['icy', 'hazardous'].includes(segment.drivability)) {
+        found.add(`${segment.name} is reported ${segment.drivability}.`);
+      }
     } else if (['icy', 'hazardous'].includes(conditionOf(id)?.drivability)) {
       found.add(`${segment.name} is reported ${conditionOf(id).drivability}.`);
     }
@@ -510,7 +513,7 @@ function renderSaveNotes() {
     : `${text} Anyone with the file link can read it.`);
   byId('report-save-note').textContent = note(
     `Saving records each changed piece's status, whether it is cindered, the time, and ${who}. ` +
-    'Marking a piece Unknown removes its report.');
+    'A report is removed only when both statuses are Unknown and it is not cindered.');
   byId('detour-save-note').textContent = note(
     `Saving records the name, control point, notes, route, whether it is active, the time, and ${who}.`);
   byId('toggle-save-note').textContent = note(`Activating or deactivating a detour records the time and ${who}.`);
@@ -661,7 +664,7 @@ function mark(plowStatus, drivability) {
     throw new Error('Choose a supported plow status and drivability value.');
   }
   for (const [id, seen] of state.selected) {
-    const current = conditionOf(id) ?? { plowStatus: 'unknown', drivability: 'unknown', cindered: false };
+    const current = shownEntry(id) ?? { plowStatus: 'unknown', drivability: 'unknown', cindered: false };
     const next = {
       plowStatus: plowStatus || current.plowStatus,
       drivability: drivability || current.drivability,
