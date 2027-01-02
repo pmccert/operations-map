@@ -52,6 +52,9 @@ requirements explicitly change.
 
 - Prefer data-driven configuration (`assets/disaster-modes.json`) over branches
   that encode product choices in `index.html`.
+- When reading or writing a Google Sheet, identify columns by their header
+  names rather than by column indices or spreadsheet letters. Detect duplicate
+  header names and warn clearly so ambiguous columns are not used silently.
 - Add an inline comment describing what each constant numerical value
   represents.
 - Make external boundaries explicit: validate Google Sheet rows, fetched JSON,
