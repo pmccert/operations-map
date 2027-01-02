@@ -245,8 +245,10 @@ test('PMC divisions load public KML and reload after shared state disables them'
     removeLayer: value => activeLayers.delete(value)
   };
   c.canEnableThirdPartyLayer = () => true;
+  const statuses = [];
+  c.setStatus = message => statuses.push(message);
   const requests = [];
-  c.fetch = (url, options) => new Promise(resolve => requests.push({ url, options, resolve }));
+  c.fetch = (url, options) => new Promise((resolve, reject) => requests.push({ url, options, resolve, reject }));
   c.parseKmlGeoJson = text => ({ type: 'FeatureCollection', features: [{ name: text }] });
   const loads = [];
   const loadLayer = c.loadThirdPartyLayer;
@@ -262,6 +264,7 @@ test('PMC divisions load public KML and reload after shared state disables them'
   await loads[0];
   assert.deepEqual(layer.data, [{ name: 'first' }]);
   assert.equal(config.entry.loaded, true);
+  assert.equal(statuses.at(-1), 'PMC Divisions loaded.');
   await c.loadPmcDivisions(config);
   assert.equal(requests.length, 1);
 
@@ -277,10 +280,32 @@ test('PMC divisions load public KML and reload after shared state disables them'
   await loads[1];
   assert.deepEqual(layer.data, []);
   assert.equal(config.entry.loaded, false);
+  assert.equal(statuses.at(-1), 'Loading PMC Divisions…');
   respond(2, 'current');
   await loads[2];
   assert.deepEqual(layer.data, [{ name: 'current' }]);
   assert.equal(config.entry.loaded, true);
+  assert.equal(statuses.at(-1), 'PMC Divisions loaded.');
+
+  disable();
+  enable();
+  disable();
+  enable();
+  respond(4, 'newest');
+  await loads[4];
+  c.setStatus('Another layer is loading.');
+  respond(3, 'late');
+  await loads[3];
+  assert.deepEqual(layer.data, [{ name: 'newest' }]);
+  assert.equal(statuses.at(-1), 'Another layer is loading.');
+
+  disable();
+  enable();
+  disable();
+  c.setStatus('Another layer is loading.');
+  requests[5].reject(new Error('stale failure'));
+  await loads[5];
+  assert.equal(statuses.at(-1), 'Another layer is loading.');
 });
 
 test('import validator rejects malicious sheet colors and icons before rendering', () => {

@@ -4865,29 +4865,31 @@ const ALL_FA_ICONS = [
    * Load the PMC divisions My Maps KML export into its Leaflet layer.
    *
    * @pre `config.entry` is a normalized public My Maps source and Leaflet/network APIs are available.
-   * @post Adds the exported divisions once, or reuses an in-progress load. Clears stale data only
-   *       before replacing it after a successful fetch.
+   * @post Returns true when the current request adds data, or false if already loaded or invalidated.
+   *       Reuses an in-progress load and clears stale data only before successful replacement.
    * @sideEffects Performs a credential-free network request and mutates the Leaflet GeoJSON layer.
    * @throws {Error} Rejects with a fetch or KML parsing failure from the existing source loader.
    */
   async function loadPmcDivisions(config) {
-    if (!config.entry || config.entry.loaded) return;
+    if (!config.entry || config.entry.loaded) return false;
     if (config.entry.loading) return config.entry.loading;
     const loadToken = ++config.entry.loadToken;
     const loading = (async () => {
       try {
         const data = await fetchVectorLayerGeoJson(config.entry);
-        if (!config.activated || config.entry.loadToken !== loadToken) return;
+        if (!config.activated || config.entry.loadToken !== loadToken) return false;
         clearThirdPartyLayer(config.layer);
         config.layer.addData(data);
         config.entry.loaded = true;
+        return true;
       } catch (err) {
         if (config.activated && config.entry.loadToken === loadToken) throw err;
+        return false;
       }
     })();
     config.entry.loading = loading;
     try {
-      await loading;
+      return await loading;
     } finally {
       if (config.entry.loading === loading) config.entry.loading = null;
     }
@@ -9018,7 +9020,7 @@ const ALL_FA_ICONS = [
       } else if (layerName === 'Genasys Protect Zones') {
         if (!await loadGenasysProtectZones()) return;
       } else if (layerName === 'PMC Divisions') {
-        await loadPmcDivisions(thirdPartyLayers[layerName]);
+        if (!await loadPmcDivisions(thirdPartyLayers[layerName])) return;
       }
       setStatus(`${layerName} loaded.`);
     } catch (err) {
