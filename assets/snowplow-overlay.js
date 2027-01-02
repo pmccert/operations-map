@@ -1,12 +1,11 @@
 (() => {
-  const FEED_URL = 'https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-streetname-geojson/1rL5mpL36_uWzgFXcMfQU1D_7SmSXSo9ndKQ7uEwBKCs?location_column=Street&sheet=Street%20Status&range=%27Street%20Status%27%21A1%3AF';
+  const FEED_URL = 'https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-streetname-geojson/1rL5mpL36_uWzgFXcMfQU1D_7SmSXSo9ndKQ7uEwBKCs?location_column=Street&sheet=Street%20Status&range=%27Street%20Status%27%21A1%3AG';
   const DEFAULT_REFRESH_INTERVAL_MS = 60000; // One minute between feed checks unless the page chooses another.
   const ROAD_WEIGHT = 4; // Default road stroke width in pixels.
   const PLOWED_WEIGHT = 5; // Plowed and unplowed roads share a medium width in pixels.
   const CLEAR_WEIGHT = 3; // Clear roads recede behind roads that still need attention.
   const UNPLOWED_WEIGHT = PLOWED_WEIGHT;
   const UNPLOWED_BACKGROUND = { color: '#ff5757', weight: 6 }; // Six-pixel solid backing for unplowed roads.
-  const ICY_WEIGHT = 6; // Solid core of an icy or hazardous road.
   const OUTLINE_WEIGHT = 7; // Wide enough for the SVG filter to cut out the center.
   const UNKNOWN_WEIGHT = 2; // Thin stroke for roads without a recognized status.
   const CINDER_DASH = '0 20'; // Zero-length round dashes form circular dots on a twenty-pixel repeat.
@@ -19,7 +18,11 @@
     { color: '#ffffff', weight: CINDER_HALO_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH, dashOffset: '0' },
     { color: CINDER_COLOR, weight: CINDER_WEIGHT, lineCap: 'round', dashArray: CINDER_DASH, dashOffset: '0' }
   ];
-  const ICY_COLOR = '#d55e00'; // Orange shared by the icy road core and its warning triangle.
+  const ICY_COLOR = '#8bdcf0'; // Icy blue used for the road outline.
+  const ICY_BORDER = '#003b8e'; // Dark blue background and border distinguish ice from hazardous roads.
+  const HAZARD_COLOR = '#d55e00'; // Orange used for the hazardous road outline.
+  const HAZARD_BORDER = '#8b3800'; // Dark orange border around the hazardous road outline.
+  const DRIVABILITY_BORDER_EXTRA = 4; // Two pixels of dark border on each side of the colored outline.
   const WARNING_SIZE = 24; // Warning triangle width and height in pixels on the map.
   const WARNING_SPACING = 56; // Screen pixels between triangle centers, leaving room for cinder dots.
   const WARNING_SWATCH_SIZE = 16; // Small enough to leave cinder dots visible at both ends of a swatch.
@@ -27,28 +30,71 @@
   const HIGHLIGHT_COLOR = '#ff2bd6'; // Magenta is unused by road statuses, detours, and selection.
   const HIGHLIGHT_WEIGHT = 18; // Pixel width of the glow, visible on both sides of the widest road.
   const HIGHLIGHT_END_RADIUS = 7; // Pixel radius of the dots marking where a segment starts and ends.
-  // Black edge separates the triangle from the basemap; white exclamation point reads against the fill.
-  const WARNING_SHAPE = `
-    <path d="M12 3 22 21H2Z" fill="${ICY_COLOR}" stroke="#000000" stroke-width="2" stroke-linejoin="round" />
-    <path d="M12 9v6M12 18v.1" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" />`;
+  const DRIVABILITY_STYLES = new Map([
+    ['icy', { label: 'Icy', color: ICY_COLOR, borderColor: ICY_BORDER, weight: 9, warningType: 'icy' }],
+    ['hazardous', { label: 'Hazardous', color: HAZARD_COLOR, borderColor: HAZARD_BORDER, weight: 9, warningType: 'hazardous' }]
+  ]);
   const STYLES = new Map([
     ['clear', { label: 'Clear', color: '#009e73', weight: CLEAR_WEIGHT }],
     ['plowed', { label: 'Plowed', color: '#003b8e', weight: PLOWED_WEIGHT }],
     ['unplowed', { label: 'Unplowed', color: '#8b0000', weight: UNPLOWED_WEIGHT, background: UNPLOWED_BACKGROUND,
       className: 'snowplow-road-unplowed', dashArray: UNPLOWED_DASH, dashOffset: UNPLOWED_DASH_OFFSET, lineCap: 'butt' }],
-    ['icy/hazardous', { label: 'Icy / hazardous', color: ICY_COLOR, weight: ICY_WEIGHT, warning: true }],
     ['cindered', { label: 'Cindered', color: '#003b8e', dashArray: '1 8' }],
     ['not serviceable', { label: 'Not serviceable', color: '#000000', weight: OUTLINE_WEIGHT, className: 'snowplow-road-outline' }],
     ['unknown', { label: 'Unknown status', color: '#808080', weight: UNKNOWN_WEIGHT, dashArray: '12 6' }]
   ]);
 
   /**
-   * Resolve any feed status to its catalog style, using Unknown for unrecognized values.
+   * Resolve a plow status to its catalog style, using Unknown for unrecognized values.
+   * @pre `status` is a value from a feed row or nullish.
+   * @post Drivability values never become plow-status styles.
    * @sideEffects None.
    */
   function statusStyle(status) {
     const key = typeof status === 'string' ? status.trim().toLowerCase().replace(/\s*\/\s*/, '/') : '';
     return STYLES.get(key === 'not servicable' ? 'not serviceable' : key) || STYLES.get('unknown');
+  }
+
+  /**
+   * Resolve the sheet's drivability value, accepting both published header spellings.
+   * @pre Properties belong to a validated street feature.
+   * @post Returns `ok`, `icy`, `hazardous`, or null; legacy combined warning status remains Hazardous.
+   * @sideEffects None.
+   */
+  function drivabilityType(properties) {
+    const source = Object.hasOwn(properties, 'Driveability') ? properties.Driveability : properties.Drivability;
+    if (typeof source === 'string') {
+      const value = source.trim().toLowerCase();
+      if (['ok', 'icy', 'hazardous'].includes(value)) return value;
+      if (value) return null;
+    }
+    const oldStatus = typeof properties.Status === 'string' ? properties.Status.trim().toLowerCase().replace(/\s*\/\s*/, '/') : '';
+    return oldStatus === 'icy/hazardous' ? 'hazardous' : null;
+  }
+
+  /**
+   * Return the normalized drivability label used by legends and street details.
+   * @pre Properties belong to a validated street feature.
+   * @post Missing or unrecognized values are labeled Unknown.
+   * @sideEffects None.
+   */
+  function drivabilityLabel(properties) {
+    const type = drivabilityType(properties);
+    return type === 'ok' ? 'OK' : type ? type[0].toUpperCase() + type.slice(1) : 'Unknown';
+  }
+
+  /**
+   * Return the road stroke or its darker border for icy or hazardous drivability.
+   * @pre Properties belong to a validated street feature.
+   * @post OK and unknown drivability do not add a road outline.
+   * @sideEffects None.
+   */
+  function drivabilityOutline(properties, border = false) {
+    const type = drivabilityType(properties);
+    const style = DRIVABILITY_STYLES.get(type);
+    return style ? { color: border ? style.borderColor : style.color,
+      weight: style.weight + (border ? DRIVABILITY_BORDER_EXTRA : 0), lineCap: 'round',
+      className: border ? 'snowplow-road' : 'snowplow-road snowplow-drivability-inner' } : null;
   }
 
   /**
@@ -65,7 +111,7 @@
   }
 
   /**
-   * Resolve road condition separately from treatment; Cindered is a legacy status only without its own column.
+   * Resolve plow status separately from drivability and treatment; legacy Cindered is used only without its own column.
    * @post Unrecognized conditions remain Unknown even if treatment is YES.
    * @sideEffects None.
    */
@@ -120,6 +166,7 @@
   function streetFields(properties) {
     return [
       ['Status', roadStyle(properties).label],
+      ['Drivability', drivabilityLabel(properties)],
       ['Cindered', cinderStatus(properties)],
       ['Date plowed', properties['Date Plowed'] ?? properties['Date plowed'] ?? properties.Plowed],
       ['Date cindered', properties['Date Cindered']],
@@ -148,13 +195,14 @@
   }
 
   /**
-   * Build tooltip text from a validated street, its road condition, and cindering status.
+   * Build tooltip text from a validated street, its plow status, drivability, and cindering status.
    * @pre Properties belong to a validated street feature.
    * @post Returns a detached text-only element; unknown road and cindering statuses remain explicit.
    */
   function streetTooltip(properties) {
     const tooltip = document.createElement('span');
-    tooltip.textContent = `${properties.Street.trim()} - ${roadStyle(properties).label} - Cindered: ${cinderStatus(properties)}`;
+    tooltip.textContent = `${properties.Street.trim()} - ${roadStyle(properties).label} - ` +
+      `Drivability: ${drivabilityLabel(properties)} - Cindered: ${cinderStatus(properties)}`;
     return tooltip;
   }
 
@@ -162,7 +210,7 @@
    * Build a semantic, non-spatial alternative containing every reported street, including unmapped ones.
    * @pre The document exists; data is a decoded street FeatureCollection.
    * @post Returns a detached table with scoped headers and decorative icons for Clear, Plowed,
-   * Icy / hazardous, and Yes cindering.
+   * OK, Icy, Hazardous, and Yes cindering.
    * Text labels remain available if icon fonts fail; source text is never parsed as HTML.
    * @throws {Error} If the feed violates the street GeoJSON contract.
    */
@@ -174,7 +222,8 @@
     caption.textContent = data.features.length ? 'Reported street conditions and treatment' : 'No streets reported.';
     const head = document.createElement('thead');
     const headings = document.createElement('tr');
-    for (const label of ['Street', 'Status', 'Cindered', 'Date plowed', 'Date cindered', 'Time updated', 'Map geometry']) {
+    for (const label of ['Street', 'Status', 'Drivability', 'Cindered', 'Date plowed', 'Date cindered',
+      'Time updated', 'Map geometry']) {
       const cell = document.createElement('th');
       cell.scope = 'col';
       cell.textContent = label;
@@ -192,9 +241,11 @@
         ['Map geometry', feature.geometry === null ? 'Unavailable' : 'Available']]) {
         const cell = document.createElement('td');
         cell.textContent = typeof value === 'string' && value.trim() ? value.trim() : 'Not reported';
-        const iconClass = (label === 'Cindered' && value === 'Yes') || (label === 'Status' && value === 'Clear') ? 'fa-check'
+        const iconClass = (label === 'Cindered' && value === 'Yes') || (label === 'Status' && value === 'Clear') ||
+          (label === 'Drivability' && value === 'OK') ? 'fa-check'
           : label === 'Status' && value === 'Plowed' ? 'fa-snowplow'
-            : label === 'Status' && value === 'Icy / hazardous' ? 'fa-triangle-exclamation' : '';
+            : label === 'Drivability' && value === 'Icy' ? 'fa-snowflake'
+              : label === 'Drivability' && value === 'Hazardous' ? 'fa-triangle-exclamation' : '';
         if (iconClass) {
           const icon = document.createElement('i');
           icon.className = `fa-solid ${iconClass}`;
@@ -340,15 +391,18 @@
     const background = style.background ? `
       <line x1="4" y1="9" x2="40" y2="9" stroke="${style.background.color}"
         stroke-width="${style.background.weight}" stroke-linecap="round" />` : '';
+    const border = style.borderColor ? `
+      <line x1="4" y1="9" x2="40" y2="9" stroke="${style.borderColor}"
+        stroke-width="${style.weight + DRIVABILITY_BORDER_EXTRA}" stroke-linecap="round" />` : '';
     const treatment = style.cinderOverlay ? CINDER_STROKES.map(stroke => `
       <line x1="4" y1="9" x2="40" y2="9" stroke="${stroke.color}" stroke-width="${stroke.weight}"
         stroke-linecap="${stroke.lineCap}" stroke-dasharray="${stroke.dashArray}"
         stroke-dashoffset="${stroke.dashOffset}" />`).join('') : '';
-    const warning = style.warning ? `
-      <svg x="14" y="1" width="${WARNING_SWATCH_SIZE}" height="${WARNING_SWATCH_SIZE}" viewBox="0 0 24 24">${WARNING_SHAPE}
+    const warning = style.warningType ? `
+      <svg x="14" y="1" width="${WARNING_SWATCH_SIZE}" height="${WARNING_SWATCH_SIZE}" viewBox="0 0 24 24">${warningShape(style.warningType)}
       </svg>` : '';
     return `<svg class="legend-line-swatch" width="44" height="18" aria-hidden="true" focusable="false">
-      ${background}
+      ${background}${border}
       <line x1="4" y1="9" x2="40" y2="9" stroke="${style.color}"
         stroke-width="${style.weight ?? ROAD_WEIGHT}" stroke-linecap="${style.lineCap || 'round'}"
         stroke-dasharray="${style.dashArray || 'none'}"
@@ -365,10 +419,11 @@
   function legendItems() {
     installOutlineFilters();
     // Status-only Cindered records and the separate Cindered column draw differently, so list both.
-    return Array.from(STYLES).flatMap(([key, style]) => key !== 'cindered' ? [{ ...style, lineSwatch: true }] : [
+    const statusStyles = Array.from(STYLES).flatMap(([key, style]) => key !== 'cindered' ? [{ ...style, lineSwatch: true }] : [
       { ...style, label: 'Cindered (status only)', lineSwatch: true, statusOnly: true },
       { label: 'Cindered (dots over any status)', color: style.color, lineSwatch: true, cinderOverlay: true }
     ]);
+    return [...statusStyles, ...Array.from(DRIVABILITY_STYLES.values(), style => ({ ...style, lineSwatch: true }))];
   }
 
   /**
@@ -419,13 +474,13 @@
    * @post Markers exist only while the group has been added to a map; roads underneath stay clickable.
    * @sideEffects Subscribes to the map's zoomend event while added.
    */
-  function warningTrail(features) {
+  function warningTrail(features, type) {
     const trail = L.featureGroup();
     const icon = L.divIcon({
       className: 'snowplow-warning',
       iconSize: [WARNING_SIZE, WARNING_SIZE],
       html: `<svg width="${WARNING_SIZE}" height="${WARNING_SIZE}" viewBox="0 0 24 24"
-        aria-hidden="true" focusable="false">${WARNING_SHAPE}</svg>`
+        aria-hidden="true" focusable="false">${warningShape(type)}</svg>`
     });
     let map = null;
     const redraw = () => {
@@ -447,6 +502,52 @@
   }
 
   /**
+   * Return the fixed SVG warning icon for one normalized drivability value.
+   * @pre `type` is `icy` or `hazardous`.
+   * @post Returns static SVG markup with no feed-provided content.
+   * @throws {Error} If `type` is not a supported warning type.
+   */
+  function warningShape(type) {
+    if (type === 'icy') {
+      return `<path d="M12 3 22 21H2Z" fill="${ICY_BORDER}" stroke="${ICY_BORDER}" stroke-width="2" stroke-linejoin="round" />
+        <text x="12" y="18" fill="#ffffff" font-size="12" font-weight="700" text-anchor="middle">❄</text>`;
+    }
+    if (type === 'hazardous') {
+      return `<path d="M12 3 22 21H2Z" fill="#facc15" stroke="#000000" stroke-width="2" stroke-linejoin="round" />
+        <path d="M12 9v6M12 18v.1" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" />`;
+    }
+    throw new Error(`Invalid snowplow warning type: ${type}`);
+  }
+
+  /**
+   * Build noninteractive outline paths for features with icy or hazardous drivability.
+   * @pre Features have validated line geometry.
+   * @post Returns detached inner paths followed by darker border paths, excluded from GeoJSON export.
+   */
+  function drivabilityOutlineLayers(features) {
+    const outlined = features.filter(feature => drivabilityOutline(feature.properties));
+    if (!outlined.length) return [];
+    const paths = [];
+    for (const border of [false, true]) {
+      const group = L.geoJSON({ type: 'FeatureCollection', features: outlined }, {
+        interactive: false,
+        style: feature => drivabilityOutline(feature.properties, border),
+        onEachFeature: () => {}
+      });
+      for (const path of group.getLayers()) {
+        group.removeLayer(path);
+        path.snowplowDrivabilityOutline = true;
+        path.snowplowDrivabilityBorder = border;
+        path.snowplowDecorative = true;
+        path.toGeoJSON = undefined;
+        path.on('add', () => path.bringToBack());
+        paths.push(path);
+      }
+    }
+    return paths;
+  }
+
+  /**
    * Build validated roads with cindering dots above the status strokes and warning triangles on icy roads.
    * @pre Leaflet and the document body exist; data is a decoded FeatureCollection.
    * @post Returns a detached layer; decorations are noninteractive and omitted from GeoJSON export.
@@ -459,7 +560,7 @@
     const mapped = { ...validated, features: validated.features.filter(feature => feature.geometry !== null) };
     const decorate = (features, stroke) => L.geoJSON({ ...mapped, features }, {
       interactive: false,
-      style: () => ({ ...stroke }),
+      style: feature => typeof stroke === 'function' ? stroke(feature) : ({ ...stroke }),
       onEachFeature: () => {}
     });
     const layer = L.geoJSON(mapped, {
@@ -473,6 +574,7 @@
       item.toGeoJSON = undefined; // Leaflet skips these, so exports keep one feature per street.
       layer.addLayer(item);
     };
+    for (const outline of drivabilityOutlineLayers(mapped.features)) addDecoration(outline);
     // Round zero-length dashes form alternating large and small circular grains.
     for (const group of CINDER_STROKES.map(stroke => decorate(treated, stroke))) {
       group.getLayers().forEach(road => {
@@ -480,8 +582,10 @@
         addDecoration(road);
       });
     }
-    const hazards = mapped.features.filter(feature => roadStyle(feature.properties).warning);
-    if (hazards.length) addDecoration(warningTrail(hazards));
+    for (const type of ['icy', 'hazardous']) {
+      const warnings = mapped.features.filter(feature => drivabilityType(feature.properties) === type);
+      if (warnings.length) addDecoration(warningTrail(warnings, type));
+    }
     for (const feature of mapped.features) {
       if (!roadStyle(feature.properties).background) continue;
       const group = decorate([feature], { ...UNPLOWED_BACKGROUND, opacity: 1, lineCap: 'round', className: 'snowplow-road' });
@@ -515,7 +619,7 @@
     let unmappedStreets = [];
     let renderer = null;
     let roads = [];
-    let warningLayer = null;
+    let warningLayers = new Map();
     const syncFilter = () => syncOutlineFilter(map);
 
     /**
@@ -545,6 +649,7 @@
         const oldProperties = record.feature.properties;
         const oldStyle = roadStyle(oldProperties);
         const oldCindered = cinderStatus(oldProperties);
+        const oldDrivability = drivabilityType(oldProperties);
         record.feature.properties = feature.properties;
         if (roadStyle(feature.properties) !== oldStyle) {
           record.road.setStyle(roadStroke(feature.properties));
@@ -565,6 +670,11 @@
           record.road.setPopupContent(streetPopup(feature.properties));
           record.road.setTooltipContent(streetTooltip(feature.properties));
           updateStreetName(record.feature, record.road);
+        }
+        if (oldDrivability !== drivabilityType(feature.properties)) {
+          for (const outline of record.drivabilityOutlines) layer.removeLayer(outline);
+          record.drivabilityOutlines = drivabilityOutlineLayers([record.feature]);
+          for (const outline of record.drivabilityOutlines) layer.addLayer(outline);
         }
         if (oldCindered !== cinderStatus(feature.properties) ||
             Object.hasOwn(oldProperties, 'Cindered') !== Object.hasOwn(feature.properties, 'Cindered')) {
@@ -591,17 +701,21 @@
         for (const record of records) {
           layer.removeLayer(record.road);
           if (record.background) layer.removeLayer(record.background);
+          for (const outline of record.drivabilityOutlines) layer.removeLayer(outline);
           for (const decoration of record.decorations) layer.removeLayer(decoration);
         }
       }
       if (added.length) {
         restackDecorations = true;
         const preview = createPreview({ type: 'FeatureCollection', features: added });
-        const records = new Map(added.map(feature => [feature, { feature, road: null, background: null, decorations: [] }]));
+        const records = new Map(added.map(feature => [feature, {
+          feature, road: null, background: null, drivabilityOutlines: [], decorations: []
+        }]));
         for (const item of preview.getLayers()) {
           if (!item.feature) continue;
           const record = records.get(item.feature);
           if (item.snowplowBackground) record.background = item;
+          else if (item.snowplowDrivabilityOutline) record.drivabilityOutlines.push(item);
           else if (item.snowplowDecorative) record.decorations.push(item);
           else record.road = item;
           preview.removeLayer(item);
@@ -614,18 +728,26 @@
           for (const record of next) record.decorations[index]?.bringToFront();
         }
       }
-      const oldHazards = roads.filter(record => record.hazard).map(record => record.road);
-      const hazards = next.filter(record => roadStyle(record.feature.properties).warning);
-      if (oldHazards.length !== hazards.length || oldHazards.some((road, index) => road !== hazards[index].road)) {
-        if (warningLayer) layer.removeLayer(warningLayer);
-        warningLayer = hazards.length ? warningTrail(hazards.map(record => record.feature)) : null;
-        if (warningLayer) {
-          warningLayer.snowplowDecorative = true;
-          warningLayer.toGeoJSON = undefined;
-          layer.addLayer(warningLayer);
+      const warningGroups = ['icy', 'hazardous'].map(type => ({
+        type,
+        records: next.filter(record => drivabilityType(record.feature.properties) === type)
+      }));
+      const warningsChanged = warningGroups.some(({ type, records }) => {
+        const previous = warningLayers.get(type)?.roads || [];
+        return previous.length !== records.length || previous.some((road, index) => road !== records[index].road);
+      });
+      if (warningsChanged) {
+        for (const { layer: oldLayer } of warningLayers.values()) layer.removeLayer(oldLayer);
+        warningLayers = new Map();
+        for (const { type, records } of warningGroups) {
+          if (!records.length) continue;
+          const warning = warningTrail(records.map(record => record.feature), type);
+          warning.snowplowDecorative = true;
+          warning.toGeoJSON = undefined;
+          layer.addLayer(warning);
+          warningLayers.set(type, { layer: warning, roads: records.map(record => record.road) });
         }
       }
-      for (const record of next) record.hazard = Boolean(roadStyle(record.feature.properties).warning);
       roads = next;
     }
 
@@ -724,7 +846,7 @@
         unmappedStreets = [];
         layer.clearLayers();
         roads = [];
-        warningLayer = null;
+        warningLayers = new Map();
       }
     });
     return {
@@ -753,5 +875,5 @@
   }
 
   window.SnowplowOverlay = { feedUrl: FEED_URL, create, createPreview, streetTable, syncOutlineFilter, legendItems, legendSwatch,
-    highlightSegment };
+    highlightSegment, warningShape };
 })();

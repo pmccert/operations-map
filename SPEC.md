@@ -145,7 +145,10 @@ The application operates without a dedicated backend server, resolving incident 
     many streets have no mapped line and list their names in a collapsible section.
     The map and legend shall show Clear in thin solid teal green, Plowed in
     a solid dark-blue line at least twice as wide as Clear, Unplowed as a solid dark-red line at least three times as wide as Clear,
-    Icy/hazardous as a solid orange line with repeated warning triangles,
+    plow status and drivability shall be rendered independently. OK drivability
+    shall add no extra treatment; Icy shall add an icy-blue road outline with a
+    dark-blue border and a dark-blue triangle with a white snowflake; Hazardous
+    shall add an orange road outline with a dark-orange border and the yellow warning triangle,
     Not serviceable as a black outline, and blank or unrecognized statuses as
     Unknown in gray.
     Independent Cindered YES values shall add evenly spaced, same-size
@@ -153,19 +156,19 @@ The application operates without a dedicated backend server, resolving incident 
     shall add no treatment dots and remain
     distinguishable in the popup. Legacy Cindered statuses retain dotted blue.
     The shared overlay shall select `sheet=Street Status` and request
-    `range='Street Status'!A1:F` from the GeoJSON service,
+    `range='Street Status'!A1:G` from the GeoJSON service,
     excluding auxiliary columns while retaining all following street rows.
-    Headers are in row 1 and data starts in row 2; Date Plowed and Date Cindered
-    shall be read independently of Status and Cindered.
+    Headers are in row 1 and data starts in row 2; Driveability, Date Plowed,
+    and Date Cindered shall be read independently of Status and Cindered.
     Public snowplow maps shall provide visible keyboard focus,
     keyboard-operable road details, a skip-map link, reduced-motion support,
     and status patterns independent of color. The live map shall link to the
     source spreadsheet for non-spatial street details; the prototype shall
     provide a semantic street table.
-    Selecting a street shall show its name, status, available plowed/cindered
-    dates, and the feed's update time.
+    Selecting a street shall show its name, plow status, drivability, available
+    plowed/cindered dates, and the feed's update time.
     Hovering over or keyboard-focusing a street shall show its name, current
-    road status, and cindering status in a tooltip, updated when the feed refreshes. The pointer tooltip
+    plow status, drivability, and cindering status in a tooltip, updated when the feed refreshes. The pointer tooltip
     shall follow the pointer, and Escape shall dismiss it. The tooltip shall not
     change GeoJSON exports.
   * On the main map, enabled Snowplow status shall refresh at the Auto-refresh

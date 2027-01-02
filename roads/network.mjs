@@ -243,11 +243,11 @@ export function segmentLabel(network, id) {
 }
 
 /**
- * Merges adjacent pieces with the same displayed status and cindered treatment.
+ * Merges adjacent pieces with the same plow status, drivability, and cindered treatment.
  * @param {object} collection A validated highway FeatureCollection.
  * @pre Features have LineString geometry and a Status and Cindered property.
  * @post Returns a FeatureCollection whose contiguous equal-treatment pieces share one feature;
- *       pieces separated by a status or cindered change remain separate. Underlying segment IDs
+ *       pieces separated by a status, drivability, or cindered change remain separate. Underlying segment IDs
  *       and geometry are not changed, because this is display-only.
  * @returns {object} The merged highway FeatureCollection.
  * @throws {Error} If feature geometry is not a LineString.
@@ -266,7 +266,7 @@ export function mergeHighwayFeatures(collection) {
     const coords = feature.geometry.coordinates;
     if (coords.length < 2) throw new Error('A highway line needs at least two positions.');
     const properties = feature.properties ?? {};
-    const key = `${properties.Status ?? 'Unknown'}\n${properties.Cindered ?? ''}`;
+    const key = `${properties.Status ?? 'Unknown'}\n${properties.Drivability ?? 'Unknown'}\n${properties.Cindered ?? ''}`;
     const groups = chains.get(key) ?? [];
     let joined = null;
     for (const chain of groups) {
@@ -316,7 +316,8 @@ export function mergeHighwayFeatures(collection) {
  * @post Unreported segments have Unknown status; reports older than `staleMs` are marked as stale.
  */
 export function highwayFeatures(network, conditions, now = Date.now(), staleMs = STALE_MS) {
-  const labels = { icy: 'Icy/Hazardous', plowed: 'Plowed', clear: 'Clear' };
+  const plowStatusLabels = { plowed: 'Plowed', clear: 'Clear' };
+  const drivabilityLabels = { ok: 'OK', icy: 'Icy', hazardous: 'Hazardous' };
   const features = [...network.segments.values()].filter(segment => segment.network === 'mph').map(segment => {
     const report = conditions.segments[segment.id];
     const time = report && new Date(report.updatedAt);
@@ -324,7 +325,8 @@ export function highwayFeatures(network, conditions, now = Date.now(), staleMs =
       type: 'Feature',
       properties: {
         Street: segmentLabel(network, segment.id),
-        Status: labels[report?.condition] ?? 'Unknown',
+        Status: plowStatusLabels[report?.plowStatus] ?? 'Unknown',
+        Drivability: drivabilityLabels[report?.drivability] ?? 'Unknown',
         Cindered: report ? (report.cindered ? 'Yes' : 'No') : '',
         'Time updated': report ? `${time.toLocaleString()}${now - time > staleMs ? ' (STALE)' : ''}` : ''
       },
