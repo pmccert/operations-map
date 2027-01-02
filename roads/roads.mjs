@@ -524,6 +524,7 @@ function askDetourConflict(latest) {
  * Applies an edit locally in practice mode, otherwise to the shared file.
  * @param {(doc: object, seen: object|null) => object} change Pure document edit.
  * @param {object|null} conflictEdit Detour draft to rebase when this detour edit conflicts.
+ * @param {boolean} activationIntent Whether the draft explicitly requested activation.
  * @returns {Promise<boolean>} Whether the edit was saved.
  */
 async function save(kind, change, seen, conflictEdit = null, activationIntent = false) {
@@ -543,6 +544,12 @@ async function save(kind, change, seen, conflictEdit = null, activationIntent = 
  * Saves one change, resolving conflicts without releasing the detour save lock.
  * @pre Detour saves hold the lock in `save`; `change` validates the resulting document.
  * @post Returns true only after a successful save; failed or cancelled drafts remain unsaved.
+ * @param {string} kind Document kind to save.
+ * @param {Function} change Applies the proposed change to the latest document.
+ * @param {object|null} seen Versions seen for conflict detection.
+ * @param {object|null} conflictEdit Detour draft to rebase when this detour edit conflicts.
+ * @param {boolean} activationIntent Whether the draft explicitly requested activation.
+ * @returns {Promise<boolean>} Whether the edit was saved.
  */
 async function saveChange(kind, change, seen, conflictEdit, activationIntent = false) {
   try {
