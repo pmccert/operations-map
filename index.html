@@ -7926,6 +7926,7 @@ const ALL_FA_ICONS = [
         const isEnabled = map.hasLayer(config.layer);
         if (shouldEnable && !canEnableThirdPartyLayer(config, name)) {
           config.activated = false;
+          if (name === 'PMC Divisions') resetPmcDivisions(config);
           if (isEnabled) {
             if (config.clearOnDisable) clearThirdPartyLayer(config.layer);
             map.removeLayer(config.layer);
@@ -7933,6 +7934,7 @@ const ALL_FA_ICONS = [
           return;
         }
         config.activated = shouldEnable;
+        if (!shouldEnable && name === 'PMC Divisions') resetPmcDivisions(config);
         if (shouldEnable && !isEnabled) {
           map.addLayer(config.layer);
           loadThirdPartyLayer(name);

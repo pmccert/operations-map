@@ -308,6 +308,58 @@ test('PMC divisions load public KML and reload after shared state disables them'
   assert.equal(statuses.at(-1), 'Another layer is loading.');
 });
 
+test('switching preset runtime layers reloads previously cleared PMC divisions', async () => {
+  const { context: c } = harness();
+  vm.runInContext([
+    'createPmcDivisionsOverlay', 'resetPmcDivisions', 'clearThirdPartyLayer',
+    'loadThirdPartyLayer', 'applyDisasterRuntimeConfig'
+  ].map(name => functionSource(name)).join('\n'), c);
+  const layer = {
+    data: [],
+    addData(data) { this.data.push(...data.features); },
+    clearLayers() { this.data = []; }
+  };
+  c.L.geoJSON = () => layer;
+  const config = c.createPmcDivisionsOverlay();
+  c.thirdPartyLayers = { 'PMC Divisions': config };
+  const activeLayers = new Set();
+  c.map = {
+    hasLayer: value => activeLayers.has(value),
+    addLayer: value => activeLayers.add(value),
+    removeLayer: value => activeLayers.delete(value)
+  };
+  c.canEnableThirdPartyLayer = () => true;
+  c.updateLegend = () => {};
+  c.updateMapAlerts = () => {};
+  const requests = [];
+  c.fetchVectorLayerGeoJson = () => new Promise(resolve => requests.push(resolve));
+  const loads = [];
+  const loadLayer = c.loadThirdPartyLayer;
+  c.loadThirdPartyLayer = name => { loads.push(loadLayer(name)); };
+  const preset = enabledThirdPartyLayers => c.applyDisasterRuntimeConfig({ enabledThirdPartyLayers });
+
+  preset(['PMC Divisions']);
+  requests[0]({ type: 'FeatureCollection', features: [{ name: 'first' }] });
+  await loads[0];
+  assert.equal(config.entry.loaded, true);
+  assert.deepEqual(layer.data, [{ name: 'first' }]);
+
+  preset([]);
+  assert.equal(config.entry.loaded, false);
+  assert.deepEqual(layer.data, []);
+  preset(['PMC Divisions']);
+  assert.equal(requests.length, 2);
+  requests[1]({ type: 'FeatureCollection', features: [{ name: 'reloaded' }] });
+  await loads[1];
+  assert.deepEqual(layer.data, [{ name: 'reloaded' }]);
+
+  c.canEnableThirdPartyLayer = () => false;
+  preset(['PMC Divisions']);
+  assert.equal(config.entry.loaded, false);
+  assert.equal(activeLayers.has(layer), false);
+  assert.deepEqual(layer.data, []);
+});
+
 test('import validator rejects malicious sheet colors and icons before rendering', () => {
   const { context: c, run, logs } = harness();
   for (const value of invalidValues) {
