@@ -145,6 +145,7 @@ function harness({
             bindTooltip(markup, options) {
               this.tooltip = { markup, options };
             },
+            setTooltipContent(markup) { this.tooltip.markup = markup; },
             setPopupContent(markup) { this.popup = markup; },
             setStyle(style) { this.style = { ...this.style, ...style }; this.styleUpdates = (this.styleUpdates || 0) + 1; },
             bringToFront() {},
@@ -214,6 +215,12 @@ test('snowplow feed renders all mapped statuses and the legend uses the same sty
   requests[0].respond(collection(...features, unmapped));
   await flush();
   const roads = layer.getLayers().slice(0, statuses.length);
+  assert.deepEqual(roads.map(road => road.tooltip.markup.textContent), [
+    '<Fixture & Road> - Clear - Cindered: Unknown', '<Fixture & Road> - Plowed - Cindered: Unknown',
+    '<Fixture & Road> - Unplowed - Cindered: Unknown', '<Fixture & Road> - Icy / hazardous - Cindered: Unknown',
+    '<Fixture & Road> - Cindered - Cindered: Yes', '<Fixture & Road> - Not serviceable - Cindered: Unknown',
+    '<Fixture & Road> - Unknown status - Cindered: Unknown'
+  ]);
   assert.deepEqual(roads.map(road => road.style.label),
     ['Clear', 'Plowed', 'Unplowed', 'Icy / hazardous', 'Cindered', 'Not serviceable', 'Unknown status']);
   assert.equal(roads[5].style.color, '#000000');
@@ -262,6 +269,7 @@ test('independent cindering decorates every road status without replacing its ba
   requests[0].respond(collection(...features));
   await flush();
   const roads = layer.getLayers();
+  assert.ok(roads.slice(0, 5).every(road => road.tooltip.markup.textContent.endsWith('Cindered: Yes')));
   assert.deepEqual(roads.slice(0, 5).map(road => road.style.label),
     ['Clear', 'Plowed', 'Unplowed', 'Icy / hazardous', 'Not serviceable']);
   assert.deepEqual(roads.slice(0, 5).map(road => road.style.color),
@@ -337,6 +345,8 @@ test('NO, missing and invalid cindering never acquire gritty dots from dates or 
   const roads = layer.getLayers();
   assert.equal(roads.length, 5);
   assert.equal(roads[4].style.label, 'Unknown status');
+  assert.deepEqual(roads.map(road => road.tooltip.markup.textContent.split('Cindered: ')[1]),
+    ['No', 'Unknown', 'Unknown', 'Unknown', 'No']);
   assert.notEqual(roads[4].style.dashArray, '1 8');
   const treatments = roads.map(road => road.popup.children.findIndex(child => child.textContent === 'Cindered:'))
     .map((index, roadIndex) => roads[roadIndex].popup.children[index + 1]);
@@ -353,6 +363,7 @@ test('refresh updates an icy and cindered road without replacing its geometry', 
   const decorations = layer.getLayers().filter(road => road.snowplowDecorative);
   assert.ok(decorations.some(road => typeof road.getElement !== 'function'));
   const road = layer.getLayers()[0];
+  assert.equal(road.tooltip.markup.textContent, 'Treated Road - Icy / hazardous - Cindered: Yes');
   assert.equal(document.activeElement, null);
 
   const { callback } = [...timers.values()].find(timer => timer.interval === 60000);
@@ -365,7 +376,28 @@ test('refresh updates an icy and cindered road without replacing its geometry', 
   assert.equal(layer.getLayers().length, 1);
   assert.equal(layer.getLayers()[0], road);
   assert.equal(layer.getLayers()[0].style.label, 'Clear');
+  assert.equal(road.tooltip.markup.textContent, 'Treated Road - Clear - Cindered: Unknown');
   assert.equal(document.activeElement, null);
+});
+
+test('a cindering-only refresh updates the tooltip without replacing the road', async () => {
+  const { layer, requests, timers } = harness();
+  layer.events.add();
+  const original = street('Plowed', 'Updated Road');
+  original.properties.Cindered = 'NO';
+  requests[0].respond(collection(original));
+  await flush();
+  const road = layer.getLayers()[0];
+  assert.equal(road.tooltip.markup.textContent, 'Updated Road - Plowed - Cindered: No');
+
+  const { callback } = [...timers.values()][0];
+  const refreshed = callback();
+  const updated = street('Plowed', 'Updated Road');
+  updated.properties.Cindered = 'YES';
+  requests[1].respond(collection(updated));
+  await refreshed;
+  assert.equal(layer.getLayers()[0], road);
+  assert.equal(road.tooltip.markup.textContent, 'Updated Road - Plowed - Cindered: Yes');
 });
 
 test('poll refresh preserves the focused road path', async () => {
@@ -457,7 +489,7 @@ test('roads expose textual details and open and close popups with the keyboard w
   await flush();
   const road = layer.getLayers()[0];
   road.events.add();
-  assert.equal(road.tooltip.markup.textContent, '<Test Road>');
+  assert.equal(road.tooltip.markup.textContent, '<Test Road> - Unplowed - Cindered: Yes');
   assert.equal(road.tooltip.options.sticky, true);
   assert.notEqual(road.tooltip.options.permanent, true);
   road.events.tooltipopen();

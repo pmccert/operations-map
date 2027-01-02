@@ -164,9 +164,10 @@ The application operates without a dedicated backend server, resolving incident 
     provide a semantic street table.
     Selecting a street shall show its name, status, available plowed/cindered
     dates, and the feed's update time.
-    Hovering over or keyboard-focusing a street shall show its name in a
-    tooltip. The pointer tooltip shall follow the pointer, and Escape shall
-    dismiss it. The tooltip shall not change GeoJSON exports.
+    Hovering over or keyboard-focusing a street shall show its name, current
+    road status, and cindering status in a tooltip, updated when the feed refreshes. The pointer tooltip
+    shall follow the pointer, and Escape shall dismiss it. The tooltip shall not
+    change GeoJSON exports.
   * On the main map, enabled Snowplow status shall refresh at the Auto-refresh
     interval, whether or not incident sheets are configured. When Auto-refresh
     is Off, it shall load once when enabled and not poll. Failed refreshes shall keep the last successfully
