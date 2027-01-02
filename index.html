@@ -4807,6 +4807,94 @@ const ALL_FA_ICONS = [
     return () => highway?.refresh();
   }
 
+  /**
+   * Create the PMC divisions My Maps overlay.
+   *
+   * @pre Leaflet is initialized and the public Google My Maps export remains available.
+   * @post Returns an empty GeoJSON layer entry whose public source is retained for loading
+   *       and whose enabled state follows the shared third-party-layer lifecycle.
+   * @sideEffects Creates a Leaflet GeoJSON layer and binds feature popups.
+   * @throws {Error} Never throws during construction if Leaflet is available.
+   */
+  function createPmcDivisionsOverlay() {
+    const entry = {
+      id: 'pmc-divisions',
+      name: 'PMC Divisions',
+      url: 'https://www.google.com/maps/d/viewer?mid=1pD-XdnHO6nscNChGysQZmjGTiuw7MPI',
+      sourceType: 'google-mymaps',
+      color: '#1f6f78',
+      loaded: false,
+      loading: null,
+      loadToken: 0
+    };
+    entry.layer = L.geoJSON(null, {
+      style: () => vectorLayerStyle(entry.color),
+      onEachFeature: (feature, featureLayer) => {
+        featureLayer.bindPopup(() => vectorFeaturePopupHtml(entry.name, feature, true));
+      }
+    });
+    return {
+      id: entry.id,
+      layer: entry.layer,
+      activated: false,
+      clearOnDisable: true,
+      icon: 'fa-solid fa-map',
+      color: entry.color,
+      infoUrl: entry.url,
+      legendItems: [
+        { label: 'PMC division boundary', color: entry.color, colorName: 'teal' }
+      ],
+      entry
+    };
+  }
+
+  /**
+   * Invalidate cached and in-flight PMC divisions data when the overlay is disabled.
+   *
+   * @pre `config` is the PMC divisions overlay entry.
+   * @post The next enable starts a fresh load; prior requests cannot add data.
+   * @sideEffects Updates the entry's load state.
+   */
+  function resetPmcDivisions(config) {
+    config.entry.loaded = false;
+    config.entry.loading = null;
+    config.entry.loadToken += 1;
+  }
+
+  /**
+   * Load the PMC divisions My Maps KML export into its Leaflet layer.
+   *
+   * @pre `config.entry` is a normalized public My Maps source and Leaflet/network APIs are available.
+   * @post Returns true when the current request adds data, or false if already loaded or invalidated.
+   *       Reuses an in-progress load and clears stale data only before successful replacement.
+   * @sideEffects Performs a credential-free network request and mutates the Leaflet GeoJSON layer.
+   * @throws {Error} Rejects with a fetch or KML parsing failure from the existing source loader.
+   */
+  async function loadPmcDivisions(config) {
+    if (!config.entry || config.entry.loaded) return false;
+    if (config.entry.loading) return config.entry.loading;
+    const loadToken = ++config.entry.loadToken;
+    const loading = (async () => {
+      try {
+        const data = await fetchVectorLayerGeoJson(config.entry);
+        if (!config.activated || config.entry.loadToken !== loadToken) return false;
+        clearThirdPartyLayer(config.layer);
+        config.layer.addData(data);
+        config.entry.loaded = true;
+        return true;
+      } catch (err) {
+        if (config.activated && config.entry.loadToken === loadToken) throw err;
+        return false;
+      }
+    })();
+    config.entry.loading = loading;
+    try {
+      return await loading;
+    } finally {
+      if (config.entry.loading === loading) config.entry.loading = null;
+    }
+  }
+
   const thirdPartyLayers = {
     'Known Fire Incidents': {
       id: 'fires',
@@ -4864,6 +4952,7 @@ const ALL_FA_ICONS = [
         { label: '100 Year Flood Zone', color: '#5d00af', colorName: 'purple' }
       ]
     },
+    'PMC Divisions': createPmcDivisionsOverlay(),
     'Genasys Protect Zones': {
       id: 'genasys-protect-zones',
       layer: createGenasysProtectZonesLayer(),
@@ -7200,6 +7289,9 @@ const ALL_FA_ICONS = [
       if (thirdPartyLayers[layerName].clearOnDisable) {
         clearThirdPartyLayer(thirdPartyLayers[layerName].layer);
       }
+      if (layerName === 'PMC Divisions') {
+        resetPmcDivisions(thirdPartyLayers[layerName]);
+      }
       persistAppState();
       updateLegend();
     }
@@ -7834,6 +7926,7 @@ const ALL_FA_ICONS = [
         const isEnabled = map.hasLayer(config.layer);
         if (shouldEnable && !canEnableThirdPartyLayer(config, name)) {
           config.activated = false;
+          if (name === 'PMC Divisions') resetPmcDivisions(config);
           if (isEnabled) {
             if (config.clearOnDisable) clearThirdPartyLayer(config.layer);
             map.removeLayer(config.layer);
@@ -7841,6 +7934,7 @@ const ALL_FA_ICONS = [
           return;
         }
         config.activated = shouldEnable;
+        if (!shouldEnable && name === 'PMC Divisions') resetPmcDivisions(config);
         if (shouldEnable && !isEnabled) {
           map.addLayer(config.layer);
           loadThirdPartyLayer(name);
@@ -8927,6 +9021,8 @@ const ALL_FA_ICONS = [
         await loadAwarenessZone();
       } else if (layerName === 'Genasys Protect Zones') {
         if (!await loadGenasysProtectZones()) return;
+      } else if (layerName === 'PMC Divisions') {
+        if (!await loadPmcDivisions(thirdPartyLayers[layerName])) return;
       }
       setStatus(`${layerName} loaded.`);
     } catch (err) {
@@ -9566,6 +9662,7 @@ const ALL_FA_ICONS = [
       const shouldEnable = enabled.has(name);
       if (shouldEnable && !canEnableThirdPartyLayer(config, name, { notify: false })) {
         config.activated = false;
+        if (name === 'PMC Divisions') resetPmcDivisions(config);
         if (map.hasLayer(config.layer)) {
           if (config.clearOnDisable) clearThirdPartyLayer(config.layer);
           map.removeLayer(config.layer);
@@ -9573,6 +9670,7 @@ const ALL_FA_ICONS = [
         return;
       }
       config.activated = shouldEnable;
+      if (!shouldEnable && name === 'PMC Divisions') resetPmcDivisions(config);
       if (shouldEnable && !map.hasLayer(config.layer)) {
         map.addLayer(config.layer);
         loadThirdPartyLayer(name);

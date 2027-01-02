@@ -123,6 +123,7 @@ const functions = [
   'updateMapAlerts', 'normalizeVectorLayerConfig', 'normalizeVectorLayerConfigs',
   'detectDataSourceUrl', 'extractDriveFileId', 'serializeVectorLayers',
   'vectorLayerDataUrl', 'fetchVectorLayerGeoJson', 'parseKmlGeoJson',
+  'loadPmcDivisions',
   'applyMapSnapshot', 'importMapSnapshot', 'pullSharedMapFromDrive', 'startSharedMapPolling',
   'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
   'setIconInputValidity', 'confirmIconSelection', 'selectIconTile', 'renderSeverityGradient',
@@ -176,7 +177,7 @@ function harness() {
     renderAllCustomFeatures: () => {}, renderSheetsModal: () => {}, updateMatchSourceMapButton: () => {},
     applySharedLayerState: () => {}, checkLocalAddresses: async () => {},
     handleSubmit: async () => {}, setStatus: () => {}, saveCustomFeatures: () => {},
-    setVectorLayers: () => {}, remoteApplyInProgress: false,
+    setVectorLayers: () => {}, clearThirdPartyLayer: () => {}, remoteApplyInProgress: false,
     refreshSharedMapMetadata: async () => ({ version: '2' }),
     updateSharedMapStatusLabel: () => {}, updateSharedMapAlertTimer: () => {},
     stopSharedMapPolling: () => {}, requireDriveFileId: value => value, persistSharedMapLinkInUrl: () => {},
@@ -213,6 +214,150 @@ test('startup disaster modes enable CHP by default and winter storm also enables
   assert.deepEqual(winterStorm.preset.enabledThirdPartyLayers, ['CHP Incidents', 'Snowplow Status']);
   assert.match(html,
     /startupModeFromUrlIsValid \|\|\r?\n\s*!hasSavedSheetsState \|\|\r?\n\s*Boolean\(savedAppState/);
+});
+
+test('PMC divisions are a built-in public My Maps third-party layer', () => {
+  assert.match(html, /'PMC Divisions': createPmcDivisionsOverlay\(\)/);
+  assert.match(html, /name: 'PMC Divisions'/);
+  assert.match(html, /mid=1pD-XdnHO6nscNChGysQZmjGTiuw7MPI/);
+  assert.match(html, /else if \(layerName === 'PMC Divisions'\)/);
+  assert.match(html, /await loadPmcDivisions\(thirdPartyLayers\[layerName\]\)/);
+});
+
+test('PMC divisions load public KML and reload after shared state disables them', async () => {
+  const { context: c } = harness();
+  vm.runInContext([
+    'createPmcDivisionsOverlay', 'resetPmcDivisions', 'clearThirdPartyLayer',
+    'loadThirdPartyLayer', 'applySharedLayerState'
+  ].map(name => functionSource(name)).join('\n'), c);
+  const layer = {
+    data: [],
+    addData(data) { this.data.push(...data.features); },
+    clearLayers() { this.data = []; }
+  };
+  c.L.geoJSON = () => layer;
+  const config = c.createPmcDivisionsOverlay();
+  c.thirdPartyLayers = { 'PMC Divisions': config };
+  const activeLayers = new Set();
+  c.map = {
+    hasLayer: value => activeLayers.has(value),
+    addLayer: value => activeLayers.add(value),
+    removeLayer: value => activeLayers.delete(value)
+  };
+  c.canEnableThirdPartyLayer = () => true;
+  const statuses = [];
+  c.setStatus = message => statuses.push(message);
+  const requests = [];
+  c.fetch = (url, options) => new Promise((resolve, reject) => requests.push({ url, options, resolve, reject }));
+  c.parseKmlGeoJson = text => ({ type: 'FeatureCollection', features: [{ name: text }] });
+  const loads = [];
+  const loadLayer = c.loadThirdPartyLayer;
+  c.loadThirdPartyLayer = name => { loads.push(loadLayer(name)); };
+  const enable = () => c.applySharedLayerState('', ['PMC Divisions']);
+  const disable = () => c.applySharedLayerState('', []);
+  const respond = (index, text) => requests[index].resolve({ ok: true, text: async () => text });
+
+  enable();
+  assert.equal(requests[0].url, 'https://www.google.com/maps/d/kml?mid=1pD-XdnHO6nscNChGysQZmjGTiuw7MPI&forcekml=1');
+  assert.equal(requests[0].options.credentials, 'omit');
+  respond(0, 'first');
+  await loads[0];
+  assert.deepEqual(layer.data, [{ name: 'first' }]);
+  assert.equal(config.entry.loaded, true);
+  assert.equal(statuses.at(-1), 'PMC Divisions loaded.');
+  await c.loadPmcDivisions(config);
+  assert.equal(requests.length, 1);
+
+  disable();
+  assert.equal(config.entry.loaded, false);
+  assert.deepEqual(layer.data, []);
+  enable();
+  assert.equal(requests.length, 2);
+  disable();
+  enable();
+  assert.equal(requests.length, 3);
+  respond(1, 'stale');
+  await loads[1];
+  assert.deepEqual(layer.data, []);
+  assert.equal(config.entry.loaded, false);
+  assert.equal(statuses.at(-1), 'Loading PMC Divisions…');
+  respond(2, 'current');
+  await loads[2];
+  assert.deepEqual(layer.data, [{ name: 'current' }]);
+  assert.equal(config.entry.loaded, true);
+  assert.equal(statuses.at(-1), 'PMC Divisions loaded.');
+
+  disable();
+  enable();
+  disable();
+  enable();
+  respond(4, 'newest');
+  await loads[4];
+  c.setStatus('Another layer is loading.');
+  respond(3, 'late');
+  await loads[3];
+  assert.deepEqual(layer.data, [{ name: 'newest' }]);
+  assert.equal(statuses.at(-1), 'Another layer is loading.');
+
+  disable();
+  enable();
+  disable();
+  c.setStatus('Another layer is loading.');
+  requests[5].reject(new Error('stale failure'));
+  await loads[5];
+  assert.equal(statuses.at(-1), 'Another layer is loading.');
+});
+
+test('switching preset runtime layers reloads previously cleared PMC divisions', async () => {
+  const { context: c } = harness();
+  vm.runInContext([
+    'createPmcDivisionsOverlay', 'resetPmcDivisions', 'clearThirdPartyLayer',
+    'loadThirdPartyLayer', 'applyDisasterRuntimeConfig'
+  ].map(name => functionSource(name)).join('\n'), c);
+  const layer = {
+    data: [],
+    addData(data) { this.data.push(...data.features); },
+    clearLayers() { this.data = []; }
+  };
+  c.L.geoJSON = () => layer;
+  const config = c.createPmcDivisionsOverlay();
+  c.thirdPartyLayers = { 'PMC Divisions': config };
+  const activeLayers = new Set();
+  c.map = {
+    hasLayer: value => activeLayers.has(value),
+    addLayer: value => activeLayers.add(value),
+    removeLayer: value => activeLayers.delete(value)
+  };
+  c.canEnableThirdPartyLayer = () => true;
+  c.updateLegend = () => {};
+  c.updateMapAlerts = () => {};
+  const requests = [];
+  c.fetchVectorLayerGeoJson = () => new Promise(resolve => requests.push(resolve));
+  const loads = [];
+  const loadLayer = c.loadThirdPartyLayer;
+  c.loadThirdPartyLayer = name => { loads.push(loadLayer(name)); };
+  const preset = enabledThirdPartyLayers => c.applyDisasterRuntimeConfig({ enabledThirdPartyLayers });
+
+  preset(['PMC Divisions']);
+  requests[0]({ type: 'FeatureCollection', features: [{ name: 'first' }] });
+  await loads[0];
+  assert.equal(config.entry.loaded, true);
+  assert.deepEqual(layer.data, [{ name: 'first' }]);
+
+  preset([]);
+  assert.equal(config.entry.loaded, false);
+  assert.deepEqual(layer.data, []);
+  preset(['PMC Divisions']);
+  assert.equal(requests.length, 2);
+  requests[1]({ type: 'FeatureCollection', features: [{ name: 'reloaded' }] });
+  await loads[1];
+  assert.deepEqual(layer.data, [{ name: 'reloaded' }]);
+
+  c.canEnableThirdPartyLayer = () => false;
+  preset(['PMC Divisions']);
+  assert.equal(config.entry.loaded, false);
+  assert.equal(activeLayers.has(layer), false);
+  assert.deepEqual(layer.data, []);
 });
 
 test('import validator rejects malicious sheet colors and icons before rendering', () => {

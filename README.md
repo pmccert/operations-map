@@ -190,8 +190,8 @@ publicly accessible Google Sheet.
   wildland fire incident locations and current-year fire perimeters from the
   National Interagency Fire Center, the California Geological Survey landslide
   risk map, the 100-year flood zone, Genasys Protect evacuation zones,
-  Bakersfield CHP traffic incidents, Pine Mountain Club snowplow status, and the
-  PMCPOA drain inventory.
+  Bakersfield CHP traffic incidents, Pine Mountain Club snowplow status, PMC
+  division boundaries, and the PMCPOA drain inventory.
   Fire incident locations are points; perimeter coverage is not available for
   every incident. Third-party layer info buttons open source details. Enabled
   layers with legend entries can be hidden without affecting the incident
@@ -476,9 +476,9 @@ sheet, and all row field values.
       updates to layers and geometries.
 15. Open the top-right layers menu and select **Known Fire Incidents**,
     **Current-Year Fire Perimeters**, **Landslide Risk Map**, **100 Year
-    Flood Zone**, **Genasys Protect Zones**, or **Snowplow Status** to load
-    those third-party overlays. The info buttons show layer metadata or open
-    the source page.
+    Flood Zone**, **Genasys Protect Zones**, **Snowplow Status**, or
+    **PMC Divisions** to load those third-party overlays. The info buttons show
+    layer metadata or open the source page.
     Use the layer-menu checkboxes to toggle Genasys Protect Zones; use
     the legend checkboxes for other enabled overlays, or use the chevron
     (**Hide colors** / **Show colors**) to collapse or expand a layer's color
