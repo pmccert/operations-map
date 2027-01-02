@@ -524,15 +524,16 @@ function askDetourConflict(latest) {
  * Applies an edit locally in practice mode, otherwise to the shared file.
  * @param {(doc: object, seen: object|null) => object} change Pure document edit.
  * @param {object|null} conflictEdit Detour draft to rebase when this detour edit conflicts.
+ * @param {boolean} activationIntent Whether the draft explicitly requested activation.
  * @returns {Promise<boolean>} Whether the edit was saved.
  */
-async function save(kind, change, seen, conflictEdit = null) {
+async function save(kind, change, seen, conflictEdit = null, activationIntent = false) {
   if (kind !== 'detours') return saveChange(kind, change, seen, conflictEdit);
   if (state.savingDetour) return false;
   state.savingDetour = true;
   render();
   try {
-    return await saveChange(kind, change, seen, conflictEdit);
+    return await saveChange(kind, change, seen, conflictEdit, activationIntent);
   } finally {
     state.savingDetour = false;
     render();
@@ -543,8 +544,14 @@ async function save(kind, change, seen, conflictEdit = null) {
  * Saves one change, resolving conflicts without releasing the detour save lock.
  * @pre Detour saves hold the lock in `save`; `change` validates the resulting document.
  * @post Returns true only after a successful save; failed or cancelled drafts remain unsaved.
+ * @param {string} kind Document kind to save.
+ * @param {Function} change Applies the proposed change to the latest document.
+ * @param {object|null} seen Versions seen for conflict detection.
+ * @param {object|null} conflictEdit Detour draft to rebase when this detour edit conflicts.
+ * @param {boolean} activationIntent Whether the draft explicitly requested activation.
+ * @returns {Promise<boolean>} Whether the edit was saved.
  */
-async function saveChange(kind, change, seen, conflictEdit) {
+async function saveChange(kind, change, seen, conflictEdit, activationIntent = false) {
   try {
     if (state.practice) {
       state[kind] = change(state[kind], seen);
@@ -576,7 +583,7 @@ async function saveChange(kind, change, seen, conflictEdit) {
         const latest = doc.detours.find(detour => detour.id === conflictEdit.id) ?? null;
         const choice = await askDetourConflict(latest);
         if (choice === 'review' && conflictEdit) {
-          const merged = rebaseDetour(state.draft.original, latest, conflictEdit);
+          const merged = rebaseDetour(state.draft.original, latest, conflictEdit, activationIntent);
           state.draft.original = latest;
           state.draft.segments = merged.segments;
           state.draft.waypoints = merged.segments.map(step => step.id);
@@ -898,15 +905,22 @@ byId('detour-form').addEventListener('submit', async event => {
     return;
   }
   report('route');
+  const activate = event.submitter?.value === 'activate';
+  const now = new Date().toISOString();
   const detour = {
     active: false, ...draft.original, id: draft.id, name,
     tcpName: byId('detour-tcp').value.trim(), notes: byId('detour-notes').value.trim(),
-    segments: draft.segments, updatedAt: new Date().toISOString(), updatedBy: by
+    segments: draft.segments, updatedAt: now, updatedBy: by
   };
+  if (activate) {
+    detour.active = true;
+    detour.activatedAt = now;
+    detour.activatedBy = by;
+  }
   const seen = { [draft.id]: draft.original
     ? { updatedAt: draft.original.updatedAt, updatedBy: draft.original.updatedBy }
     : null };
-  if (await save('detours', (doc, known) => setDetour(doc, draft.id, detour, known), seen, detour)) {
+  if (await save('detours', (doc, known) => setDetour(doc, draft.id, detour, known), seen, detour, activate)) {
     state.shown = draft.id;
     closeDraft();
   }

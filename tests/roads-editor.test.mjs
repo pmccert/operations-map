@@ -55,6 +55,32 @@ test('conflict review merges only edits onto a successfully loaded latest detour
   assert.equal(app.state.savingDetour, false);
 });
 
+test('save-and-activate conflict review activates the rebased latest detour', () => {
+  const toActivate = {
+    ...edit,
+    active: true,
+    activatedAt: '2027-01-01T03:00:00.000Z',
+    activatedBy: 'AB'
+  };
+  const latestInactive = {
+    ...latest,
+    active: false
+  };
+  assert.deepEqual(
+    rebaseDetour(original, latestInactive, toActivate, true),
+    {
+      ...latestInactive,
+      name: 'Other editor',
+      updatedAt: toActivate.updatedAt,
+      updatedBy: toActivate.updatedBy,
+      notes: 'My notes',
+      active: true,
+      activatedAt: toActivate.activatedAt,
+      activatedBy: toActivate.activatedBy
+    }
+  );
+});
+
 test('a failed conflict reload preserves the draft and never presents stale data as latest', async () => {
   const app = harness({ read: async () => { throw new Error('network unavailable'); } });
   assert.equal(await app.context.save('detours', () => {}, { route: original.updatedAt }, edit), false);
