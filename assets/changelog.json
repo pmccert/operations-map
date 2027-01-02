@@ -2,6 +2,12 @@
   "version": 1,
   "entries": [
     {
+      "timestamp": "2027-01-02T11:41:50-08:00",
+      "summary": "Drive file cache",
+      "pullRequest": 262,
+      "mergeCommit": "54314e275cb147e7f43ccaeb122a7ace3dbc4665"
+    },
+    {
       "timestamp": "2027-01-02T11:02:10-08:00",
       "summary": "Make detours active by default",
       "pullRequest": 259,

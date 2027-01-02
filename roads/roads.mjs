@@ -689,19 +689,15 @@ function closeDraft() {
   render();
 }
 
-/** Loads the shared files: signed in as the user, otherwise through the public API key. */
+/** Loads the shared files: signed in directly from Drive as the user, otherwise through the file cache. */
 async function refreshDocs() {
   if (state.practice) return;
   const { config, token } = state;
   await Promise.all(Object.entries(DOCS).map(async ([kind, { validate, label }]) => {
-    if (!token && !config.browserApiKey) {
-      report(kind);
-      return;
-    }
     const revision = revisions[kind];
     try {
       const doc = token ? await readSigned(config[kind], token, validate)
-        : await readPublic(config[kind], config.browserApiKey, validate);
+        : await readPublic(config[kind], config.cacheUrl, validate);
       if (revision !== revisions[kind]) return; // A save finished meanwhile; this copy may predate it.
       state[kind] = doc;
       state.loaded[kind] = true;

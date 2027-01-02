@@ -1,9 +1,9 @@
-// Road-condition and detour documents: validation, merging, and shared-drive persistence.
+// Road-condition and detour documents: validation, merging, cached public reads, and shared-drive persistence.
 import { PublishConflictError, readJson, readVersionedJson, writeVersionedJson } from '../assets/map-defaults.mjs';
 
 const CONDITIONS = new Set(['icy', 'plowed', 'clear']);
 const SAVE_ATTEMPTS = 3; // Rebase and retry when another save lands first.
-const driveFilesUrl = 'https://www.googleapis.com/drive/v3/files/';
+const HTTPS_DIRECTORY = /^https:\/\/[^?#]+\/$/; // File IDs are appended to the cache address.
 const DRIVE_ID = /^[A-Za-z0-9_-]+$/;
 
 /** Raised when another user changed an item after this user last saw it. */
@@ -135,27 +135,28 @@ export function rebaseDetour(original, latest, edit, activationIntent = false) {
 
 /**
  * Reads `assets/roads-config.json`. `configured` is false until both shared-drive files are set.
- * @throws {Error} For malformed IDs.
+ * @throws {Error} For malformed IDs, or a `cacheUrl` that is not an HTTPS address ending in `/`.
  */
 export async function readRoadsConfig() {
   const config = await readJson(new URL('../assets/roads-config.json', import.meta.url));
   const files = [config?.conditions, config?.detours];
-  if (files.some(file => [file?.fileId, file?.resourceKey].some(value => !isText(value) || (value && !DRIVE_ID.test(value))))) {
+  if (!isText(config?.cacheUrl) || !HTTPS_DIRECTORY.test(config.cacheUrl) ||
+      files.some(file => [file?.fileId, file?.resourceKey].some(value => !isText(value) || (value && !DRIVE_ID.test(value))))) {
     throw new Error('The road page configuration is invalid.');
   }
   return { ...config, configured: files.every(file => file.fileId) };
 }
 
-/** Reads a link-readable shared file without sign-in. */
-export function readPublic(file, apiKey, validate) {
-  const url = new URL(file.fileId, driveFilesUrl);
-  url.searchParams.set('alt', 'media');
-  url.searchParams.set('supportsAllDrives', 'true');
-  url.searchParams.set('key', apiKey);
-  const headers = file.resourceKey
-    ? { 'X-Goog-Drive-Resource-Keys': `${file.fileId}/${file.resourceKey}` }
-    : undefined;
-  return readJson(url, headers).then(validate);
+/**
+ * Reads a link-readable shared file without sign-in, through the file cache so that map viewers
+ * do not use Drive API quota.
+ *
+ * @pre `cacheUrl` comes from `readRoadsConfig`, and the cache's allowlist includes `file.fileId`.
+ * @post Resolves to the validated document, which can be up to about a minute behind Drive.
+ * @throws {Error} When the cache cannot provide the file or the document is invalid.
+ */
+export function readPublic(file, cacheUrl, validate) {
+  return readJson(new URL(file.fileId, cacheUrl)).then(validate);
 }
 
 /** Reads a shared file as the signed-in user. */
