@@ -61,10 +61,14 @@ function harness({
   let activeLayer;
   let chpLayer;
   let mapOptions;
+  const documentEvents = new Map();
   const document = {
     body: { insertAdjacentHTML() {} },
     activeElement: null,
-    addEventListener() {},
+    addEventListener(event, callback) { documentEvents.set(event, callback); },
+    removeEventListener(event, callback) {
+      if (documentEvents.get(event) === callback) documentEvents.delete(event);
+    },
     getElementById: id => ({ 'snowplow-status': status, 'snowplow-legend': legendElement,
       'snowplow-streets': streetDetails, 'snowplow-missing': missing,
       'snowplow-missing-summary': missingSummary, 'snowplow-missing-names': missingNames })[id] ?? null,
@@ -138,13 +142,17 @@ function harness({
               classList: { toggle(name, enabled) { this[name] = enabled; } },
               focus() { document.activeElement = this; } },
             bindPopup(markup) { this.popup = markup; },
+            bindTooltip(markup, options) {
+              this.tooltip = { markup, options };
+            },
             setPopupContent(markup) { this.popup = markup; },
             setStyle(style) { this.style = { ...this.style, ...style }; this.styleUpdates = (this.styleUpdates || 0) + 1; },
             bringToFront() {},
             on(event, callback) { this.events[event] = callback; },
             getElement() { return this.path; },
             openPopup() { this.popupOpen = true; },
-            closePopup() { this.popupOpen = false; }
+            closePopup() { this.popupOpen = false; },
+            closeTooltip() { this.tooltipClosed = true; }
           };
           road.toGeoJSON = () => feature;
           options.onEachFeature(feature, road);
@@ -181,7 +189,8 @@ function harness({
       missing, missingSummary, missingNames, document };
   }
   const config = context.SnowplowOverlay.create(map, () => legend.push(config.showInLegend));
-  return { config, layer: config.layer, requests, timers, errors, legend, document, snowplow: context.SnowplowOverlay };
+  return { config, layer: config.layer, requests, timers, errors, legend, document, documentEvents,
+    snowplow: context.SnowplowOverlay };
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -440,7 +449,7 @@ test('duplicate street names keep distinct road paths in feed order', async () =
   assert.equal(second.style.label, 'Clear');
 });
 test('roads expose textual details and open and close popups with the keyboard without trapping navigation', async () => {
-  const { layer, requests } = harness();
+  const { layer, requests, documentEvents } = harness();
   layer.events.add();
   const feature = street('Unplowed', '<Test Road>');
   feature.properties.Cindered = 'YES';
@@ -448,6 +457,17 @@ test('roads expose textual details and open and close popups with the keyboard w
   await flush();
   const road = layer.getLayers()[0];
   road.events.add();
+  assert.equal(road.tooltip.markup.textContent, '<Test Road>');
+  assert.equal(road.tooltip.options.sticky, true);
+  assert.notEqual(road.tooltip.options.permanent, true);
+  road.events.tooltipopen();
+  documentEvents.get('keydown')({ key: 'Tab' });
+  assert.notEqual(road.tooltipClosed, true);
+  documentEvents.get('keydown')({ key: 'Escape' });
+  assert.equal(road.tooltipClosed, true);
+  road.events.tooltipclose();
+  assert.equal(documentEvents.has('keydown'), false);
+  road.tooltipClosed = false;
   assert.equal(road.path.attributes.tabindex, '0');
   assert.equal(road.path.attributes.role, 'button');
   assert.match(road.path.attributes['aria-label'], /<Test Road>\. Status: Unplowed\. Cindered: Yes/);
@@ -458,7 +478,10 @@ test('roads expose textual details and open and close popups with the keyboard w
     assert.equal(prevented, ['Enter', ' ', 'Escape'].includes(key));
     assert.equal(stopped, prevented);
     if (key === 'Enter' || key === ' ') assert.equal(road.popupOpen, true);
-    if (key === 'Escape') assert.equal(road.popupOpen, false);
+    if (key === 'Escape') {
+      assert.equal(road.popupOpen, false);
+      assert.equal(road.tooltipClosed, true);
+    }
   }
 });
 

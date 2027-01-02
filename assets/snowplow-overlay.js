@@ -231,11 +231,21 @@
   /**
    * Bind a text popup and keyboard-operable SVG road without intercepting map navigation keys.
    * @pre The road is a Leaflet path for a validated feature.
-   * @post Enter/Space open details, Escape closes them, and focus has a full textual street description.
-   * @sideEffects Registers layer events and assigns SVG accessibility attributes after each addition.
+   * @post Hover and keyboard focus show the street name; Enter/Space open details and Escape dismisses them.
+   * Focus has a full textual street description.
+   * @sideEffects Registers layer events and assigns SVG accessibility attributes and tooltip content.
+   * A document Escape listener exists only while the tooltip is open.
    */
   function bindStreetDetails(feature, road) {
     road.bindPopup(streetPopup(feature.properties));
+    const labelElement = document.createElement('span');
+    labelElement.textContent = feature.properties.Street.trim();
+    road.bindTooltip(labelElement, { sticky: true, className: 'snowplow-street-label' });
+    const dismissTooltip = event => {
+      if (event.key === 'Escape') road.closeTooltip();
+    };
+    road.on('tooltipopen', () => document.addEventListener('keydown', dismissTooltip));
+    road.on('tooltipclose', () => document.removeEventListener('keydown', dismissTooltip));
     let clearHighlight = () => {};
     const unhighlight = () => clearHighlight();
     const highlight = () => {
@@ -256,7 +266,10 @@
         if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
-        if (event.key === 'Escape') road.closePopup();
+        if (event.key === 'Escape') {
+          road.closeTooltip();
+          road.closePopup();
+        }
         else road.openPopup();
       };
     });
