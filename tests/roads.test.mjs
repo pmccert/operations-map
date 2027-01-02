@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildNetwork, detourFeatures, highwayFeatures, route } from '../roads/network.mjs';
+import { buildNetwork, detourFeatures, highwayFeatures, mergeHighwayFeatures, route } from '../roads/network.mjs';
 import {
   EditConflictError, emptyConditions, initialsFrom, parseControlPoints, saveShared, setConditions, validateConditions
 } from '../roads/store.mjs';
@@ -148,6 +148,24 @@ test('highway reports become snowplow-style features, unreported pieces stay unk
   assert.deepEqual([other.properties.Status, other.properties['Time updated']], ['Unknown', '']);
   const later = highwayFeatures(network, { version: 1, segments: { [first]: report } }, now + 5 * 3600000);
   assert.match(later.features[0].properties['Time updated'], /STALE/);
+});
+
+test('adjacent highway pieces merge only across matching status and cindered treatment', () => {
+  const feature = (status, cindered, coords) => ({
+    type: 'Feature',
+    properties: { Street: 'piece', Status: status, Cindered: cindered },
+    geometry: { type: 'LineString', coordinates: coords }
+  });
+  const merged = mergeHighwayFeatures(collection(
+    feature('Clear', 'No', [[0, 0], [1, 0]]),
+    feature('Clear', 'No', [[1, 0], [2, 0]]),
+    feature('Icy/Hazardous', 'Yes', [[2, 0], [3, 0]])
+  ));
+  assert.equal(merged.features.length, 2);
+  assert.deepEqual(merged.features[0].geometry.coordinates, [[0, 0], [1, 0], [2, 0]]);
+  assert.equal(merged.features[0].properties.Status, 'Clear');
+  assert.deepEqual(merged.features[1].geometry.coordinates, [[2, 0], [3, 0]]);
+  assert.equal(merged.features[1].properties.Status, 'Icy/Hazardous');
 });
 
 test('control points are read from quoted CSV, skipping unnamed rows', () => {
