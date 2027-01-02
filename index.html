@@ -562,6 +562,48 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       align-items: center;
       gap: 8px;
       flex: 1;
+      min-width: 0;
+    }
+    .sheet-card-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .btn-refresh-sheet {
+      background: #f1f3f4;
+      border: 1px solid #ccc;
+      color: #333;
+      border-radius: 4px;
+      padding: 4px 8px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-height: 30px;
+    }
+    .btn-refresh-sheet:hover {
+      background: #e8f0fe;
+      border-color: #1a73e8;
+    }
+    @media (max-width: 540px) {
+      .sheet-card-header {
+        flex-wrap: wrap;
+      }
+      .sheet-card-title-group {
+        width: 100%;
+      }
+      .sheet-card-title-group .sheet-name-input {
+        flex: 1;
+        min-width: 0;
+        max-width: none;
+      }
+      .sheet-card-actions {
+        width: 100%;
+      }
     }
     .sheet-url-row {
       display: flex;
@@ -635,7 +677,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       padding: 4px 8px;
       display: flex;
       align-items: center;
+      justify-content: center;
       gap: 4px;
+      min-height: 30px;
       transition: background 0.15s, color 0.15s;
     }
     .btn-remove-sheet:hover {
