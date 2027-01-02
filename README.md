@@ -52,7 +52,8 @@ publicly accessible Google Sheet.
   “St.” (for example, `St Bernard`). Tab closes the suggestions while moving focus normally.
   Searching for a street name alone (e.g. `Azalea Drive`)
   centers the map on that street's centerpoint. Unmatched addresses are
-  reported without changing the current map view.
+  reported without changing the current map view. Incidents with blank
+  location fields are included in the incident totals but are not plotted.
 * **Fuzzy street matching & Google Geocoding fallback** — minor typos and common
   abbreviations (`Dr` → `Drive`, `Ave` → `Avenue`, etc.) in the incident address
   are tolerated. If an address cannot be found in `addresses.json`, the app falls
@@ -414,10 +415,11 @@ sheet, and all row field values.
    seconds. Open the circled **i** beside the CERT logo to see map-wide incident counts,
    the last successful live update, and the current zoom. The control turns red
    and shows a warning triangle when there are map warnings to read inside.
-   Click **unmatched locations** in the panel to see addresses grouped under links
-   to their source sheets (the link icon indicates a new tab). Unmatched incidents
-   remain in the totals but are not plotted. Each address has file and location
-   icons that show its `addresses.json` lookup and Google Geocoding details.
+   Click the location warning in the panel to see incidents with blank location
+   fields separately from addresses that could not be matched, grouped under links
+   to their source sheets (the link icon indicates a new tab). These incidents
+   remain in the totals but are not plotted. Each unmatched address has file and
+   location icons that show its `addresses.json` lookup and Google Geocoding details.
 8. A blank map can be loaded with no sheets configured; you can still add custom features,
    enable overlay layers, or return to **Manage Sheets** later.
 9. Click any marker to see its details (sheet name, label, status, resolved address).
