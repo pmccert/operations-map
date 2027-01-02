@@ -2,13 +2,16 @@
   const FEED_URL = 'https://us-central1-pmc-cert.cloudfunctions.net/sheet-to-streetname-geojson/1rL5mpL36_uWzgFXcMfQU1D_7SmSXSo9ndKQ7uEwBKCs?location_column=Street&sheet=Street%20Status&range=%27Street%20Status%27%21A1%3AF';
   const DEFAULT_REFRESH_INTERVAL_MS = 60000; // One minute between feed checks unless the page chooses another.
   const ROAD_WEIGHT = 4; // Default road stroke width in pixels.
-  const PLOWED_WEIGHT = 6; // Twice the clear width distinguishes plowed roads without color.
+  const PLOWED_WEIGHT = 5; // Plowed and unplowed roads share a medium width in pixels.
   const CLEAR_WEIGHT = 3; // Clear roads recede behind roads that still need attention.
-  const UNPLOWED_WEIGHT = 9; // Three times the clear width distinguishes unplowed roads without color.
+  const UNPLOWED_WEIGHT = PLOWED_WEIGHT;
+  const UNPLOWED_BACKGROUND = { color: '#ff5757', weight: 6 }; // Six-pixel solid backing for unplowed roads.
   const ICY_WEIGHT = 6; // Solid core of an icy or hazardous road.
   const OUTLINE_WEIGHT = 7; // Wide enough for the SVG filter to cut out the center.
   const UNKNOWN_WEIGHT = 2; // Thin stroke for roads without a recognized status.
   const CINDER_DASH = '0 20'; // Zero-length round dashes form circular dots on a twenty-pixel repeat.
+  const UNPLOWED_DASH = '16 4'; // Sixteen-pixel dashes plus four-pixel gaps match the cinder repeat.
+  const UNPLOWED_DASH_OFFSET = '8'; // Shift by half a dash so zero-offset cinder dots sit at dash centers.
   const CINDER_HALO_WEIGHT = 7; // White backing extends one and a half pixels around each dot.
   const CINDER_WEIGHT = 4; // Four-pixel cinder dots.
   const CINDER_COLOR = '#5C3E3C'; // Dark brown-gray matches the cindered road treatment.
@@ -31,7 +34,8 @@
   const STYLES = new Map([
     ['clear', { label: 'Clear', color: '#009e73', weight: CLEAR_WEIGHT }],
     ['plowed', { label: 'Plowed', color: '#003b8e', weight: PLOWED_WEIGHT }],
-    ['unplowed', { label: 'Unplowed', color: '#8b0000', weight: UNPLOWED_WEIGHT }],
+    ['unplowed', { label: 'Unplowed', color: '#8b0000', weight: UNPLOWED_WEIGHT, background: UNPLOWED_BACKGROUND,
+      className: 'snowplow-road-unplowed', dashArray: UNPLOWED_DASH, dashOffset: UNPLOWED_DASH_OFFSET, lineCap: 'butt' }],
     ['icy/hazardous', { label: 'Icy / hazardous', color: ICY_COLOR, weight: ICY_WEIGHT, warning: true }],
     ['cindered', { label: 'Cindered', color: '#003b8e', dashArray: '1 8' }],
     ['not serviceable', { label: 'Not serviceable', color: '#000000', weight: OUTLINE_WEIGHT, className: 'snowplow-road-outline' }],
@@ -78,6 +82,7 @@
   function roadStroke(properties) {
     const style = roadStyle(properties);
     return { weight: ROAD_WEIGHT, lineCap: 'round', ...style, dashArray: style.dashArray || null,
+      dashOffset: style.dashOffset || null,
       className: `snowplow-road ${style.className || ''}`.trim() };
   }
 
@@ -290,6 +295,9 @@
    * @returns {string} Markup with no accessible name; the adjacent label names the status.
    */
   function legendSwatch(style) {
+    const background = style.background ? `
+      <line x1="4" y1="9" x2="40" y2="9" stroke="${style.background.color}"
+        stroke-width="${style.background.weight}" stroke-linecap="round" />` : '';
     const treatment = style.cinderOverlay ? CINDER_STROKES.map(stroke => `
       <line x1="4" y1="9" x2="40" y2="9" stroke="${stroke.color}" stroke-width="${stroke.weight}"
         stroke-linecap="${stroke.lineCap}" stroke-dasharray="${stroke.dashArray}"
@@ -298,9 +306,11 @@
       <svg x="14" y="1" width="${WARNING_SWATCH_SIZE}" height="${WARNING_SWATCH_SIZE}" viewBox="0 0 24 24">${WARNING_SHAPE}
       </svg>` : '';
     return `<svg class="legend-line-swatch" width="44" height="18" aria-hidden="true" focusable="false">
+      ${background}
       <line x1="4" y1="9" x2="40" y2="9" stroke="${style.color}"
-        stroke-width="${style.weight ?? ROAD_WEIGHT}" stroke-linecap="round"
+        stroke-width="${style.weight ?? ROAD_WEIGHT}" stroke-linecap="${style.lineCap || 'round'}"
         stroke-dasharray="${style.dashArray || 'none'}"
+        stroke-dashoffset="${style.dashOffset || '0'}"
         class="${style.className || ''}" />
       ${treatment}${warning}
     </svg>`;
@@ -430,6 +440,16 @@
     }
     const hazards = mapped.features.filter(feature => roadStyle(feature.properties).warning);
     if (hazards.length) addDecoration(warningTrail(hazards));
+    for (const feature of mapped.features) {
+      if (!roadStyle(feature.properties).background) continue;
+      const group = decorate([feature], { ...UNPLOWED_BACKGROUND, opacity: 1, lineCap: 'round', className: 'snowplow-road' });
+      for (const path of group.getLayers()) {
+        group.removeLayer(path);
+        path.snowplowBackground = true;
+        path.on('add', () => path.bringToBack());
+        addDecoration(path);
+      }
+    }
     return layer;
   }
 
@@ -488,6 +508,16 @@
           record.road.setStyle(roadStroke(feature.properties));
           record.road.getElement()?.classList.toggle('snowplow-road-outline',
             roadStyle(feature.properties).className === 'snowplow-road-outline');
+          record.road.getElement()?.classList.toggle('snowplow-road-unplowed',
+            Boolean(roadStyle(feature.properties).background));
+          if (record.background) layer.removeLayer(record.background);
+          record.background = null;
+          if (roadStyle(feature.properties).background) {
+            const preview = createPreview({ type: 'FeatureCollection', features: [record.feature] });
+            record.background = preview.getLayers().find(item => item.snowplowBackground);
+            preview.removeLayer(record.background);
+            layer.addLayer(record.background);
+          }
         }
         if (JSON.stringify(oldProperties) !== JSON.stringify(feature.properties)) {
           record.road.setPopupContent(streetPopup(feature.properties));
@@ -517,17 +547,19 @@
       for (const records of previous.values()) {
         for (const record of records) {
           layer.removeLayer(record.road);
+          if (record.background) layer.removeLayer(record.background);
           for (const decoration of record.decorations) layer.removeLayer(decoration);
         }
       }
       if (added.length) {
         restackDecorations = true;
         const preview = createPreview({ type: 'FeatureCollection', features: added });
-        const records = new Map(added.map(feature => [feature, { feature, road: null, decorations: [] }]));
+        const records = new Map(added.map(feature => [feature, { feature, road: null, background: null, decorations: [] }]));
         for (const item of preview.getLayers()) {
           if (!item.feature) continue;
           const record = records.get(item.feature);
-          if (item.snowplowDecorative) record.decorations.push(item);
+          if (item.snowplowBackground) record.background = item;
+          else if (item.snowplowDecorative) record.decorations.push(item);
           else record.road = item;
           preview.removeLayer(item);
           layer.addLayer(item);

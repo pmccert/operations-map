@@ -225,6 +225,10 @@ publicly accessible Google Sheet.
   road status without replacing its color. Blank or unrecognized treatment
   values are **Unknown**, not **No**; dates do not imply treatment.
   Road condition remains visible between the dots.
+  Unplowed roads have a 5-pixel dark-red core with long dashes over a 6-pixel bright-red
+  (`#ff5757`) solid background; both live maps and the legend use this styling.
+  The dark-red pattern uses 16-pixel dashes, 4-pixel gaps, and an 8-pixel offset
+  so cinder dots fall at dash centers on the shared 20-pixel repeat.
   Legacy `Status: Cindered` records retain dotted blue styling.
   Blank or unrecognized statuses use long gray dashes labeled "Unknown status".
   Select a street to see its name, **Status**, plowed/cindered dates, and
