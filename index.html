@@ -4999,7 +4999,8 @@ const ALL_FA_ICONS = [
    * @pre `config.entry` is a normalized public My Maps source and Leaflet/network APIs are available.
    * @post Returns true when the current request adds data, or false if already loaded or invalidated.
    *       Reuses an in-progress load and clears stale data only before successful replacement.
-   * @sideEffects Performs a credential-free network request and mutates the Leaflet GeoJSON layer.
+   * @sideEffects Performs a credential-free network request, mutates the Leaflet GeoJSON layer,
+   *              and refreshes the legend after a current request succeeds.
    * @throws {Error} Rejects with a fetch or KML parsing failure from the existing source loader.
    */
   async function loadPmcDivisions(config) {
@@ -5025,6 +5026,7 @@ const ALL_FA_ICONS = [
           { label: 'PMC division boundary', color: config.entry.color, colorName: 'teal' }
         ];
         config.entry.loaded = true;
+        updateLegend();
         return true;
       } catch (err) {
         if (config.activated && config.entry.loadToken === loadToken) throw err;

@@ -415,6 +415,75 @@ test('PMC divisions load public KML and reload after shared state disables them'
   assert.equal(statuses.at(-1), 'Another layer is loading.');
 });
 
+test('PMC divisions legend follows asynchronous overlay loads and ignores stale responses', async () => {
+  const { context: c, elements } = harness();
+  vm.runInContext([
+    'createPmcDivisionsOverlay', 'resetPmcDivisions', 'clearThirdPartyLayer', 'loadThirdPartyLayer'
+  ].map(name => functionSource(name)).join('\n'), c);
+  const layer = {
+    data: [],
+    addData(data) { this.data.push(...data.features); },
+    clearLayers() { this.data = []; }
+  };
+  c.L.geoJSON = () => layer;
+  const config = c.createPmcDivisionsOverlay();
+  c.thirdPartyLayers = { 'PMC Divisions': config };
+  const activeLayers = new Set();
+  const handlers = {};
+  c.map = {
+    on: (event, handler) => { handlers[event] = handler; },
+    hasLayer: value => activeLayers.has(value),
+    addLayer(value) { activeLayers.add(value); handlers.overlayadd({ layer: value }); },
+    removeLayer(value) { activeLayers.delete(value); handlers.overlayremove({ layer: value }); }
+  };
+  c.decorateThirdPartyLayerControl = () => {};
+  c.persistAppState = () => {};
+  c.canEnableThirdPartyLayer = () => true;
+  c.setStatus = () => {};
+  const requests = [];
+  c.fetchVectorLayerGeoJson = () => new Promise(resolve => requests.push(resolve));
+  const loads = [];
+  const loadLayer = c.loadThirdPartyLayer;
+  c.loadThirdPartyLayer = name => { loads.push(loadLayer(name)); };
+  for (const event of ['overlayadd', 'overlayremove']) {
+    const handler = html.match(new RegExp(`^  map\\.on\\('${event}', function \\(e\\) \\{[^]*?^  \\}\\);`, 'm'));
+    assert.ok(handler, `Missing ${event} handler`);
+    vm.runInContext(handler[0], c);
+  }
+  const legend = () => elements.get('map-legend-box').innerHTML;
+  const response = (name, color) => ({
+    type: 'FeatureCollection',
+    features: [{ properties: { name }, kmlStyle: { color } }]
+  });
+
+  c.map.addLayer(layer);
+  assert.match(legend(), /PMC division boundary/);
+  requests[0](response('Division Alpha', '#123456'));
+  await loads[0];
+  assert.doesNotMatch(legend(), /PMC division boundary/);
+  assert.match(legend(), /background-color: #123456;.*Division Alpha/);
+
+  c.map.removeLayer(layer);
+  c.map.addLayer(layer);
+  c.map.removeLayer(layer);
+  assert.doesNotMatch(legend(), /PMC Divisions/);
+  requests[1](response('Disabled response', '#111111'));
+  await loads[1];
+  assert.doesNotMatch(legend(), /PMC Divisions|Disabled response/);
+
+  c.map.addLayer(layer);
+  c.map.removeLayer(layer);
+  c.map.addLayer(layer);
+  requests[3](response('Current division', '#abcdef'));
+  await loads[3];
+  assert.match(legend(), /background-color: #ABCDEF;.*Current division/);
+  const currentLegend = legend();
+  requests[2](response('Stale division', '#222222'));
+  await loads[2];
+  assert.equal(legend(), currentLegend);
+  assert.equal(layer.data[0].properties.name, 'Current division');
+});
+
 test('switching preset runtime layers reloads previously cleared PMC divisions', async () => {
   const { context: c } = harness();
   vm.runInContext([
