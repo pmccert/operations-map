@@ -122,7 +122,7 @@ const functions = [
   'renderSheetShortcut', 'legendStyleToggle', 'updateLegend',
   'updateMapAlerts', 'normalizeVectorLayerConfig', 'normalizeVectorLayerConfigs',
   'detectDataSourceUrl', 'extractDriveFileId', 'serializeVectorLayers',
-  'vectorLayerDataUrl', 'fetchVectorLayerGeoJson', 'parseKmlGeoJson',
+  'vectorLayerDataUrl', 'fetchVectorLayerGeoJson', 'parseKmlGeoJson', 'addPmcDivisionLabel',
   'loadPmcDivisions',
   'applyMapSnapshot', 'importMapSnapshot', 'pullSharedMapFromDrive', 'startSharedMapPolling',
   'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
@@ -222,6 +222,45 @@ test('PMC divisions are a built-in public My Maps third-party layer', () => {
   assert.match(html, /mid=1pD-XdnHO6nscNChGysQZmjGTiuw7MPI/);
   assert.match(html, /else if \(layerName === 'PMC Divisions'\)/);
   assert.match(html, /await loadPmcDivisions\(thirdPartyLayers\[layerName\]\)/);
+});
+
+test('PMC division polygons receive permanent labels from KML names', () => {
+  const { context: c } = harness();
+  const labels = [];
+  const featureLayer = {
+    bindTooltip(label, options) {
+      labels.push({ label: label.textContent, options });
+    }
+  };
+  c.addPmcDivisionLabel({
+    geometry: { type: 'Polygon', coordinates: [] },
+    properties: { name: '  Division Alpha  ' }
+  }, featureLayer);
+  c.addPmcDivisionLabel({
+    geometry: { type: 'MultiPolygon', coordinates: [] },
+    properties: { name: payload }
+  }, featureLayer);
+  c.addPmcDivisionLabel({
+    geometry: { type: 'Polygon', coordinates: [] },
+    properties: { name: '   ' }
+  }, featureLayer);
+  c.addPmcDivisionLabel({
+    geometry: { type: 'LineString', coordinates: [] },
+    properties: { name: 'Division Bravo' }
+  }, featureLayer);
+  c.addPmcDivisionLabel({
+    geometry: { type: 'GeometryCollection', geometries: [{ type: 'LineString', coordinates: [] }] },
+    properties: { name: 'Division Charlie' }
+  }, featureLayer);
+  assert.deepEqual(labels.map(entry => entry.label), ['Division Alpha', payload]);
+  for (const entry of labels) {
+    assert.equal(entry.options.permanent, true);
+    assert.equal(entry.options.direction, 'center');
+    assert.equal(entry.options.className, 'pmc-division-label');
+    assert.equal(entry.options.interactive, false);
+  }
+  assert.match(html, /\.leaflet-tooltip\.pmc-division-label \{/);
+  assert.match(html, /text-shadow:/);
 });
 
 test('PMC divisions load public KML and reload after shared state disables them', async () => {
