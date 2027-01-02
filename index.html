@@ -2476,6 +2476,21 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     .leaflet-tooltip.genasys-zone-label::before {
       display: none;
     }
+    .leaflet-tooltip.pmc-division-label {
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      color: #183a43;
+      font-size: 12px; /* Keep division names readable without overpowering the boundary lines. */
+      font-weight: 800;
+      padding: 0;
+      text-align: center;
+      text-shadow: -1px 0 #fff, 1px 0 #fff, 0 -1px #fff, 0 1px #fff;
+      white-space: nowrap;
+    }
+    .leaflet-tooltip.pmc-division-label::before {
+      display: none;
+    }
     .map-legend .legend-color-swatch {
       width: 12px;
       height: 12px;
@@ -4824,6 +4839,34 @@ const ALL_FA_ICONS = [
   }
 
   /**
+   * Add a permanent, contrast-safe label for a named PMC divisions polygon.
+   *
+   * @pre `feature` is a parsed GeoJSON feature and `featureLayer` is its Leaflet layer.
+   * @post A named polygon or multipolygon receives a permanent tooltip from the exported
+   *       KML placemark name; unnamed and non-polygon features receive no label.
+   * @sideEffects Creates a DOM span and binds a permanent Leaflet tooltip to the feature.
+   * @throws {Error} Never throws for missing properties or unsupported geometry.
+   */
+  function addPmcDivisionLabel(feature, featureLayer) {
+    const geometryType = feature?.geometry?.type;
+    const hasPolygonGeometry = geometryType === 'Polygon' || geometryType === 'MultiPolygon' ||
+      (geometryType === 'GeometryCollection' &&
+        (feature.geometry.geometries ?? []).some(geometry =>
+          geometry?.type === 'Polygon' || geometry?.type === 'MultiPolygon'));
+    if (!hasPolygonGeometry) return;
+    const name = feature?.properties?.name;
+    if (typeof name !== 'string' || !name.trim()) return;
+    const labelElement = document.createElement('span');
+    labelElement.textContent = name.trim();
+    featureLayer.bindTooltip(labelElement, {
+      permanent: true,
+      direction: 'center',
+      className: 'pmc-division-label',
+      interactive: false
+    });
+  }
+
+  /**
    * Create the PMC divisions My Maps overlay.
    *
    * @pre Leaflet is initialized and the public Google My Maps export remains available.
@@ -4847,6 +4890,7 @@ const ALL_FA_ICONS = [
       style: () => vectorLayerStyle(entry.color),
       onEachFeature: (feature, featureLayer) => {
         featureLayer.bindPopup(() => vectorFeaturePopupHtml(entry.name, feature, true));
+        addPmcDivisionLabel(feature, featureLayer);
       }
     });
     return {
