@@ -10,13 +10,10 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="app-version" content="686a7db" />
+  <meta name="app-version" content="765b846" />
   <title>PMC CERT Map</title>
   <script async src="assets/analytics.js"></script>
   <link rel="stylesheet" href="assets/snowplow-overlay.css" />
-
-  <!-- Google Identity Services (GIS) -->
-  <script id="google-gis-client" src="https://accounts.google.com/gsi/client" async defer></script>
 
   <!-- Font Awesome 6 Free (CDN) -->
   <link
@@ -1477,7 +1474,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     body:has(#map-information-toggle[aria-expanded="true"]) #status-bar {
       bottom: calc(var(--cert-logo-size) + 18px);
     }
-    #map-information-unmatched {
+    #map-information-unmatched,
+    #map-information-changes {
       padding: 0;
       border: 0;
       background: none;
@@ -1487,12 +1485,27 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       cursor: pointer;
     }
     #map-information-unmatched:hover,
-    #map-information-unmatched:focus-visible {
+    #map-information-unmatched:focus-visible,
+    #map-information-changes:hover,
+    #map-information-changes:focus-visible {
       color: #b9dcff;
     }
-    #map-information-unmatched:focus-visible {
+    #map-information-unmatched:focus-visible,
+    #map-information-changes:focus-visible {
       outline: 2px solid currentColor;
       outline-offset: 2px;
+    }
+    .change-log-status-icon {
+      display: inline-grid;
+      place-items: center;
+      width: 18px;
+      height: 18px;
+      margin: 0 3px;
+      border-radius: 50%;
+      color: #fff;
+      font-size: 0.68rem;
+      vertical-align: middle;
+      box-shadow: 0 0 0 1px rgb(255 255 255 / 25%);
     }
     .unmatched-locations-modal-box {
       width: min(560px, 92vw);
@@ -1621,6 +1634,9 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     .commit-info-modal-box, .layer-metadata-modal-box {
       width: min(420px, 92vw);
     }
+    .commit-info-modal-box.changelog-enabled {
+      width: min(520px, 92vw);
+    }
     .commit-info-details {
       display: grid;
       gap: 8px;
@@ -1631,6 +1647,39 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     .commit-info-details a {
       color: #1a5a8a;
       font-weight: 600;
+    }
+    .changelog-details {
+      margin: 12px 0;
+      border-top: 1px solid #ddd;
+      padding-top: 10px;
+    }
+    .changelog-details summary {
+      cursor: pointer;
+      font-weight: 700;
+      color: #1a202c;
+    }
+    .changelog-list {
+      max-height: min(360px, 55vh);
+      overflow-y: auto;
+      margin-top: 8px;
+    }
+    .changelog-status {
+      color: #555;
+      font-size: 0.82rem;
+    }
+    .changelog-entry {
+      border-left: 3px solid #91a7bd;
+      margin: 8px 0;
+      padding: 2px 0 2px 10px;
+    }
+    .changelog-entry time {
+      display: block;
+      color: #666;
+      font-size: 0.78rem;
+    }
+    .changelog-entry p {
+      margin: 4px 0 0;
+      line-height: 1.35;
     }
     .layer-metadata-fields dt {
       font-weight: 600;
@@ -1753,10 +1802,24 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       font-weight: 700;
       white-space: nowrap;
     }
+    #demo-banner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 4px 16px;
+      padding: 8px 16px;
+      background: #e8f0fe;
+      color: #17365d;
+    }
+    #demo-banner a { color: inherit; }
+    #demo-status:empty { display: none; }
+    body.demo-mode #toolbar { display: none; }
     @media (max-width: 680px) {
       #shared-map-mode-banner {
-        flex-basis: 92px;
-        height: 92px;
+        flex: none;
+        height: auto;
+        min-height: 52px;
         padding: 8px 12px;
       }
     }
@@ -1770,7 +1833,39 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
     body.shared-map-active #toolbar { top: calc(62px + var(--sheet-warning-height, 0px)); }
     @media (max-width: 680px) {
-      body.shared-map-active #toolbar { top: calc(102px + var(--sheet-warning-height, 0px)); }
+      body:not(.field-team-mode, .preset-editor-mode) #map-layout {
+        width: 100%;
+        height: 100dvh;
+      }
+      #toolbar,
+      body.shared-map-active #toolbar {
+        position: relative;
+        top: auto;
+        left: auto;
+        flex: none;
+        display: grid;
+        grid-template-columns: auto minmax(0, 346px);
+        align-items: center;
+        gap: 4px 8px;
+        padding: 8px 10px;
+        background: #f8f9fa;
+      }
+      .toolbar-menu-trigger {
+        min-height: 44px;
+      }
+      .toolbar-menu-label {
+        display: none;
+      }
+      #toolbar .location-search-form {
+        margin-top: 0;
+      }
+      #toolbar .location-search-input {
+        flex: 1;
+      }
+      #toolbar .location-search-status {
+        grid-column: 2;
+        max-width: none;
+      }
     }
     .toolbar-menu {
       position: relative;
@@ -1833,6 +1928,17 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       border: 1px solid #aaa;
       border-radius: 5px;
       box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+    }
+    @media (max-width: 680px) {
+      .toolbar-menu-content {
+        box-sizing: border-box;
+        max-height: var(--toolbar-menu-max-height, none);
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+      }
+      body:has(.toolbar-menu[open]) #map-information-control {
+        z-index: 1000; /* Below the open menu so its bottom actions can be tapped. */
+      }
     }
     .toolbar-menu-content .toolbar-btn,
     .toolbar-menu-content .toolbar-select {
@@ -2050,6 +2156,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     /* ── Incident popup ──────────────────────────────────────── */
     .incident-popup { font-size: 0.88rem; line-height: 1.6; }
     .chp-incident-popup { max-height: min(240px, 35vh); overflow-y: auto; }
+    .vector-kml-popup { max-height: min(240px, 35vh); overflow: auto; overflow-wrap: anywhere; }
+    .vector-kml-popup span { white-space: pre-wrap; }
     .incident-popup .badge {
       display: inline-block;
       padding: 1px 7px;
@@ -2287,6 +2395,19 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       color: #444;
       line-height: 1.2;
     }
+    @media (max-width: 680px) {
+      body:not(.field-team-mode, .preset-editor-mode) .map-disclosure > summary {
+        min-height: 44px;
+      }
+      body:not(.field-team-mode, .preset-editor-mode) .map-legend .legend-sheet-name {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      body:not(.field-team-mode, .preset-editor-mode) .map-legend .sheet-open-link {
+        min-width: 44px;
+        min-height: 44px;
+      }
+    }
     .leaflet-control-layers .fire-layer-control-label,
     .leaflet-control-layers .third-party-metadata-row {
       display: flex;
@@ -2427,6 +2548,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       Choose a startup disaster mode, then configure any Google Sheets below. You
       can add multiple sheets, each with its own icon, color, and column mapping.
     </p>
+    <p id="demo-entry" class="hidden"><a href="?demo=1">Explore demo</a> with fictional incidents.</p>
 
     <div class="disaster-mode-section">
       <label class="field-label" style="margin-bottom: 8px;">Startup disaster mode</label>
@@ -2461,7 +2583,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       <div id="vector-layers-container"></div>
       <div class="vector-layer-add-grid">
         <input id="vector-layer-title-input" class="text-input" type="text" placeholder="Layer title (shown in the legend)" autocomplete="off" aria-label="Layer title" />
-        <input id="vector-layer-url-input" class="text-input" type="url" placeholder="https://… GeoJSON, KML, Drive, ArcGIS, or tile URL" autocomplete="off" aria-label="Layer URL" />
+        <input id="vector-layer-url-input" class="text-input" type="url" placeholder="https://… My Maps, GeoJSON, KML, Drive, ArcGIS, or tile URL" autocomplete="off" aria-label="Layer URL" />
       </div>
       <div id="vector-layer-detect-status" class="category-options-note" aria-live="polite"></div>
       <button type="button" id="btn-add-vector-layer" class="btn-add-sheet">
@@ -2728,6 +2850,11 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 
 <!-- Map container and shared access mode -->
 <div id="map-layout">
+  <div id="demo-banner" class="hidden">
+    <strong>Demo mode &mdash; sample data</strong>
+    <span id="demo-status" role="status"></span>
+    <a href="?">Exit demo</a>
+  </div>
   <div id="shared-map-mode-banner" class="hidden" role="status" aria-live="polite">
     <strong id="shared-map-mode-title"></strong>
     <span id="shared-map-mode-description"></span>
@@ -2737,13 +2864,10 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     <div class="sheet-freshness-messages"></div>
     <p>Use Refresh All or a sheet's Refresh button to try again. Automatic refresh retries when enabled.</p>
   </div>
-  <div id="map"></div>
-</div>
-
 <!-- Toolbar -->
 <div id="toolbar">
   <details class="toolbar-menu">
-    <summary class="toolbar-btn toolbar-menu-trigger" title="Open map actions"><i class="fa-solid fa-bars"></i> Map Actions</summary>
+    <summary class="toolbar-btn toolbar-menu-trigger" aria-label="Map Actions" title="Open map actions"><i class="fa-solid fa-bars" aria-hidden="true"></i><span class="toolbar-menu-label">Map Actions</span></summary>
     <div class="toolbar-menu-content">
       <button type="button" class="toolbar-btn" id="btn-change-sheet" title="Change / Manage Sheets"><i class="fa-solid fa-layer-group"></i> Manage Sheets</button>
       <a href="fieldteam/" class="toolbar-btn" title="Open the mobile field-team incident page"><i class="fa-solid fa-people-group" aria-hidden="true"></i> Field Team View</a>
@@ -2787,6 +2911,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   </form>
   <div id="location-search-status" class="location-search-status" role="status" aria-live="polite"></div>
 </div>
+  <div id="map"></div>
+</div>
 
 <!-- Status bar -->
 <div id="status-bar"></div>
@@ -2801,6 +2927,19 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     <p id="unmatched-locations-description">These addresses could not be matched to map locations and were not plotted. They are grouped by sheet; click a linked sheet heading to open it in a new tab. Use the file and location icons next to each address to inspect its addresses.json lookup and Google Geocoding details.</p>
     <div id="unmatched-locations-list" class="unmatched-locations-list"></div>
     <button type="button" id="unmatched-locations-done" class="btn-secondary">Close</button>
+  </div>
+</div>
+
+<!-- Map change log -->
+<div id="change-log-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="change-log-title" aria-describedby="change-log-description">
+  <div id="change-log-dialog" class="modal-box unmatched-locations-modal-box" tabindex="-1">
+    <div class="modal-title-row">
+      <h2 id="change-log-title">Map changes</h2>
+      <button type="button" id="change-log-close" class="modal-close-btn" title="Close" aria-label="Close change log">&times;</button>
+    </div>
+    <p id="change-log-description">Changes found by live sheet refreshes during this page session.</p>
+    <div id="change-log-list" class="unmatched-locations-list"></div>
+    <button type="button" id="change-log-done" class="btn-secondary">Close</button>
   </div>
 </div>
 
@@ -2826,6 +2965,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
       <p><strong>Map information</strong></p>
       <p>Zoom: <span id="map-information-zoom"></span> · Last live update: <span id="map-information-time">Not yet available</span></p>
       <p id="map-information-count">No incident data loaded.</p>
+      <button id="map-information-changes" type="button">Map changes</button>
       <button id="map-information-unmatched" class="hidden" type="button"></button>
       <p id="map-information-warning"></p>
       <p id="map-information-shared"></p>
@@ -2843,10 +2983,15 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     </div>
     <div class="commit-info-details">
       <div>Commit: <a href="https://github.com/phargogh/pmccert-map-data-from-google-sheet/commit/11b0c42" target="_blank" rel="noopener noreferrer">11b0c42</a></div>
-      <div>Commit timestamp: <time id="commit-date">2026-12-31 14:56:07 -0800</time></div>
-      <div>Built: <time id="build-date">2026-12-31T23:55:22Z</time> (<span id="build-age">calculating age...</span>)</div>
+      <div>Commit timestamp: <time id="commit-date">2027-01-01 17:15:53 -0800</time></div>
+      <div>Built: <time id="build-date">2027-01-02T01:19:56Z</time> (<span id="build-age">calculating age...</span>)</div>
       <div>Website: <a href="https://pmccert.com" target="_blank" rel="noopener noreferrer">pmccert.com</a></div>
     </div>
+    <details id="changelog-details" class="changelog-details">
+      <summary>Changelog</summary>
+      <div id="changelog-status" class="changelog-status" role="status" aria-live="polite">Loading changes…</div>
+      <div id="changelog-list" class="changelog-list"></div>
+    </details>
     <button type="button" id="commit-info-done" class="btn-secondary">Close</button>
   </div>
 </div>
@@ -2969,6 +3114,18 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
   // The admin page embeds the map with ?preseteditor=1 to reuse Manage Sheets without saving map state.
   const presetEditorMode = !fieldTeamMode && window.parent !== window && urlParams.get('preseteditor') === '1';
   if (presetEditorMode) document.body.classList.add('preset-editor-mode');
+  const demoMode = !fieldTeamMode && !presetEditorMode && !openedFromSharedMapUrl &&
+    urlParams.get('demo') === '1';
+  if (demoMode) {
+    document.body.classList.add('demo-mode');
+    document.getElementById('demo-banner').classList.remove('hidden');
+  } else {
+    if (!fieldTeamMode && !presetEditorMode) document.getElementById('demo-entry').classList.remove('hidden');
+    const gisScript = document.createElement('script');
+    gisScript.id = 'google-gis-client';
+    gisScript.src = 'https://accounts.google.com/gsi/client';
+    document.head.appendChild(gisScript);
+  }
   let fieldTeamSheetId = null;
   let fieldTeamAssignmentColumn = -1;
   let fieldTeamAssignmentColumnChecked = false;
@@ -3069,7 +3226,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     }
   }
 
-  const savedAppState = fieldTeamMode || presetEditorMode ? null : readAppState();
+  const savedAppState = fieldTeamMode || presetEditorMode || demoMode ? null : readAppState();
   let savedGeocoderUrl = '';
   let savedGeocoderOverridden = false;
   let localAddressesData = null;
@@ -4497,6 +4654,247 @@ const ALL_FA_ICONS = [
     return `<div class="incident-popup chp-incident-popup"><strong>${escHtml(title)}</strong>${fields.join('')}${updates.join('')}${attribution}</div>`;
   }
 
+  /**
+   * Create the read-only overlay of activated detours saved by the roads page.
+   * @pre Leaflet and the snowplow overlay script are loaded and the map controls are initialized before activation.
+   * @returns {object} An inactive catalog entry whose `refresh` re-reads the detours when it is enabled.
+   * @sideEffects While enabled, reads the shared detours file (with the signed-in account, or the
+   * public browser key) and the road geometry, redraws the layer, and updates the legend.
+   * Disabling cancels refreshes and clears it.
+   * @invariant A failed refresh keeps the last drawing and says so. Losing read access clears it.
+   * Failures are reported in the legend.
+   */
+  function createDetoursOverlay() {
+    const refreshIntervalMs = 60000; // Activated detours are re-read every minute.
+    const timeoutMs = 30000; // The street feed can be slow on a cold start.
+    const color = '#a855f7';
+    const layer = L.geoJSON(null, {
+      style: { color, weight: 9, opacity: 0.7 }, // Line width in pixels; translucent so roads show through.
+      onEachFeature: (feature, line) => {
+        const { name, tcpName, notes } = feature.properties;
+        line.bindPopup(`<strong>Detour: ${escHtml(name)}</strong>` +
+          (tcpName ? `<br>Traffic control point: ${escHtml(tcpName)}` : '') +
+          (notes ? `<br>${escHtml(notes)}` : ''));
+      }
+    });
+    let network = null;
+    let timer = null;
+    let generation = 0; // Initial token for discarding responses from superseded refreshes.
+    let notice = '';
+
+    const show = message => {
+      if (notice === message) return;
+      notice = message;
+      updateLegend();
+    };
+
+    /**
+     * Re-read the detours and redraw them.
+     * @pre None; does nothing while the overlay is disabled.
+     * @post Only the latest refresh of the current activation changes the layer.
+     */
+    async function refresh() {
+      if (!timer) return;
+      const request = ++generation;
+      try {
+        const [store, roads, defaults] = await Promise.all([
+          import('./roads/store.mjs'), import('./roads/network.mjs'), import('./assets/map-defaults.mjs')
+        ]);
+        const config = await store.readRoadsConfig();
+        const token = signedInToken();
+        if (!config.configured || (!token && !config.browserApiKey)) {
+          if (request !== generation) return;
+          layer.clearLayers();
+          show(config.configured ? 'Sign in with Google to view detours.' : 'Detours are not yet available on this map.');
+          return;
+        }
+        const doc = token
+          ? await store.readSigned(config.detours, token, store.validateDetours)
+          : await store.readPublic(config.detours, config.browserApiKey, store.validateDetours);
+        if (request !== generation) return;
+        if (!doc.detours.some(detour => detour.active)) {
+          layer.clearLayers();
+          show('No detours are active.');
+          return;
+        }
+        if (!network) {
+          const response = await fetch(window.SnowplowOverlay.feedUrl, { signal: AbortSignal.timeout(timeoutMs) });
+          if (!response.ok) throw new Error(`Street feed request failed (${response.status}).`);
+          const source = config.highwaySegments && new URL(config.highwaySegments, new URL('assets/', document.baseURI));
+          const built = roads.buildNetwork({
+            pmc: await response.json(),
+            mph: source ? await defaults.readJson(source) : null
+          });
+          if (request !== generation) return;
+          network = built;
+        }
+        const data = roads.detourFeatures(network, doc);
+        layer.clearLayers();
+        layer.addData(data);
+        show(data.incomplete.length
+          ? `Part of these detours no longer matches the road map: ${data.incomplete.join(', ')}.`
+          : '');
+      } catch (error) {
+        if (request !== generation) return;
+        console.error('Error loading Detours:', error);
+        show(`Could not load detours. ${error.message}` +
+          (layer.getLayers().length ? ' Showing the last copy.' : ''));
+      }
+    }
+
+    layer.on({
+      add() {
+        notice = 'Loading detours…';
+        timer = setInterval(refresh, refreshIntervalMs);
+        refresh();
+      },
+      remove() {
+        clearInterval(timer);
+        timer = null;
+        generation += 1;
+        network = null;
+        notice = '';
+        layer.clearLayers();
+      }
+    });
+    return {
+      id: 'detours',
+      layer,
+      activated: false,
+      loadsOnAdd: true,
+      icon: 'fa-solid fa-route',
+      color,
+      infoUrl: 'roads/',
+      refresh,
+      legendNotice: () => notice
+    };
+  }
+
+  /**
+   * Draw the roads page's highway reports as part of the Snowplow Status layer.
+   * @pre The catalog entry is the inactive snowplow overlay; called once.
+   * @returns {Function} Re-reads the reports, for use after sign-in or sign-out.
+   * @sideEffects Enabling the layer starts highway checks and disabling stops them. Highway problems
+   * are added to the layer's legend notice.
+   */
+  function attachHighwayReports(config) {
+    const streetNotice = config.legendNotice;
+    let highway = null;
+    let notice = '';
+    config.legendNotice = () => [streetNotice(), notice].filter(Boolean).join(' ');
+    const show = (message, problem) => {
+      const next = problem ? message : '';
+      if (notice === next) return;
+      notice = next;
+      updateLegend();
+    };
+    config.layer.on({
+      async add() {
+        try {
+          const { createHighwayLayer } = await import('./roads/highway-layer.mjs');
+          highway ??= createHighwayLayer(config.layer, { map, getToken: signedInToken, onStatus: show });
+          if (map.hasLayer(config.layer)) highway.start();
+        } catch (error) {
+          console.error('Error loading highway conditions:', error);
+          show('Mil Potrero Highway conditions could not be loaded.', true);
+        }
+      },
+      remove() {
+        highway?.stop();
+        notice = '';
+      }
+    });
+    return () => highway?.refresh();
+  }
+
+  /**
+   * Create the PMC divisions My Maps overlay.
+   *
+   * @pre Leaflet is initialized and the public Google My Maps export remains available.
+   * @post Returns an empty GeoJSON layer entry whose public source is retained for loading
+   *       and whose enabled state follows the shared third-party-layer lifecycle.
+   * @sideEffects Creates a Leaflet GeoJSON layer and binds feature popups.
+   * @throws {Error} Never throws during construction if Leaflet is available.
+   */
+  function createPmcDivisionsOverlay() {
+    const entry = {
+      id: 'pmc-divisions',
+      name: 'PMC Divisions',
+      url: 'https://www.google.com/maps/d/viewer?mid=1pD-XdnHO6nscNChGysQZmjGTiuw7MPI',
+      sourceType: 'google-mymaps',
+      color: '#1f6f78',
+      loaded: false,
+      loading: null,
+      loadToken: 0
+    };
+    entry.layer = L.geoJSON(null, {
+      style: () => vectorLayerStyle(entry.color),
+      onEachFeature: (feature, featureLayer) => {
+        featureLayer.bindPopup(() => vectorFeaturePopupHtml(entry.name, feature, true));
+      }
+    });
+    return {
+      id: entry.id,
+      layer: entry.layer,
+      activated: false,
+      clearOnDisable: true,
+      icon: 'fa-solid fa-map',
+      color: entry.color,
+      infoUrl: entry.url,
+      legendItems: [
+        { label: 'PMC division boundary', color: entry.color, colorName: 'teal' }
+      ],
+      entry
+    };
+  }
+
+  /**
+   * Invalidate cached and in-flight PMC divisions data when the overlay is disabled.
+   *
+   * @pre `config` is the PMC divisions overlay entry.
+   * @post The next enable starts a fresh load; prior requests cannot add data.
+   * @sideEffects Updates the entry's load state.
+   */
+  function resetPmcDivisions(config) {
+    config.entry.loaded = false;
+    config.entry.loading = null;
+    config.entry.loadToken += 1;
+  }
+
+  /**
+   * Load the PMC divisions My Maps KML export into its Leaflet layer.
+   *
+   * @pre `config.entry` is a normalized public My Maps source and Leaflet/network APIs are available.
+   * @post Returns true when the current request adds data, or false if already loaded or invalidated.
+   *       Reuses an in-progress load and clears stale data only before successful replacement.
+   * @sideEffects Performs a credential-free network request and mutates the Leaflet GeoJSON layer.
+   * @throws {Error} Rejects with a fetch or KML parsing failure from the existing source loader.
+   */
+  async function loadPmcDivisions(config) {
+    if (!config.entry || config.entry.loaded) return false;
+    if (config.entry.loading) return config.entry.loading;
+    const loadToken = ++config.entry.loadToken;
+    const loading = (async () => {
+      try {
+        const data = await fetchVectorLayerGeoJson(config.entry);
+        if (!config.activated || config.entry.loadToken !== loadToken) return false;
+        clearThirdPartyLayer(config.layer);
+        config.layer.addData(data);
+        config.entry.loaded = true;
+        return true;
+      } catch (err) {
+        if (config.activated && config.entry.loadToken === loadToken) throw err;
+        return false;
+      }
+    })();
+    config.entry.loading = loading;
+    try {
+      return await loading;
+    } finally {
+      if (config.entry.loading === loading) config.entry.loading = null;
+    }
+  }
+
   const thirdPartyLayers = {
     'Known Fire Incidents': {
       id: 'fires',
@@ -4554,6 +4952,7 @@ const ALL_FA_ICONS = [
         { label: '100 Year Flood Zone', color: '#5d00af', colorName: 'purple' }
       ]
     },
+    'PMC Divisions': createPmcDivisionsOverlay(),
     'Genasys Protect Zones': {
       id: 'genasys-protect-zones',
       layer: createGenasysProtectZonesLayer(),
@@ -4569,8 +4968,10 @@ const ALL_FA_ICONS = [
       if (warningChanged) decorateThirdPartyLayerControl();
       updateLegend();
     }),
-    'Drains': createDrainsOverlay()
+    'Drains': createDrainsOverlay(),
+    'Detours': createDetoursOverlay()
   };
+  const refreshHighwayReports = attachHighwayReports(thirdPartyLayers['Snowplow Status']);
   const thirdPartyOverlayLayers = Object.fromEntries(
     Object.entries(thirdPartyLayers).map(([name, config]) => [name, config.layer])
   );
@@ -4590,25 +4991,28 @@ const ALL_FA_ICONS = [
   const VECTOR_LAYER_SOURCE_LABELS = {
     geojson: 'GeoJSON file',
     kml: 'KML file',
+    'google-mymaps': 'Google My Maps',
     'drive-geojson': 'GeoJSON file on Google Drive',
     'arcgis-features': 'ArcGIS feature layer (loaded as GeoJSON)',
     'xyz-tiles': 'Tile service ({z}/{x}/{y})'
   };
+  const MY_MAPS_EXPORT_HINT = 'Check that the map is public and allows export, or add a hosted .kml export instead.';
   let vectorLayers = [];
 
   /**
    * Classify a user-supplied data URL.
    *
    * @param {string} rawUrl URL typed or pasted by the user.
-   * @returns {{kind: 'sheet'|'geojson'|'kml'|'drive-geojson'|'arcgis-features'|'xyz-tiles', url: string}}
+   * @returns {{kind: 'sheet'|'geojson'|'kml'|'google-mymaps'|'drive-geojson'|'arcgis-features'|'xyz-tiles', url: string}}
    *          The detected source kind and the normalized URL to store.
    * @pre `rawUrl` is a string.
-   * @post Google Sheets URLs return `sheet`; Drive file links return `drive-geojson`; URL templates
+   * @post My Maps links return `google-mymaps` with a canonical URL containing only the map ID.
+   *       Google Sheets URLs return `sheet`; Drive file links return `drive-geojson`; URL templates
    *       containing `{z}`, `{x}`, and `{y}` return `xyz-tiles`; ArcGIS `FeatureServer/<n>` or
    *       `MapServer/<n>` layer URLs return `arcgis-features`; remaining HTTP(S) URLs return
    *       `kml` for a `.kml` pathname suffix and `geojson` otherwise.
    * @sideEffects None.
-   * @throws {Error} If the URL is blank, malformed, or does not use HTTP(S).
+   * @throws {Error} If the URL is blank, malformed, does not use HTTP(S), or has an invalid My Maps ID.
    */
   function detectDataSourceUrl(rawUrl) {
     const value = typeof rawUrl === 'string' ? rawUrl.trim() : '';
@@ -4623,6 +5027,14 @@ const ALL_FA_ICONS = [
       throw new Error('Only http:// and https:// URLs are supported.');
     }
     const host = parsed.hostname.toLowerCase();
+    if ((host === 'www.google.com' || host === 'google.com' || host === 'maps.google.com') &&
+        /^\/maps\/d\/(?:u\/\d+\/)?(?:viewer|edit|embed|kml)\/?$/.test(parsed.pathname)) {
+      const ids = parsed.searchParams.getAll('mid');
+      if (ids.length !== 1 || !/^[A-Za-z0-9_-]+$/.test(ids[0])) {
+        throw new Error('This Google My Maps link is missing a valid map ID. Copy the full sharing link.');
+      }
+      return { kind: 'google-mymaps', url: `https://www.google.com/maps/d/viewer?mid=${ids[0]}` };
+    }
     if (host === 'docs.google.com' && /^\/spreadsheets\//.test(parsed.pathname)) {
       return { kind: 'sheet', url: value };
     }
@@ -4724,6 +5136,7 @@ const ALL_FA_ICONS = [
    */
   function defaultVectorLayerName(detected) {
     if (detected.kind === 'drive-geojson') return 'Google Drive layer';
+    if (detected.kind === 'google-mymaps') return 'Google My Maps';
     try {
       const parsed = new URL(detected.url);
       if (detected.kind === 'xyz-tiles') return parsed.hostname;
@@ -4760,16 +5173,24 @@ const ALL_FA_ICONS = [
    *
    * @param {string} layerName Title of the owning layer.
    * @param {object} feature GeoJSON feature.
+   * @param {boolean} [showKmlFields] Include every parsed KML field, including blanks and duplicates.
    * @returns {string} Escaped HTML.
    * @sideEffects None.
    */
-  function vectorFeaturePopupHtml(layerName, feature) {
+  function vectorFeaturePopupHtml(layerName, feature, showKmlFields = false) {
     const properties = feature && feature.properties && typeof feature.properties === 'object'
       ? feature.properties
       : {};
-    const rows = Object.entries(properties)
-      .filter(([, value]) => value !== null && value !== undefined && typeof value !== 'object' && String(value).trim() !== '')
-      .slice(0, VECTOR_LAYER_POPUP_MAX_PROPERTIES)
+    const attributes = Object.entries(properties)
+      .filter(([, value]) => value !== null && value !== undefined && typeof value !== 'object' &&
+        (showKmlFields || String(value).trim() !== ''));
+    if (showKmlFields) {
+      const rows = [...attributes, ...(feature?.kmlFields ?? [])]
+        .map(([key, value]) => `<br><strong>${escHtml(key)}:</strong> <span>${escHtml(value)}</span>`)
+        .join('');
+      return `<div class="incident-popup vector-kml-popup" tabindex="0" role="region" aria-label="Feature details"><strong>${escHtml(layerName)}</strong>${rows}</div>`;
+    }
+    const rows = attributes.slice(0, VECTOR_LAYER_POPUP_MAX_PROPERTIES)
       .map(([key, value]) => `<br><strong>${escHtml(key)}:</strong> ${escHtml(value)}`)
       .join('');
     return `<div class="incident-popup"><strong>${escHtml(layerName)}</strong>${rows}</div>`;
@@ -4794,6 +5215,7 @@ const ALL_FA_ICONS = [
       });
       entry.loadState = 'loaded';
     } else {
+      const showKmlFields = entry.sourceType === 'kml' || entry.sourceType === 'google-mymaps';
       entry.layer = L.geoJSON(null, {
         style: () => vectorLayerStyle(entry.color),
         pointToLayer: (_feature, latlng) => L.circleMarker(latlng, Object.assign(
@@ -4801,7 +5223,7 @@ const ALL_FA_ICONS = [
           { radius: VECTOR_LAYER_POINT_RADIUS, clusterPoint: true }
         )),
         onEachFeature: (feature, featureLayer) => {
-          featureLayer.bindPopup(() => vectorFeaturePopupHtml(entry.name, feature));
+          featureLayer.bindPopup(() => vectorFeaturePopupHtml(entry.name, feature, showKmlFields));
         }
       });
     }
@@ -4811,12 +5233,16 @@ const ALL_FA_ICONS = [
   /**
    * Build the request URL for a vector layer's source data.
    *
-   * @param {object} entry Vector layer entry whose source type is not `xyz-tiles`.
+   * @param {object} entry Normalized vector layer entry whose source type is not `xyz-tiles`.
    * @returns {string} URL to fetch.
    * @sideEffects None.
    * @throws {Error} If called for a tile layer.
    */
   function vectorLayerDataUrl(entry) {
+    if (entry.sourceType === 'google-mymaps') {
+      const mid = new URL(entry.url).searchParams.get('mid');
+      return `https://www.google.com/maps/d/kml?mid=${encodeURIComponent(mid)}&forcekml=1`;
+    }
     if (entry.sourceType === 'drive-geojson') {
       const fileId = requireDriveFileId(entry.url);
       return `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
@@ -4840,7 +5266,10 @@ const ALL_FA_ICONS = [
    *
    * @param {string} text Untrusted KML XML, with the OGC KML namespace or no namespace.
    * @returns {object} A non-empty FeatureCollection with 2D coordinates in longitude/latitude
-   *                   order. Names and descriptions are plain strings; styles and links are ignored.
+   *                   order. Present names and descriptions are plain strings, including blanks;
+   *                   absent elements are omitted. Extended data is an ordered list of label/value
+   *                   pairs in `kmlFields`, preserving duplicates and blanks.
+   *                   Styles and links are not loaded.
    * @sideEffects None. The parsed document stays detached and no referenced resources are loaded.
    * @throws {Error} On invalid XML, invalid supported geometry, or no supported Placemark geometry.
    */
@@ -4925,13 +5354,30 @@ const ALL_FA_ICONS = [
         }
       }
       if (!geometries.length) continue;
+      const properties = {};
+      for (const key of ['name', 'description']) {
+        const field = first(placemark, key);
+        if (field) properties[key] = field.textContent;
+      }
+      const kmlFields = [];
+      for (const extendedData of children(placemark, 'ExtendedData')) {
+        for (const field of children(extendedData)) {
+          if (field.localName === 'Data') {
+            const name = first(field, 'displayName')?.textContent || field.getAttribute('name');
+            if (name !== null) kmlFields.push([name, first(field, 'value')?.textContent ?? '']);
+          } else if (field.localName === 'SchemaData') {
+            for (const simple of children(field, 'SimpleData')) {
+              const name = simple.getAttribute('name');
+              if (name !== null) kmlFields.push([name, simple.textContent]);
+            }
+          }
+        }
+      }
       features.push({
         type: 'Feature',
-        properties: {
-          name: first(placemark, 'name')?.textContent ?? '',
-          description: first(placemark, 'description')?.textContent ?? ''
-        },
-        geometry: geometries.length === 1 ? geometries[0] : { type: 'GeometryCollection', geometries }
+        properties,
+        geometry: geometries.length === 1 ? geometries[0] : { type: 'GeometryCollection', geometries },
+        kmlFields
       });
     }
     if (!features.length) throw new Error('KML contains no supported points, lines, or polygons.');
@@ -4951,6 +5397,8 @@ const ALL_FA_ICONS = [
   async function fetchVectorLayerGeoJson(entry) {
     const requestUrl = vectorLayerDataUrl(entry);
     const requestOptions = { cache: 'no-store' };
+    const isMyMaps = entry.sourceType === 'google-mymaps';
+    if (isMyMaps) requestOptions.credentials = 'omit';
     if (entry.sourceType === 'drive-geojson') {
       if (!isGoogleAuthenticated()) {
         const authError = new Error('Sign in with Google to load this Google Drive file.');
@@ -4963,16 +5411,25 @@ const ALL_FA_ICONS = [
     try {
       response = await fetch(requestUrl, requestOptions);
     } catch (err) {
+      if (isMyMaps) throw new Error(`Could not fetch the Google My Maps export. ${MY_MAPS_EXPORT_HINT}`, { cause: err });
       if (entry.sourceType !== 'kml') throw err;
       throw new Error('Could not fetch the KML file. Check the URL and that its host allows cross-origin requests.', { cause: err });
     }
     if (!response.ok) {
+      if (isMyMaps) throw new Error(`Google My Maps export request failed (${response.status}). ${MY_MAPS_EXPORT_HINT}`);
       if (entry.sourceType === 'drive-geojson' && (response.status === 401 || response.status === 403 || response.status === 404)) {
         throw new Error(`Google Drive denied access to this file (${response.status}). Check that your Google account can open it.`);
       }
       throw new Error(`Request failed (${response.status}).`);
     }
-    if (entry.sourceType === 'kml') return parseKmlGeoJson(await response.text());
+    if (entry.sourceType === 'kml' || isMyMaps) {
+      try {
+        return parseKmlGeoJson(await response.text());
+      } catch (err) {
+        if (!isMyMaps) throw err;
+        throw new Error(`${err.message} ${MY_MAPS_EXPORT_HINT}`, { cause: err });
+      }
+    }
     let data;
     try {
       data = await response.json();
@@ -5179,7 +5636,7 @@ const ALL_FA_ICONS = [
   let genasysZonesPendingBounds = null;
 
   baseLayers['OpenStreetMap'].addTo(map);
-  mapLayersControl = L.control.layers({}, thirdPartyOverlayLayers, { position: 'topright', collapsed: false });
+  mapLayersControl = L.control.layers({}, demoMode ? {} : thirdPartyOverlayLayers, { position: 'topright', collapsed: false });
   mapLayersControl.addTo(map);
   mapLayersControlAttached = true;
   if (savedAppState && typeof savedAppState.baseLayer === 'string' && baseLayers[savedAppState.baseLayer]) {
@@ -5254,6 +5711,10 @@ const ALL_FA_ICONS = [
     if (!overlayContainer) {
       throw new Error('Could not find the third-party layers control.');
     }
+    if (demoMode) {
+      if (baseLayerContainer.parentElement !== controlContainer) controlContainer.prepend(baseLayerContainer);
+      return;
+    }
     if (overlayContainer.parentElement !== thirdPartyScrollContent) {
       controlContainer.prepend(baseLayerContainer);
       overlayContainer.before(thirdPartySeparator, thirdPartyDetails);
@@ -5324,6 +5785,8 @@ const ALL_FA_ICONS = [
   const commitInfoDialog = commitInfoModal ? commitInfoModal.querySelector('.modal-box') : null;
   const commitInfoCloseBtn = document.getElementById('commit-info-close');
   const commitInfoDoneBtn = document.getElementById('commit-info-done');
+  const changelogStatus = document.getElementById('changelog-status');
+  const changelogList = document.getElementById('changelog-list');
   const layerMetadataModal = document.getElementById('layer-metadata-modal');
   const layerMetadataClose = document.getElementById('layer-metadata-close');
   let layerMetadataRequest = null;
@@ -5332,6 +5795,15 @@ const ALL_FA_ICONS = [
   const unmatchedLocationsList = document.getElementById('unmatched-locations-list');
   const unmatchedLocationsCloseBtn = document.getElementById('unmatched-locations-close');
   const unmatchedLocationsDoneBtn = document.getElementById('unmatched-locations-done');
+  const changeLogModal = document.getElementById('change-log-modal');
+  const changeLogDialog = document.getElementById('change-log-dialog');
+  const changeLogList = document.getElementById('change-log-list');
+  const changeLogCloseBtn = document.getElementById('change-log-close');
+  const changeLogDoneBtn = document.getElementById('change-log-done');
+  const mapInformationChanges = document.getElementById('map-information-changes');
+  const mapChangeLog = []; // Session-only entries; the log is cleared by a page reload.
+  const sheetChangeBaselines = new Map(); // sheet id → a copied header and row snapshot
+  const CHANGE_LOG_LIMIT = 200; // Maximum entries shown and retained in this page session.
   const buildDate = document.getElementById('build-date');
   const buildAge = document.getElementById('build-age');
   const sharedMapPublicModal = document.getElementById('shared-map-public-modal');
@@ -5350,6 +5822,124 @@ const ALL_FA_ICONS = [
   const closeCommitInfoModal = function () {
     closeManagedModal(commitInfoModal);
   };
+
+  /**
+   * Validate and normalize changelog JSON from the static asset boundary.
+   * @pre value may be any parsed JSON value.
+   * @post Returns a valid normalized entry array or throws for contract violations.
+   * @invariant Only entries with an ISO date, non-empty summary, and safe PR/commit metadata are accepted.
+   * @param {*} value Parsed JSON data.
+   * @returns {Array<{date:string,summary:string,pullRequest:(number|null),mergeCommit:string}>}
+   * @throws {Error} Throws when the document shape or an entry is invalid.
+   * @sideEffects None.
+   */
+  function validateChangelogDocument(value) {
+    if (!value || value.version !== 1 || !Array.isArray(value.entries)) {
+      throw new Error('Invalid changelog document.');
+    }
+    return value.entries.map(function (entry) {
+      if (!entry || typeof entry.date !== 'string' ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(entry.date) ||
+          typeof entry.summary !== 'string' || !entry.summary.trim() ||
+          typeof entry.mergeCommit !== 'string' ||
+          !/^[0-9a-f]{7,64}$/i.test(entry.mergeCommit)) {
+        throw new Error('Invalid changelog entry.');
+      }
+      if (entry.pullRequest !== null &&
+          (!Number.isInteger(entry.pullRequest) || entry.pullRequest < 1)) {
+        throw new Error('Invalid changelog pull request.');
+      }
+      return {
+        date: entry.date,
+        summary: entry.summary.trim(),
+        pullRequest: entry.pullRequest === undefined ? null : entry.pullRequest,
+        mergeCommit: entry.mergeCommit.toLowerCase()
+      };
+    });
+  }
+
+  /**
+   * Render validated changelog entries into a DOM target.
+   * @pre target is a DOM element and entries contain normalized safe fields.
+   * @post Replaces target content with dated summaries and repository links.
+   * @param {HTMLElement} target Container for changelog entries.
+   * @param {Array<{date:string,summary:string,pullRequest:(number|null),mergeCommit:string}>} entries
+   * @returns {number} Number of entries rendered.
+   * @throws {Error} Throws when target or repository metadata is unavailable.
+   * @sideEffects Mutates target and creates anchor elements.
+   */
+  function renderChangelogEntries(target, entries) {
+    if (!target) throw new Error('Changelog target is unavailable.');
+    target.replaceChildren();
+    entries.forEach(function (entry) {
+      const article = document.createElement('article');
+      article.className = 'changelog-entry';
+      const date = document.createElement('time');
+      date.dateTime = entry.date;
+      date.textContent = new Date(entry.date + 'T12:00:00').toLocaleDateString();
+      const summary = document.createElement('p');
+      summary.textContent = entry.summary;
+      if (entry.pullRequest) {
+        const prLink = document.createElement('a');
+        prLink.href = 'https://github.com/phargogh/pmccert-map-data-from-google-sheet/pull/' + entry.pullRequest;
+        prLink.target = '_blank';
+        prLink.rel = 'noopener noreferrer';
+        prLink.textContent = 'PR #' + entry.pullRequest;
+        summary.appendChild(document.createTextNode(' — '));
+        summary.appendChild(prLink);
+      } else {
+        const commitLink = document.createElement('a');
+        commitLink.href = 'https://github.com/phargogh/pmccert-map-data-from-google-sheet/commit/' + entry.mergeCommit;
+        commitLink.target = '_blank';
+        commitLink.rel = 'noopener noreferrer';
+        commitLink.textContent = entry.mergeCommit.slice(0, 7);
+        summary.appendChild(document.createTextNode(' — '));
+        summary.appendChild(commitLink);
+      }
+      article.append(date, summary);
+      target.appendChild(article);
+    });
+    return entries.length;
+  }
+
+  let changelogLoadPromise = null;
+
+  /**
+   * Load and render the static changelog once per page session.
+   * @pre Network fetch and changelog DOM elements are available.
+   * @post Displays validated entries or a visible failure message.
+   * @returns {Promise<number>} Number of rendered entries.
+   * @throws {Error} Throws after surfacing a fetch or validation failure.
+   * @sideEffects Performs a network request and mutates changelog DOM elements.
+   */
+  async function loadChangelog() {
+    if (changelogLoadPromise) return changelogLoadPromise;
+    if (!changelogStatus || !changelogList) {
+      throw new Error('Changelog controls are unavailable.');
+    }
+    changelogStatus.textContent = 'Loading changes…';
+    changelogLoadPromise = fetch('assets/changelog.json', { cache: 'no-store' })
+      .then(function (response) {
+        if (!response.ok) throw new Error('Changelog request failed with HTTP ' + response.status);
+        return response.json();
+      })
+      .then(function (value) {
+        const entries = validateChangelogDocument(value);
+        const count = renderChangelogEntries(changelogList, entries);
+        changelogStatus.textContent = count
+          ? count + ' merged change' + (count === 1 ? '' : 's')
+          : 'No merged changes recorded.';
+        return count;
+      })
+      .catch(function (error) {
+        console.error('Could not load the map changelog:', error);
+        changelogStatus.textContent = 'Changelog could not be loaded.';
+        changelogList.replaceChildren();
+        changelogLoadPromise = null;
+        throw error;
+      });
+    return changelogLoadPromise;
+  }
 
   /**
    * Extract plain-text metadata for the layer info dialog from a STAC Item.
@@ -5648,6 +6238,306 @@ const ALL_FA_ICONS = [
 
   const closeUnmatchedLocationsModal = function () {
     closeManagedModal(unmatchedLocationsModal);
+  };
+
+  /**
+   * Copies sheet rows without retaining references to mutable spreadsheet arrays.
+   *
+   * @param {Array<Array<*>>} rows Header row followed by data rows.
+   * @pre rows may be any array-shaped fetch or snapshot value.
+   * @post Returns an independent shallow copy of every array row.
+   * @sideEffects None.
+   * @throws {Error} Returns an empty array if rows is not an array.
+   */
+  function copySheetRows(rows) {
+    if (!Array.isArray(rows)) return [];
+    return rows.map(row => Array.isArray(row) ? row.slice() : row);
+  }
+
+  /**
+   * Converts a log value into concise display text.
+   *
+   * @param {*} value Spreadsheet cell value.
+   * @pre value may be null, undefined, a primitive, or an arbitrary object.
+   * @post Returns "(blank)" for missing values and a trimmed string otherwise.
+   * @sideEffects None.
+   * @throws {TypeError} Throws if an object cannot be converted without a usable string representation.
+   */
+  function changeLogDisplayValue(value) {
+    if (value === null || value === undefined) return '(blank)';
+    const text = String(value).trim();
+    return text || '(blank)';
+  }
+
+  /**
+   * Identifies a row for comparison across live sheet refreshes.
+   *
+   * @param {object} sheet Sheet containing the configured address column.
+   * @param {Array<*>} row Spreadsheet data row.
+   * @param {number} rowIndex Data-row index starting at zero.
+   * @returns {string} Address key when available, otherwise a stable row-index key.
+   * @pre sheet is a current sheet configuration and rowIndex is a non-negative integer.
+   * @post Returns a normalized address key or an index fallback without mutating row data.
+   * @sideEffects None.
+   * @throws {TypeError} Throws if sheet or rowIndex does not satisfy the required shape.
+   */
+  function mapChangeRowKey(sheet, row, rowIndex) {
+    if (!sheet || !Number.isInteger(rowIndex) || rowIndex < 0) {
+      throw new TypeError('Map change row matching requires a sheet and non-negative row index.');
+    }
+    const addressColumn = Number.isInteger(sheet.columnMapping && sheet.columnMapping.address)
+      ? sheet.columnMapping.address
+      : 0;
+    if (Array.isArray(row) && row[addressColumn] !== null && row[addressColumn] !== undefined) {
+      const address = String(row[addressColumn]).trim().toLowerCase();
+      if (address) return `address:${address}`;
+    }
+    return `index:${rowIndex}`;
+  }
+
+  /**
+   * Describes a row in human-readable change-log text.
+   *
+   * @param {object} sheet Sheet containing label/address mappings.
+   * @param {Array<*>} row Spreadsheet data row.
+   * @param {number} rowNumber Human-readable one-based row number.
+   * @returns {string} Address or label when mapped, otherwise a row number.
+   * @pre sheet and rowNumber satisfy the documented row shape.
+   * @post Returns a concise non-empty description.
+   * @sideEffects None.
+   * @throws {TypeError} Throws if sheet or rowNumber is malformed.
+   */
+  function describeMapChangeRow(sheet, row, rowNumber) {
+    if (!sheet || !Number.isInteger(rowNumber) || rowNumber < 1) {
+      throw new TypeError('Map change row descriptions require a sheet and positive row number.');
+    }
+    let title = '';
+    const labelColumn = sheet.columnMapping && sheet.columnMapping.label;
+    if (Number.isInteger(labelColumn) && Array.isArray(row) && row[labelColumn] !== null && row[labelColumn] !== undefined) {
+      title = String(row[labelColumn]).trim();
+    }
+    const addressColumn = Number.isInteger(sheet.columnMapping && sheet.columnMapping.address)
+      ? sheet.columnMapping.address
+      : 0;
+    if (Array.isArray(row) && row[addressColumn] !== null && row[addressColumn] !== undefined) {
+      const address = String(row[addressColumn]).trim();
+      if (address) return title ? `${title} — ${address}` : address;
+    }
+    if (title) return title;
+    return `row ${rowNumber}`;
+  }
+
+  /**
+   * Updates the visible count and modal button for session-only map changes.
+   *
+   * @pre The map-information change button exists when the normal app UI is loaded.
+   * @post Keeps the log accessible and shows a count when entries exist.
+   * @sideEffects Updates button text.
+   * @throws {Error} Never throws; missing optional UI is left unchanged.
+   */
+  function updateMapChangeLogUI() {
+    if (!mapInformationChanges) return;
+    const count = mapChangeLog.length;
+    mapInformationChanges.textContent = count ? `${count} map change${count === 1 ? '' : 's'}` : 'Map changes';
+  }
+
+  /**
+   * Groups rows by address (or their fallback row key) without dropping duplicate addresses.
+   * @pre rows contains data rows under the given sheet's column mapping.
+   * @post Returns each row with its original index, grouped in sheet order.
+   */
+  function groupMapChangeRows(sheet, rows) {
+    const groups = new Map();
+    rows.forEach((row, index) => {
+      if (!Array.isArray(row) || !row.some(value => String(value ?? '').trim())) return;
+      const key = mapChangeRowKey(sheet, row, index);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ row, index });
+    });
+    return groups;
+  }
+
+  /**
+   * Records retained session changes without persisting or sending them elsewhere.
+   *
+   * @param {object} sheet Successfully refreshed current sheet.
+   * @param {Array<Array<*>>} previousRows Last known live or baseline rows.
+   * @param {Array<Array<*>>} nextRows Successfully fetched and plotted rows.
+   * @param {number} timestamp Positive epoch-millisecond timestamp for the refresh.
+   * @returns {number} Number of change entries added.
+   * @pre Sheet and rows are valid in-memory map data; timestamp is finite.
+   * @post Adds newest-first entries to the bounded session log.
+   * @sideEffects Mutates mapChangeLog and updates the Map information button.
+   * @throws {Error} Throws only for malformed required sheet or timestamp state.
+   */
+  function recordMapSheetChanges(sheet, previousRows, nextRows, timestamp) {
+    if (!sheet || typeof sheet.id !== 'string' || typeof sheet.name !== 'string') {
+      throw new TypeError('Map change logging requires a sheet id and name.');
+    }
+    if (!Number.isFinite(timestamp)) throw new TypeError('Map change logging requires a finite timestamp.');
+    if (!Array.isArray(previousRows) || !Array.isArray(nextRows)) return 0;
+
+    const oldHeader = Array.isArray(previousRows[0]) ? previousRows[0] : [];
+    const newHeader = Array.isArray(nextRows[0]) ? nextRows[0] : [];
+    // A changed schema is a new baseline; positional comparisons would mislabel changes.
+    if (oldHeader.length !== newHeader.length ||
+        oldHeader.some((header, index) => header !== newHeader[index])) {
+      if (previousRows.length && nextRows.length) return 0;
+    }
+    const oldByKey = groupMapChangeRows(sheet, previousRows.slice(1));
+    const newByKey = groupMapChangeRows(sheet, nextRows.slice(1));
+
+    const added = [];
+    for (const key of new Set([...oldByKey.keys(), ...newByKey.keys()])) {
+      const before = oldByKey.get(key) || [];
+      const after = (newByKey.get(key) || []).slice();
+      const duplicate = before.length > 1 || after.length > 1;
+      const titleColumn = sheet.columnMapping?.label;
+      for (const oldEntry of before) {
+        const match = duplicate
+          ? after.findIndex(entry => entry.row[titleColumn] === oldEntry.row[titleColumn])
+          : after.length ? 0 : -1;
+        if (match < 0) {
+          added.push({ timestamp, text: `${sheet.name}: removed ${describeMapChangeRow(sheet, oldEntry.row, oldEntry.index + 1)}` });
+          continue;
+        }
+        const [newEntry] = after.splice(match, 1);
+        added.push(...compareMapChangeFields(sheet, oldEntry, newEntry, oldHeader, newHeader, timestamp));
+      }
+      for (const entry of after) {
+        added.push({ timestamp, text: `${sheet.name}: added ${describeMapChangeRow(sheet, entry.row, entry.index + 1)}` });
+      }
+    }
+
+    const retained = added.slice(-CHANGE_LOG_LIMIT).reverse();
+    mapChangeLog.splice(0, 0, ...retained);
+    mapChangeLog.splice(CHANGE_LOG_LIMIT);
+    updateMapChangeLogUI();
+    return added.length;
+  }
+
+  /**
+   * Compares matched rows using the current sheet's column mapping.
+   * @pre Entries contain row arrays and their original indexes; headers are compatible or absent.
+   * @post Returns timestamped entries for changed cells, without mutating the rows or log.
+   */
+  function compareMapChangeFields(sheet, oldEntry, newEntry, oldHeader, newHeader, timestamp) {
+    const added = [];
+    const maxColumns = Math.max(oldEntry.row.length, newEntry.row.length);
+    const subject = describeMapChangeRow(sheet, newEntry.row, newEntry.index + 1);
+    for (let columnIndex = 0; columnIndex < maxColumns; columnIndex++) {
+      const oldValue = oldEntry.row[columnIndex];
+      const newValue = newEntry.row[columnIndex];
+      if (String(oldValue ?? '').trim() === String(newValue ?? '').trim()) continue;
+      if (sheet.columnMapping?.severity === columnIndex) {
+        const oldLevel = severityColor(sheet, oldValue);
+        const newLevel = severityColor(sheet, newValue);
+        const baseColor = normalizeHexColor(sheet.color) || '#7f8c8d';
+        added.push({
+          timestamp, kind: 'severity', text: `${subject} in ${sheet.name}: Status changed`,
+          oldColor: oldLevel || baseColor,
+          newColor: newLevel || baseColor,
+          iconClass: sheet.icon?.fa || 'fa-solid fa-location-dot'
+        });
+        continue;
+      }
+      const header = newHeader[columnIndex] || oldHeader[columnIndex] || `Column ${colLetter(columnIndex)}`;
+      added.push({
+        timestamp,
+        text: `${subject} in ${sheet.name}: ${header} changed from ${changeLogDisplayValue(oldValue)} to ${changeLogDisplayValue(newValue)}`
+      });
+    }
+    return added;
+  }
+
+  /**
+   * Establishes or compares a sheet baseline for live refresh change logging.
+   *
+   * @param {object} sheet Current successfully plotted sheet.
+   * @param {Array<Array<*>>} nextRows Successfully fetched and plotted live rows.
+   * @param {number} timestamp Epoch-millisecond refresh timestamp.
+   * @returns {number} Number of entries added for this refresh.
+   * @pre nextRows is a validated fetched row array and live fetching has succeeded.
+   * @post First live fetch stores a baseline without entries; later live fetches add deltas.
+   * @sideEffects Mutates the sheet baseline map and session map change log.
+   * @throws {Error} Throws for malformed sheet or live row data.
+   */
+  function updateMapSheetChangeBaseline(sheet, nextRows, timestamp) {
+    if (!sheet || typeof sheet.id !== 'string') {
+      throw new TypeError('Map change baselines require a sheet id.');
+    }
+    if (!Array.isArray(nextRows)) throw new TypeError('Map change baselines require an array of rows.');
+    const source = sheetRefreshSource(sheet);
+    const baseline = sheetChangeBaselines.get(sheet.id);
+    if (!baseline || baseline.source !== source) {
+      sheetChangeBaselines.set(sheet.id, { source, rows: copySheetRows(nextRows) });
+      return 0;
+    }
+    const changed = recordMapSheetChanges(sheet, baseline.rows, nextRows, timestamp);
+    sheetChangeBaselines.set(sheet.id, { source, rows: copySheetRows(nextRows) });
+    return changed;
+  }
+
+  /**
+   * Opens the session map-change log in a managed accessible dialog.
+   *
+   * @pre The change-log dialog elements exist.
+   * @post Replaces dialog contents with newest-first session entries or an empty state.
+   * @sideEffects Updates dialog DOM and opens the modal.
+   * @throws {Error} Throws if the required dialog is unavailable.
+   */
+  function openChangeLogModal() {
+    if (!changeLogModal || !changeLogDialog || !changeLogList) {
+      throw new Error('The map change log dialog is unavailable.');
+    }
+    changeLogList.replaceChildren();
+    if (mapChangeLog.length === 0) {
+      const empty = document.createElement('p');
+      empty.textContent = 'No changes have been detected since this map opened.';
+      changeLogList.appendChild(empty);
+    } else {
+      mapChangeLog.forEach(entry => {
+        const item = document.createElement('p');
+        const time = new Date(entry.timestamp);
+        const timeText = Number.isFinite(time.getTime()) ? time.toLocaleString() : 'Unknown date and time';
+        item.append(document.createTextNode(`${timeText} — `));
+        item.append(document.createTextNode(entry.text));
+        if (entry.kind === 'severity') {
+          item.append(document.createTextNode(' '));
+          const oldIcon = document.createElement('span');
+          oldIcon.className = 'change-log-status-icon';
+          oldIcon.style.backgroundColor = entry.oldColor;
+          oldIcon.title = 'Previous status';
+          oldIcon.setAttribute('role', 'img');
+          oldIcon.setAttribute('aria-label', 'Previous status');
+          const oldGlyph = document.createElement('i');
+          oldGlyph.className = entry.iconClass;
+          oldGlyph.setAttribute('aria-hidden', 'true');
+          oldIcon.appendChild(oldGlyph);
+          const arrow = document.createTextNode(' → ');
+          const newIcon = document.createElement('span');
+          newIcon.className = 'change-log-status-icon';
+          newIcon.style.backgroundColor = entry.newColor;
+          newIcon.title = 'New status';
+          newIcon.setAttribute('role', 'img');
+          newIcon.setAttribute('aria-label', 'New status');
+          const newGlyph = document.createElement('i');
+          newGlyph.className = entry.iconClass;
+          newGlyph.setAttribute('aria-hidden', 'true');
+          newIcon.appendChild(newGlyph);
+          item.append(oldIcon, arrow, newIcon);
+        }
+        changeLogList.appendChild(item);
+      });
+    }
+    openManagedModal(changeLogModal, {
+      dialogPanel: changeLogDialog,
+      initialFocus: changeLogCloseBtn || changeLogDialog
+    });
+  }
+
+  const closeChangeLogModal = function () {
+    closeManagedModal(changeLogModal);
   };
 
   /**
@@ -6055,6 +6945,8 @@ const ALL_FA_ICONS = [
         dialogPanel: commitInfoDialog,
         initialFocus: commitInfoCloseBtn || commitInfoDialog
       });
+      commitInfoDialog?.classList.add('changelog-enabled');
+      loadChangelog().catch(function () {});
     }
   });
   if (commitInfoCloseBtn) commitInfoCloseBtn.addEventListener('click', closeCommitInfoModal);
@@ -6079,6 +6971,13 @@ const ALL_FA_ICONS = [
   if (unmatchedLocationsModal) {
     unmatchedLocationsModal.addEventListener('click', function (e) {
       if (e.target === unmatchedLocationsModal) closeUnmatchedLocationsModal();
+    });
+  }
+  if (changeLogCloseBtn) changeLogCloseBtn.addEventListener('click', closeChangeLogModal);
+  if (changeLogDoneBtn) changeLogDoneBtn.addEventListener('click', closeChangeLogModal);
+  if (changeLogModal) {
+    changeLogModal.addEventListener('click', function (e) {
+      if (e.target === changeLogModal) closeChangeLogModal();
     });
   }
   if (sharedMapPublicNoBtn) {
@@ -6117,6 +7016,7 @@ const ALL_FA_ICONS = [
       closeUnmatchedLocationsModal
     );
     if (handledByUnmatchedLocations) return;
+    if (handleManagedModalKeyboard(e, changeLogModal, closeChangeLogModal)) return;
     const handledByCategoryColorMapping = handleManagedModalKeyboard(
       e,
       document.getElementById('category-color-mapping-modal'),
@@ -6164,6 +7064,9 @@ const ALL_FA_ICONS = [
     mapInformationToggle.focus();
   });
   mapInformationUnmatched.addEventListener('click', openUnmatchedLocationsModal);
+  if (mapInformationChanges) {
+    mapInformationChanges.addEventListener('click', openChangeLogModal);
+  }
   let incidentMarkers = {};   // key (sheetId__rowIdx) → Leaflet marker
   let sharedMapAlertTimer = null;
   let sharedMapState = null;
@@ -6386,6 +7289,9 @@ const ALL_FA_ICONS = [
       if (thirdPartyLayers[layerName].clearOnDisable) {
         clearThirdPartyLayer(thirdPartyLayers[layerName].layer);
       }
+      if (layerName === 'PMC Divisions') {
+        resetPmcDivisions(thirdPartyLayers[layerName]);
+      }
       persistAppState();
       updateLegend();
     }
@@ -6418,7 +7324,7 @@ const ALL_FA_ICONS = [
   let hasLoadedMap = false;
   let customFeatures = [];
   let customFeatureLayers = {};
-  let mapIsReadOnly = fieldTeamMode || forcedViewerMode || openedFromSharedMapUrl;
+  let mapIsReadOnly = fieldTeamMode || forcedViewerMode || openedFromSharedMapUrl || demoMode;
   let customFeatureDrawControl = null;
   let customFeatureDrawControlAttached = false;
   sharedMapState = {
@@ -6477,7 +7383,7 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects only for invalid required data or unrecoverable I/O; recoverable failures are diagnosed.
    */
   function saveCustomFeatures() {
-    if (presetEditorMode) return;
+    if (presetEditorMode || demoMode) return;
     try {
       localStorage.setItem('pmc_custom_features', JSON.stringify(customFeatures));
     } catch (err) {
@@ -6589,6 +7495,11 @@ const ALL_FA_ICONS = [
     return Boolean(googleAccessToken && Date.now() < googleTokenExpiry);
   }
 
+  /** Returns the unexpired OAuth access token, or null when signed out. */
+  function signedInToken() {
+    return isGoogleAuthenticated() ? googleAccessToken : null;
+  }
+
   /**
    * wait for google identity services.
    *
@@ -6671,6 +7582,8 @@ const ALL_FA_ICONS = [
               console.warn('Could not retrieve the signed-in Google account email:', err);
             });
           retryVectorLayersAfterSignIn();
+          thirdPartyLayers['Detours'].refresh();
+          refreshHighwayReports();
           if (callback) callback();
         }
       });
@@ -6745,6 +7658,8 @@ const ALL_FA_ICONS = [
       stopSharedMapPolling();
       setReadOnlyMode(true, 'Signed out. Sign in again to sync this shared map from Google Drive.');
     }
+    thirdPartyLayers['Detours'].refresh();
+    refreshHighwayReports();
     updateOAuthUI();
   }
 
@@ -6883,7 +7798,7 @@ const ALL_FA_ICONS = [
    * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
    */
   function persistAppState() {
-    if (fieldTeamMode || presetEditorMode) return;
+    if (fieldTeamMode || presetEditorMode || demoMode) return;
     writeAppState({
       disasterModeId: selectedDisasterModeId,
       sheets: sheets.map(sheet => ({
@@ -7011,6 +7926,7 @@ const ALL_FA_ICONS = [
         const isEnabled = map.hasLayer(config.layer);
         if (shouldEnable && !canEnableThirdPartyLayer(config, name)) {
           config.activated = false;
+          if (name === 'PMC Divisions') resetPmcDivisions(config);
           if (isEnabled) {
             if (config.clearOnDisable) clearThirdPartyLayer(config.layer);
             map.removeLayer(config.layer);
@@ -7018,6 +7934,7 @@ const ALL_FA_ICONS = [
           return;
         }
         config.activated = shouldEnable;
+        if (!shouldEnable && name === 'PMC Divisions') resetPmcDivisions(config);
         if (shouldEnable && !isEnabled) {
           map.addLayer(config.layer);
           loadThirdPartyLayer(name);
@@ -7316,7 +8233,7 @@ const ALL_FA_ICONS = [
       }
     }
     if (mapLayersControl) {
-      if (mapIsReadOnly && mapLayersControlAttached) {
+      if (mapIsReadOnly && !demoMode && mapLayersControlAttached) {
         map.removeControl(mapLayersControl);
         mapLayersControlAttached = false;
       } else if (!mapIsReadOnly && !mapLayersControlAttached) {
@@ -8104,6 +9021,8 @@ const ALL_FA_ICONS = [
         await loadAwarenessZone();
       } else if (layerName === 'Genasys Protect Zones') {
         if (!await loadGenasysProtectZones()) return;
+      } else if (layerName === 'PMC Divisions') {
+        if (!await loadPmcDivisions(thirdPartyLayers[layerName])) return;
       }
       setStatus(`${layerName} loaded.`);
     } catch (err) {
@@ -8743,6 +9662,7 @@ const ALL_FA_ICONS = [
       const shouldEnable = enabled.has(name);
       if (shouldEnable && !canEnableThirdPartyLayer(config, name, { notify: false })) {
         config.activated = false;
+        if (name === 'PMC Divisions') resetPmcDivisions(config);
         if (map.hasLayer(config.layer)) {
           if (config.clearOnDisable) clearThirdPartyLayer(config.layer);
           map.removeLayer(config.layer);
@@ -8750,6 +9670,7 @@ const ALL_FA_ICONS = [
         return;
       }
       config.activated = shouldEnable;
+      if (!shouldEnable && name === 'PMC Divisions') resetPmcDivisions(config);
       if (shouldEnable && !map.hasLayer(config.layer)) {
         map.addLayer(config.layer);
         loadThirdPartyLayer(name);
@@ -8764,6 +9685,7 @@ const ALL_FA_ICONS = [
    * apply map snapshot.
    *
    * @pre Referenced DOM elements, map layers, and application state are initialized; arguments satisfy the documented shape.
+   *      `options.bundledDemo` requires a snapshot accepted by `validateDemoSnapshot`.
    * @post Replaces the configured map and invalidates prior refresh work before yielding to asynchronous setup.
    * @sideEffects May mutate DOM, Leaflet layers, timers, persisted state, or shared-map synchronization state.
    * @throws {Error} Throws/rejects on invalid required input or unavailable dependencies; recoverable failures are surfaced through status UI or console diagnostics.
@@ -8780,6 +9702,17 @@ const ALL_FA_ICONS = [
     const importedSheets = parsed.sheets.map((sheet, index) => validateImportedSheet(sheet, index, warnings));
     const importedCustomFeatures = normalizeImportedCustomFeatures(parsed.customFeatures, warnings);
     const importedVectorLayers = normalizeVectorLayerConfigs(parsed.vectorLayers, warnings);
+    if (!options.preserveChangeLog) {
+      mapChangeLog.length = 0;
+      sheetChangeBaselines.clear();
+      updateMapChangeLogUI();
+    } else {
+      for (const [id, baseline] of sheetChangeBaselines) {
+        if (!importedSheets.some(sheet => sheet.id === id && sheetRefreshSource(sheet) === baseline.source)) {
+          sheetChangeBaselines.delete(id);
+        }
+      }
+    }
     sheetRefreshStates.clear();
     if (pollTimer !== null) {
       clearInterval(pollTimer);
@@ -8879,12 +9812,16 @@ const ALL_FA_ICONS = [
       geocoderIndex = null;
       hasLoadedMap = false;
       renderSheetsModal();
-      await checkLocalAddresses();
-      await handleSubmit({
+      if (!options.bundledDemo) await checkLocalAddresses();
+      const result = await handleSubmit({
         allowReadOnly: true,
         skipSharedWrite: options.skipSharedWrite === true,
+        bundledDemo: options.bundledDemo === true,
         resetSheetData: true
       });
+      if (options.bundledDemo && !result.success) {
+        throw new Error(result.message || errorMsgEl.textContent || 'Sample incidents could not be plotted.');
+      }
       if (!errorMsgEl.textContent && !options.silent) {
         setStatus(options.remote
           ? 'Shared map updated from Google Drive.'
@@ -8982,6 +9919,7 @@ const ALL_FA_ICONS = [
       remote: true,
       skipSharedWrite: true,
       silent: options.silent === true,
+      preserveChangeLog: true,
       preserveCustomBaseLayer: options.preserveCustomBaseLayer !== false,
       preserveMapView: options.preserveMapView !== false
     });
@@ -9120,6 +10058,7 @@ const ALL_FA_ICONS = [
             remote: true,
             skipSharedWrite: true,
             silent: true,
+            preserveChangeLog: true,
             preserveCustomBaseLayer: true,
             preserveMapView: true
           });
@@ -9217,13 +10156,15 @@ const ALL_FA_ICONS = [
 
   // ── Legend control ───────────────────────────────────────────────────────────
 
+  const phoneMapQuery = '(max-width: 680px)'; // Match the narrow map layout breakpoint.
   const legendControl = L.control({ position: 'topright' });
   /**
-   * Wrap the rendered legend items in an initially open disclosure.
+   * Wrap the legend in a disclosure, initially closed on narrow main maps.
    * @returns {HTMLDetailsElement} The Leaflet control with a stable heading and render target.
    */
   legendControl.onAdd = function () {
     const details = createMapDisclosure('Legend');
+    details.open = fieldTeamMode || presetEditorMode || !window.matchMedia(phoneMapQuery).matches;
     details.classList.add('map-legend');
     const scroll = L.DomUtil.create('div', 'map-control-scroll', details);
     scroll.setAttribute('role', 'group');
@@ -9238,7 +10179,24 @@ const ALL_FA_ICONS = [
   const legendContent = document.getElementById('map-legend-box');
   const legendScroll = legendContent.parentElement;
   const mapAttribution = map.attributionControl.getContainer();
+  const mapLayout = document.getElementById('map-layout');
+  const mapToolbar = document.getElementById('toolbar');
+  const toolbarMenu = mapToolbar.querySelector('.toolbar-menu');
+  const toolbarMenuContent = toolbarMenu.querySelector('.toolbar-menu-content');
   let mapControlResizeFrame = null;
+
+  /**
+   * Fit the open phone menu between its actual top and the map layout's clipping edge.
+   * @pre The map layout and toolbar are initialized.
+   * @post Updates the menu's height limit on phones; leaves other layouts unchanged.
+   */
+  function resizeToolbarMenu() {
+    if (!toolbarMenu.open || !window.matchMedia(phoneMapQuery).matches ||
+        !toolbarMenuContent.getClientRects().length) return;
+    const bottom = mapLayout.getBoundingClientRect().bottom;
+    const top = toolbarMenuContent.getBoundingClientRect().top;
+    toolbarMenuContent.style.setProperty('--toolbar-menu-max-height', `${Math.max(0, Math.floor(bottom - top))}px`);
+  }
 
   /**
    * Allocate the space below the headings and above the map credits.
@@ -9282,8 +10240,8 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * Batch layout changes before measuring and resizing the scroll bodies.
-   * @post At most one resize of the list bodies is scheduled per frame.
+   * Batch layout changes before measuring and resizing the scrollable map controls.
+   * @post At most one resize of the controls is scheduled per frame.
    * @sideEffects Requests a frame unless one is already pending.
    */
   function scheduleMapControlListResize() {
@@ -9291,12 +10249,21 @@ const ALL_FA_ICONS = [
     mapControlResizeFrame = requestAnimationFrame(() => {
       mapControlResizeFrame = null;
       resizeMapControlLists();
+      resizeToolbarMenu();
     });
   }
 
-  const mapControlResizeObserver = new ResizeObserver(scheduleMapControlListResize);
+  const mapControlResizeObserver = new ResizeObserver(entries => {
+    if (!fieldTeamMode && !presetEditorMode &&
+        entries.some(entry => entry.target === map.getContainer())) {
+      // Preserve the map center when the in-flow toolbar changes height.
+      map.invalidateSize({ debounceMoveend: true });
+    }
+    scheduleMapControlListResize();
+  });
   // Observe the unclipped contents so refreshes can resize an already full list.
   for (const element of [
+    mapLayout, mapToolbar, toolbarMenu,
     map.getContainer(), mapAttribution, baseLayerContainer,
     thirdPartyDetails, thirdPartyScrollContent, legendDetails, legendContent
   ]) {
@@ -9304,6 +10271,7 @@ const ALL_FA_ICONS = [
   }
   legendDetails.addEventListener('toggle', scheduleMapControlListResize);
   thirdPartyDetails.addEventListener('toggle', scheduleMapControlListResize);
+  toolbarMenu.addEventListener('toggle', scheduleMapControlListResize);
 
   const hiddenThirdPartyRamps = new Set(
     Object.values(thirdPartyLayers)
@@ -9381,7 +10349,7 @@ const ALL_FA_ICONS = [
         : '';
       itemsHtml += `
         <div class="legend-item" title="${escHtml(sheet.name)}">
-          <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" ${sheet.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
+          <input type="checkbox" class="legend-layer-toggle" aria-label="Show ${escHtml(sheet.name)}" data-sheet-id="${escHtml(sheet.id)}" ${sheet.visible !== false ? 'checked' : ''} ${mapIsReadOnly && !demoMode ? 'disabled' : ''} />
           <span class="legend-icon" style="background-color: ${legendSheetColor};"><i class="${escHtml(sheet.icon.fa)}"></i></span>
           <span class="legend-sheet-name">${escHtml(sheet.name)}</span>
           ${renderSheetShortcut(sheet.name, sheet.rawUrl)}
@@ -9401,7 +10369,7 @@ const ALL_FA_ICONS = [
           : '';
         categoriesHtml += `
           <div class="legend-item legend-category-item" title="${escHtml(sheet.name)}: ${escHtml(category.value)}">
-            <input type="checkbox" class="legend-layer-toggle" data-sheet-id="${escHtml(sheet.id)}" data-category-value="${escHtml(category.value)}" ${category.visible !== false ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
+            <input type="checkbox" class="legend-layer-toggle" aria-label="Show ${escHtml(category.value)} in ${escHtml(sheet.name)}" data-sheet-id="${escHtml(sheet.id)}" data-category-value="${escHtml(category.value)}" ${category.visible !== false ? 'checked' : ''} ${mapIsReadOnly && !demoMode ? 'disabled' : ''} />
             <span class="legend-icon" style="background-color: ${categoryColor};"><i class="${escHtml(category.icon.fa)}"></i></span>
             <span class="legend-sheet-name">${escHtml(category.value)}</span>
             ${mappingToggleHtml}
@@ -9493,7 +10461,7 @@ const ALL_FA_ICONS = [
       <div class="legend-status-section" style="margin-top: 6px; padding-top: 6px; border-top: 1px solid #ddd;">
         <div class="legend-item">
           <label class="legend-checkbox-label" for="toggle-closed-incidents" title="Show or hide closed incidents">
-            <input type="checkbox" id="toggle-closed-incidents" ${showClosedIncidents ? 'checked' : ''} ${mapIsReadOnly ? 'disabled' : ''} />
+            <input type="checkbox" id="toggle-closed-incidents" ${showClosedIncidents ? 'checked' : ''} ${mapIsReadOnly && !demoMode ? 'disabled' : ''} />
             ${closedLegendItemsHtml}
             <span>Closed</span>
           </label>
@@ -11256,9 +12224,14 @@ const ALL_FA_ICONS = [
     if (feature.type !== 'point') {
       layer = L.featureGroup([layer, iconLayer]);
     }
-    layer.on('click', function () {
-      openCustomFeatureEditor(feature.id);
-    });
+    if (demoMode) {
+      layer.bindPopup(`<strong>${escHtml(feature.label || 'Sample feature')}</strong>` +
+        (feature.description ? `<p>${escHtml(feature.description)}</p>` : ''));
+    } else {
+      layer.on('click', function () {
+        openCustomFeatureEditor(feature.id);
+      });
+    }
     if (feature.label) {
       layer.bindTooltip(escHtml(feature.label), {
         permanent: true,
@@ -11459,7 +12432,8 @@ const ALL_FA_ICONS = [
   }
 
   document.addEventListener('change', function (e) {
-    if (mapIsReadOnly && (e.target?.id === 'toggle-closed-incidents' || e.target?.dataset?.thirdPartyLayer)) {
+    if (mapIsReadOnly && (e.target?.dataset?.thirdPartyLayer ||
+        (!demoMode && e.target?.id === 'toggle-closed-incidents'))) {
       return;
     }
     if (e.target && e.target.id === 'toggle-closed-incidents') {
@@ -11907,6 +12881,7 @@ const ALL_FA_ICONS = [
       if (sheet && sheetRefreshSource(sheet) === state.source) continue;
       sheetRefreshStates.delete(id);
       removeObsoleteSheetMarkers(id);
+      sheetChangeBaselines.delete(id);
       if (sheet) {
         delete sheet.lastRows;
         delete sheet.importedRows;
@@ -12046,6 +13021,9 @@ const ALL_FA_ICONS = [
         if (!stats || !isCurrent()) return null;
         removeObsoleteSheetMarkers(sheet.id, keys);
         const currentSheet = sheets.find(candidate => candidate.id === sheet.id);
+        if (isLiveFetch) {
+          updateMapSheetChangeBaseline(currentSheet, rows, Date.now());
+        }
         currentSheet.lastRowLinks = Array.isArray(rows.rowLinks) ? rows.rowLinks
           : rows === currentSheet.lastRows || rows === currentSheet.importedRows ? currentSheet.lastRowLinks : [];
         currentSheet.lastRows = rows;
@@ -12713,14 +13691,15 @@ const ALL_FA_ICONS = [
   /**
    * Fetches and plots all configured sheets.
    *
-   * @pre Sheets with URLs are configured and the map is initialized.
+   * @param {boolean} [bundledDemo=false] Use only the rows embedded in the demo snapshot.
+   * @pre The map is initialized; sheets have URLs or, for the demo, validated bundled rows.
    * @post Resolves to a success result only when every configured sheet loads and plots successfully; otherwise returns the failure message.
    * @sideEffects Fetches sheet data, updates map markers, and reports status.
    * @throws This function reports fetch and plotting failures in its result rather than rejecting.
    */
-  async function fetchAndPlot() {
+  async function fetchAndPlot(bundledDemo = false) {
     reconcileSheetRefreshStates();
-    const validSheets = sheets.filter(s => s.rawUrl || s.csvUrl);
+    const validSheets = bundledDemo ? sheets : sheets.filter(s => s.rawUrl || s.csvUrl);
     if (validSheets.length === 0) return { success: true };
 
     try {
@@ -12729,7 +13708,10 @@ const ALL_FA_ICONS = [
       for (const sheet of validSheets) {
         try {
           if (!sheets.includes(sheet)) continue;
-          await refreshSheetData(sheet);
+          if (bundledDemo && !Array.isArray(sheet.importedRows)) {
+            throw new Error('Bundled sample rows are missing.');
+          }
+          await refreshSheetData(sheet, bundledDemo ? sheet.importedRows : undefined);
         } catch (sheetErr) {
           console.error(`Error fetching sheet "${sheet.name}":`, sheetErr);
           sheetErrors.push(`Could not load "${sheet.name}": ${sheetErr.message}`);
@@ -12741,7 +13723,7 @@ const ALL_FA_ICONS = [
       if (sheetErrors.length > 0) {
         return { success: false, message: sheetErrors.join(' ') };
       }
-      syncSharedMapAfterLocalChange('sheet-refresh');
+      if (!bundledDemo) syncSharedMapAfterLocalChange('sheet-refresh');
       return { success: true };
     } catch (err) {
       setStatus(`Error: ${err.message}`);
@@ -12754,6 +13736,7 @@ const ALL_FA_ICONS = [
    * Starts the initial sheet fetch and recurring refresh timer.
    *
    * @param {boolean} [resetSheetData=false] Discard the prior dataset when loading a map snapshot.
+   * @param {boolean} [bundledDemo=false] Plot bundled rows without network refresh or a timer.
    * @pre The map and its configured sheets are initialized.
    * @post Resolves to the result of the initial sheet fetch; subsequent fetches run at the configured polling interval
    *       while map setup is closed.
@@ -12761,14 +13744,14 @@ const ALL_FA_ICONS = [
    * Reconciles removed/replaced sources and replaces the polling timer.
    * @throws This function reports initial fetch failures in its result rather than rejecting.
    */
-  function startPolling(resetSheetData = false) {
+  function startPolling(resetSheetData = false, bundledDemo = false) {
     if (resetSheetData) {
       sheetRefreshStates.clear();
       clearMarkers();
     }
-    const initialFetch = fetchAndPlot();
+    const initialFetch = fetchAndPlot(bundledDemo);
     if (pollTimer !== null) clearInterval(pollTimer);
-    if (pollIntervalMs > 0) {
+    if (!bundledDemo && pollIntervalMs > 0) {
       pollTimer = setInterval(pollSheetsUnlessEditingSetup, pollIntervalMs);
     }
     return initialFetch;
@@ -15573,7 +16556,7 @@ const ALL_FA_ICONS = [
     sheetModal.classList.add('hidden');
     updateLegend();
     setStatus('');
-    const result = await startPolling(options.resetSheetData === true);
+    const result = await startPolling(options.resetSheetData === true, options.bundledDemo === true);
     if (!result.success) {
       sheetModal.classList.remove('hidden');
       showError(result.message);
@@ -15729,8 +16712,57 @@ const ALL_FA_ICONS = [
     }
   }
   thirdPartyLayers['Snowplow Status'].setRefreshInterval(pollIntervalMs);
+
+  /**
+   * Rejects a bundled demo snapshot unless it has a usable view and self-contained incident data.
+   * @param {object} snapshot Untrusted JSON in the map snapshot format.
+   * @throws {Error} If the demo would require live data, polling, or geocoding.
+   */
+  function validateDemoSnapshot(snapshot) {
+    const view = snapshot?.mapView;
+    if (!view || ![view.lat, view.lng, view.zoom].every(Number.isFinite) ||
+        !parseCoordinatePair(`${view.lat}, ${view.lng}`) ||
+        snapshot.pollIntervalMs !== 0 || snapshot.vectorLayers?.length ||
+        snapshot.enabledThirdPartyLayers?.length || !Array.isArray(snapshot.sheets) ||
+        snapshot.sheets.length === 0 || snapshot.sheets.some((sheet, index) => {
+          const normalized = validateImportedSheet(sheet, index, new Set());
+          if (normalized.importedRows.length < 2) return true;
+          resolveSheetColumnMapping(normalized, normalized.importedRows[0]);
+          const { address } = normalized.columnMapping;
+          return normalized.rawUrl || normalized.csvUrl || normalized.lastRowLinks.length ||
+            normalized.importedRows.slice(1).some(row => !parseCoordinatePair(row[address]));
+        })) {
+      throw new Error('The demo file must contain sample incidents with coordinates and no live sources.');
+    }
+  }
+
+  /**
+   * Loads the bundled snapshot into an isolated demo session.
+   * @pre The page is in demo mode and its map controls are initialized.
+   * @post Shows fictional incidents or keeps an exit available beside the load error.
+   */
+  async function loadDemoMap() {
+    const status = document.getElementById('demo-status');
+    status.textContent = 'Loading sample map...';
+    try {
+      const response = await fetch('assets/demo-map.json');
+      if (!response.ok) throw new Error(`HTTP ${response.status} loading sample data.`);
+      const snapshot = await response.json();
+      validateDemoSnapshot(snapshot);
+      disasterModesLoadPending = false;
+      await applyMapSnapshot(snapshot, { bundledDemo: true, skipSharedWrite: true, silent: true });
+      status.textContent = '';
+    } catch (error) {
+      console.error('Could not load the demo map:', error);
+      sheetModal.classList.add('hidden');
+      status.textContent = 'Could not load sample data. Reload to try again, or exit the demo.';
+    } finally {
+      disasterModesLoadPending = false;
+    }
+  }
+
   let shouldAutoLoadMapState = false;
-  const startupInitializationPromise = loadDisasterModes()
+  const startupInitializationPromise = demoMode ? loadDemoMap() : loadDisasterModes()
     .then(function () {
       shouldAutoLoadMapState = !presetEditorMode && !openedFromSharedMapUrl && (startupModeFromUrlIsValid ||
         !hasSavedSheetsState ||
@@ -16044,7 +17076,7 @@ const ALL_FA_ICONS = [
     customFeatures.push(feature);
     openCustomFeatureEditor(feature.id, layer);
   });
-  if (!fieldTeamMode && !presetEditorMode) {
+  if (!fieldTeamMode && !presetEditorMode && !demoMode) {
     loadCustomFeatures();
     renderAllCustomFeatures();
   }
@@ -16687,7 +17719,7 @@ const ALL_FA_ICONS = [
     });
   }
 
-  clearLegacyOAuthStorage();
+  if (!demoMode) clearLegacyOAuthStorage();
   updateSharedMapStatusLabel();
   updateMatchSourceMapButton();
   updateReadOnlyUI();

@@ -25,6 +25,7 @@ FORM: A read-only Operate surface for anonymous visitors on mobile and desktop.
   <script defer src="../../assets/snowplow-overlay.js"></script>
   <script defer src="../../assets/chp-incidents-overlay.js"></script>
   <script defer src="snowplow.js"></script>
+  <script type="module" src="highway.mjs"></script>
 </head>
 <body>
   <a class="snowplow-skip-link" href="#snowplow-legend-title">Skip map to road status legend</a>
@@ -48,7 +49,8 @@ FORM: A read-only Operate surface for anonymous visitors on mobile and desktop.
         <button type="button" popovertarget="legend-info" popovertargetaction="hide">Close</button>
       </div>
       <p id="snowplow-status" role="status">Loading street status&hellip;</p>
-      <p>Street status checks every minute; CHP incidents check every five minutes. An unmarked road is not necessarily clear.</p>
+      <p id="highway-status" role="status">Loading Mil Potrero Highway conditions&hellip;</p>
+      <p>Street status checks every minute; CHP incidents check every five minutes. Highway reports check every minute. An unmarked road is not necessarily clear.</p>
       <p><a href="https://docs.google.com/spreadsheets/u/1/d/e/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As/pubhtml">View the source street status spreadsheet</a></p>
       <div class="snowplow-footer-notes">
         <a href="../#analytics-privacy">Analytics privacy</a>

@@ -79,6 +79,9 @@ function harness({ fieldTeamMode = false } = {}) {
     },
     clearInterval: id => timers.delete(id),
     sheetRefreshStates: new Map(),
+    mapChangeLog: [],
+    sheetChangeBaselines: new Map(),
+    CHANGE_LOG_LIMIT: 200,
     SHEET_FRESHNESS_INTERVAL_MS: 60000,
     sheetFreshnessTimer: null,
     sheets: [],
@@ -90,8 +93,10 @@ function harness({ fieldTeamMode = false } = {}) {
     hasLoadedMap: true,
     normalizePollIntervalMs: ms => ms,
     statusBar: getNode('status-bar'),
+    mapInformationChanges: getNode('map-information-changes'),
     fieldTeamMode,
     presetEditorMode: false,
+    demoMode: false,
     fieldTeamStatus: getNode('fieldteam-status'),
     fieldTeamNotice: getNode('fieldteam-notice'),
     fieldTeamRefreshButton: element(),
@@ -172,7 +177,10 @@ function harness({ fieldTeamMode = false } = {}) {
     'sheetFreshnessMessage', 'updateSheetFreshnessUI', 'refreshSheetData',
     'plotSheetRows', 'fetchAndPlotSheet', 'fetchAndPlot', 'pollSheetsUnlessEditingSetup', 'startPolling',
     'updatePollInterval', 'setStatus', 'cancelSheetModal', 'clearMarkers',
-    'summarizeMapSheetData', 'updateMapSheetInformation'
+    'summarizeMapSheetData', 'updateMapSheetInformation',
+    'copySheetRows', 'changeLogDisplayValue', 'mapChangeRowKey', 'describeMapChangeRow',
+    'updateMapChangeLogUI', 'groupMapChangeRows', 'recordMapSheetChanges', 'compareMapChangeFields',
+    'updateMapSheetChangeBaseline', 'severityColor', 'mixHexColors', 'normalizeHexColor'
   ];
   vm.runInContext(names.map(declaration).join('\n'), context);
   const addSheet = (id, name = id) => {
@@ -292,6 +300,59 @@ test('successful empty data removes prior incidents and clears the warning', asy
   assert.equal(h.node('sheet-data-warning').classList.contains('hidden'), true);
 });
 
+test('live refresh logs field changes after a first-fetch baseline', async () => {
+  const h = harness();
+  const sheet = h.addSheet('a', 'Incidents');
+  sheet.columnMapping.severity = 3;
+  sheet.severityEnabled = true;
+  sheet.severityLevels = [
+    { value: '1', position: 0.25 },
+    { value: '2', position: 0.75 }
+  ];
+  h.responses.set('a', [
+    ['Location', 'Status', 'Label', 'Severity'],
+    ['34.80, -119.15', 'open', 'Address X', '1']
+  ]);
+  await h.app.fetchAndPlotSheet('a');
+  assert.equal(h.app.mapChangeLog.length, 0);
+
+  h.responses.set('a', [
+    ['Location', 'Status', 'Label', 'Severity'],
+    ['34.80, -119.15', 'open', 'Address X', '2']
+  ]);
+  await h.app.fetchAndPlotSheet('a');
+  assert.equal(h.app.mapChangeLog.length, 1);
+  assert.equal(h.app.mapChangeLog[0].kind, 'severity');
+  assert.notEqual(h.app.mapChangeLog[0].oldColor, h.app.mapChangeLog[0].newColor);
+  assert.match(h.app.mapChangeLog[0].text, /Address X — 34\.80, -119\.15.*Status changed/);
+  assert.doesNotMatch(h.app.mapChangeLog[0].text, /\b1\b|\b2\b/);
+  assert.equal(h.node('map-information-changes').textContent, '1 map change');
+});
+
+test('change log distinguishes titled incidents at the same address after reordering', async () => {
+  const h = harness();
+  h.addSheet('a', 'Incidents');
+  const header = rows()[0];
+  const location = '34.80, -119.15';
+  h.responses.set('a', [header, [location, 'open', 'Tree'], [location, 'open', 'Power']]);
+  await h.app.fetchAndPlotSheet('a');
+  h.responses.set('a', [header, [location, 'open', 'Power'], [location, 'closed', 'Tree']]);
+  await h.app.fetchAndPlotSheet('a');
+  assert.equal(h.app.mapChangeLog.length, 1);
+  assert.match(h.app.mapChangeLog[0].text, /Tree.*Status changed from open to closed/);
+});
+
+test('a changed sheet header does not turn column moves into incident edits', async () => {
+  const h = harness();
+  h.addSheet('a');
+  const location = '34.80, -119.15';
+  h.responses.set('a', [['Location', 'Status', 'Label'], [location, 'open', 'Tree']]);
+  await h.app.fetchAndPlotSheet('a');
+  h.responses.set('a', [['Location', 'Label', 'Status'], [location, 'Tree', 'open']]);
+  await h.app.fetchAndPlotSheet('a');
+  assert.equal(h.app.mapChangeLog.length, 0);
+});
+
 test('cached replot preserves stale state, time, and existing visibility rules', async () => {
   const h = harness();
   const sheet = h.addSheet('a');
@@ -372,9 +433,10 @@ test('cached rows are not applied after a tracked sheet source changes', async (
   assert.equal(h.calls.length, 2);
 });
 
-test('shared-map toolbar offsets include warning height once', () => {
+test('shared-map toolbar follows the warning in flow on narrow screens and offsets on desktop', () => {
   assert.match(html, /body\.shared-map-active #toolbar \{ top: calc\(62px \+ var\(--sheet-warning-height, 0px\)\); \}/);
-  assert.match(html, /body\.shared-map-active #toolbar \{ top: calc\(102px \+ var\(--sheet-warning-height, 0px\)\); \}/);
+  assert.match(html, /@media \(max-width: 680px\) \{[^}]*\}\s*#toolbar,\s*body\.shared-map-active #toolbar \{\s*position: relative;\s*top: auto;/);
+  assert.match(html, /<div id="map-layout"[^>]*>[\s\S]*?<div id="shared-map-mode-banner"[\s\S]*?<div id="sheet-data-warning"[\s\S]*?<div id="toolbar">[\s\S]*?<div id="map"><\/div>\s*<\/div>/);
   assert.match(declaration('updateSheetFreshnessUI'), /setProperty\('--sheet-warning-height', `\$\{height\}px`\)/);
 });
 

@@ -112,7 +112,14 @@ publicly accessible Google Sheet.
   spreadsheet for non-map street details. The **(i)** button
   beside the legend title explains the road styles and keyboard controls. If any
   streets lack geometry, a notice beside **Analytics privacy** lists their names
-  on hover, focus, or tap.
+  on hover, focus, or tap. Pointing at or focusing a road also highlights it,
+  with a dot at each end. Mil Potrero Highway conditions saved on the
+  [Road Conditions and Detours page](roads/) appear with the same road styles and
+  are checked every minute. This needs `browserApiKey` in
+  `assets/roads-config.json`; without it the map says they are not available.
+  The main map draws the same highway conditions while its **Snowplow Status**
+  layer is on, reading them with your Google sign-in when you have one and
+  noting any problem in the legend.
   CHP markers refresh every five minutes and preserve the last valid snapshot
   if a refresh fails.
   It fits the view to the mapped streets when they first load, unless you've
@@ -139,7 +146,9 @@ publicly accessible Google Sheet.
   closed color and includes a checkbox to show or hide closed incidents.
   Use the chevrons by **Third-party layers** and **Legend** to collapse either list
   independently. The basemap selector and active map layers are unaffected.
-  Both lists are expanded on reload wherever they are available.
+  On narrow screens, the main map starts with the legend collapsed so more of
+  the map is visible. The legend starts expanded on wider screens, and the
+  third-party layers list starts expanded wherever it is available.
   Long lists scroll above the map credits. When both lists need to scroll,
   **Legend** gets more space. Use the chevron beside a sheet with categories,
   a category with color mappings, or a third-party layer with a color ramp to
@@ -152,6 +161,12 @@ publicly accessible Google Sheet.
 * **Custom map features** — draw points, lines, and polygons on the map with a custom
   color, FontAwesome icon, and label. An optional description is stored locally in
   the browser for reference but is not displayed on the map.
+* **Session change log** — live sheet refreshes record field changes, added rows,
+  and removed rows while the page remains open. Open **Map information** and
+  choose **Map changes** (or the change count) to see the newest entries first.
+  Entries include the date and time, the incident title when available, and
+  color-coded icons for severity changes. Opening a different map or reloading
+  the page clears the log; replacing a sheet source starts a new baseline.
 * **FlatGeobuf export** — download the loaded sheet incidents, custom features, and
   GeoJSON overlays as one `.fgb` vector file. Each feature includes layer identity,
   directly accessible namespaced source fields, and a `metadata_json` property
@@ -159,6 +174,9 @@ publicly accessible Google Sheet.
   The export runs in the browser and needs no backend; raster tile layers and
   incidents without coordinates are not included.
 * **Commit metadata indicator** — displays the active commit ID and commit date/time in the lower-left corner of the map for version tracking.
+* **Changelog** — opens from the existing PMC CERT map credits link and shows
+  dated summaries of merges into `main`, with links to the pull request or
+  merge commit.
 * **Coordinate copying** — right-click anywhere on the map to view the latitude/longitude pair and copy it to the clipboard.
 * **Basemap switcher** — choose from selectable tile sources via the top-right control:
   * OpenStreetMap
@@ -172,8 +190,8 @@ publicly accessible Google Sheet.
   wildland fire incident locations and current-year fire perimeters from the
   National Interagency Fire Center, the California Geological Survey landslide
   risk map, the 100-year flood zone, Genasys Protect evacuation zones,
-  Bakersfield CHP traffic incidents, Pine Mountain Club snowplow status, and the
-  PMCPOA drain inventory.
+  Bakersfield CHP traffic incidents, Pine Mountain Club snowplow status, PMC
+  division boundaries, and the PMCPOA drain inventory.
   Fire incident locations are points; perimeter coverage is not available for
   every incident. Third-party layer info buttons open source details. Enabled
   layers with legend entries can be hidden without affecting the incident
@@ -203,7 +221,7 @@ publicly accessible Google Sheet.
   `Not Servicable`) use black outlines. Status is not conveyed by color alone. White road backing separates
   the status strokes from variable basemap colors. The plowed blue (`#003b8e`)
   contrasts over 3:1 with the clear teal (`#009e73`). The independent
-  **Cindered** column (`YES`/`NO`) adds white-backed charcoal dots over any
+  **Cindered** column (`YES`/`NO`) adds white-backed dark brown-gray dots (`#5C3E3C`) over any
   road status without replacing its color. Blank or unrecognized treatment
   values are **Unknown**, not **No**; dates do not imply treatment.
   Road condition remains visible between the dots.
@@ -240,8 +258,8 @@ publicly accessible Google Sheet.
   **Clear** status also has a checkmark after its text, and **Icy / hazardous**
   has a warning triangle.
   A clear road or a plowing date alone does not imply reported plowing.
-  Road colors contrast at least 3:1 against their white backing; charcoal
-  treatment dots contrast over 14:1.
+  Road colors contrast at least 3:1 against their white backing; cinder
+  treatment dots contrast over 9.5:1.
   These measures are not a certification: real screen-reader/device testing
   and an independent accessibility audit remain necessary before claiming full
   conformance. The live-feed schema blocker still applies.
@@ -270,16 +288,22 @@ publicly accessible Google Sheet.
 * **Map layers from a URL** — in the setup dialog, enter a layer title and a
   URL under **Map layers from a URL**. The app detects the URL type: Google
   Sheet URLs are added as incident sheets; GeoJSON files (public URLs, or
-  Google Drive files your signed-in Google account can open), public `.kml` URLs, ArcGIS
+  Google Drive files your signed-in Google account can open), public Google
+  My Maps links and `.kml` URLs, ArcGIS
   `FeatureServer/<n>` or `MapServer/<n>` layers (loaded as GeoJSON), and
   `{z}/{x}/{y}` tile service templates are added as map layers. Choose each
   layer's color from its badge; vector features use that color for their
   outline and a translucent fill, like the 100 Year Flood Zone layer. These
   layers appear in the legend (not the third-party layers menu), where they can
-  be hidden or reloaded. KML supports points, lines, and polygons (including
-  holes) and uses the map's layer styles. The host must allow browser
-  cross-origin requests (CORS). KMZ, KML network links, and embedded overlays
-  are not supported. Vector sources are checked before they are added: if
+  be hidden or reloaded. My Maps and KML support points, lines, and polygons
+  (including holes) and use the app's layer styles. Click a feature to see its
+  exported name, description, and data fields as text, including blank values.
+  My Maps links load the entire map as one layer, not as separate folder toggles.
+  If a public My Maps link cannot be loaded, export the entire map as plain KML
+  (not KMZ or a network link), then add the `.kml` URL from a host that permits browser
+  cross-origin requests (CORS). Only publish exports intended to be public.
+  Private My Maps links, local uploads, KMZ, KML network links, and embedded
+  overlays are not supported. Vector sources are checked before they are added: if
   the data cannot be loaded (for example, a Google Drive file you are not
   signed in for or cannot open), the dialog shows the error and the layer is
   not added. Saved layers that fail to load later stay out of the legend until
@@ -289,6 +313,13 @@ publicly accessible Google Sheet.
   credentials) are saved with the map state, saved map files, and shared maps.
 
 ## Setup
+
+To try the map without signing in or connecting a sheet, choose **Explore demo**
+in map setup, or add `?demo=1` to the map URL. The demo uses a fictional local
+emergency: open markers for details, use the legend to filter incidents and
+resources, or switch basemaps. Use **Exit demo** to return to your regular map.
+Demo filters reset on reload and never change your saved map. Editing, sharing,
+exporting, and live data refresh are unavailable in the demo.
 
 ### 1. Generate the address geocoder file
 
@@ -390,7 +421,9 @@ sheet, and all row field values.
 11. Right-click anywhere on the map and click **Copy coordinates** to copy the latitude/longitude pair.
 12. Use **Manage Sheets** in the top-left **Map Actions** menu at any time to edit
      sheet URLs, column mappings, icons, and colors. Click a sheet's icon to
-     reopen its appearance dialog.
+     reopen its appearance dialog. On phones, open **Map Actions** with the
+     hamburger button next to the address search bar. Scroll inside the menu
+     if it does not fit on the screen.
 13. Use **Save Map File** to export the current configuration and loaded data. Use
     **Load Map File** in another browser to restore it; the imported snapshot is
     displayed first and then normal sheet refresh resumes.
@@ -443,13 +476,86 @@ sheet, and all row field values.
       updates to layers and geometries.
 15. Open the top-right layers menu and select **Known Fire Incidents**,
     **Current-Year Fire Perimeters**, **Landslide Risk Map**, **100 Year
-    Flood Zone**, **Genasys Protect Zones**, or **Snowplow Status** to load
-    those third-party overlays. The info buttons show layer metadata or open
-    the source page.
+    Flood Zone**, **Genasys Protect Zones**, **Snowplow Status**, or
+    **PMC Divisions** to load those third-party overlays. The info buttons show
+    layer metadata or open the source page.
     Use the layer-menu checkboxes to toggle Genasys Protect Zones; use
     the legend checkboxes for other enabled overlays, or use the chevron
     (**Hide colors** / **Show colors**) to collapse or expand a layer's color
     ramp.
+
+## Road conditions and detours
+
+The [Road Conditions and Detours page](roads/) (`/roads/`) records Mil Potrero
+Highway conditions and builds detour routes. Opening the page asks which of the
+two to edit (closing the dialog shows highway conditions). The page title names
+the current choice, and the pencil beside it reopens the dialog. Pointing at a road segment
+highlights it, with a dot at each end, and shows its details in the map's corner.
+Clicking keeps the details there; clicking the map background dismisses them.
+
+Below the map, the highway is also drawn as one bar, west on the left, colored by
+condition. Its pieces highlight the matching road and can be clicked to select
+it, or dragged across to select several (dragging from a selected piece clears
+them). From the keyboard, Tab reaches the bar and the arrow keys, Home, and End
+move along it.
+
+- **Highway conditions:** the map shows only the highway. Select segments, choose
+  Icy, Plowed, Clear, or Unknown (Icy and Plowed may also be cindered), and press
+  **Apply**. Applied marks are outlined as not saved yet, so different
+  stretches can take different statuses before one **Save changes** writes them
+  all (saving needs sign-in; **Discard changes** drops them). Segments without a
+  report show as Unknown, and reports older than four hours are flagged as stale.
+- **Detours:** click roads from one end of the route to the other (detours run
+  both ways); the shortest connection is filled
+  in. A detour can name a point from the Traffic Control Points sheet. The page
+  suggests activating it when that point reports Slowdown or Gridlock, and an
+  operator confirms. Routes using icy, unplowed, or unserviceable roads are
+  flagged.
+
+The main map's optional **Detours** third-party layer draws the activated
+detours, rechecking every minute; click one for its name, control point, and
+notes. It needs Google sign-in until `browserApiKey` is set (see below).
+
+Street geometry comes from the snowplow feed. The highway segments, covering the
+Y to Apache Saddle in pieces of at most 250 m labeled by miles from the east
+end, are stored in `assets/highway-segments.geojson` so that street changes
+cannot move them. The page shows the county's attribution and disclaimer
+(`assets/highway-disclaimer.txt`, which must stay with the data).
+
+To add or move break points, run `node scripts/build_highway_segments.mjs`. It
+cuts the `kern-mil-potrero-highway` STAC dataset where streets in the current
+feed meet it. Reports and detours on any segment whose ID disappears are lost;
+the script says how many IDs it dropped. The roads page warns when a street
+meets the highway away from a break point, because routes cannot turn there.
+
+Until shared storage is configured, and always on pull-request previews, the
+page runs in practice mode: edits stay in the browser tab and nothing is saved.
+To turn on saving:
+
+1. In the CERT shared drive, create `road-conditions.json` containing
+   `{"version":1,"segments":{}}` and `detours.json` containing
+   `{"version":1,"detours":[]}`.
+2. Give each file anyone-with-link reader access (the shared drive's sharing
+   policy must allow it). Both are public, and each saved report and detour
+   records the editor's initials, which anyone with the link can read. Do not
+   put personal information in detour notes.
+3. Set each `fileId` (and `resourceKey` if needed) in
+   `assets/roads-config.json`.
+4. Set `browserApiKey` to a browser key restricted to the site's origin and the
+   Drive API. Without it, viewers must sign in to see reports. The key in this
+   repository is public by design. Its allowed addresses are managed in
+   `pmccert-cloud-infra` (`terraform/api-keys.tf`) and do not include
+   `localhost`, so sign in to see reports when testing locally.
+
+Anyone can view. Saving needs Google sign-in and Drive edit access to the file.
+Once signed in, the header shows the email address of the account in use. The
+initials of that account's name are recorded with each change, and a note by
+each save button says what is saved. The page shows who made a change only to
+signed-in users.
+A save is rejected if someone else changed the same segment or detour first, and
+you are asked whether to replace their change. Road segment IDs come from the
+road geometry, so redrawing a road drops its reports and marks affected detours
+for redrawing.
 
 ## Published map defaults
 

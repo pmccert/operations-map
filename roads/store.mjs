@@ -1,0 +1,189 @@
+// Road-condition and detour documents: validation, merging, and shared-drive persistence.
+import { PublishConflictError, readJson, readVersionedJson, writeVersionedJson } from '../assets/map-defaults.mjs';
+
+const CONDITIONS = new Set(['icy', 'plowed', 'clear']);
+const SAVE_ATTEMPTS = 3; // Rebase and retry when another save lands first.
+const driveFilesUrl = 'https://www.googleapis.com/drive/v3/files/';
+const DRIVE_ID = /^[A-Za-z0-9_-]+$/;
+
+/** Raised when another user changed an item after this user last saw it. */
+export class EditConflictError extends Error {
+  constructor(keys) {
+    super('Someone else changed the same item.');
+    this.name = 'EditConflictError';
+    this.keys = keys;
+  }
+}
+
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isText = value => typeof value === 'string';
+const isStamp = value => isText(value) && !Number.isNaN(Date.parse(value));
+/** Who made a change: initials, or an email address saved by an earlier version. */
+const isAuthor = value => isText(value) && Boolean(value.trim()) && value.length <= 254; // Longest email address.
+
+/**
+ * Initials to record for a Google account, so that shared files never carry a name or address.
+ * @post Returns the uppercased first letters of the first and last words of `displayName`, skipping words
+ *       that do not start with a letter. Without such a word, returns the first letter of `email`,
+ *       or '' when neither has one.
+ */
+export function initialsFrom(displayName, email = '') {
+  const words = String(displayName ?? '').split(/\s+/).filter(word => /^\p{L}/u.test(word));
+  const picked = words.length > 1 ? [words[0], words.at(-1)] : words;
+  const letters = picked.length ? picked : [String(email).match(/\p{L}/u)?.[0] ?? ''];
+  return letters.map(word => [...word][0] ?? '').join('').toUpperCase();
+}
+
+/** @throws {Error} Unless `doc` is a version 1 conditions document. */
+export function validateConditions(doc) {
+  const valid = isObject(doc) && doc.version === 1 && isObject(doc.segments) &&
+    Object.values(doc.segments).every(entry => isObject(entry) && CONDITIONS.has(entry.condition) &&
+      typeof entry.cindered === 'boolean' && !(entry.condition === 'clear' && entry.cindered) &&
+      isStamp(entry.updatedAt) && isAuthor(entry.updatedBy));
+  if (!valid) throw new Error('The road conditions file is not valid.');
+  return doc;
+}
+
+/** @throws {Error} Unless `doc` is a version 1 detours document with unique IDs. */
+export function validateDetours(doc) {
+  const valid = isObject(doc) && doc.version === 1 && Array.isArray(doc.detours) &&
+    doc.detours.every(entry => isObject(entry) && isText(entry.id) && entry.id &&
+      isText(entry.name) && entry.name.trim() && isText(entry.tcpName) && isText(entry.notes) &&
+      typeof entry.active === 'boolean' && isStamp(entry.updatedAt) && isAuthor(entry.updatedBy) &&
+      Array.isArray(entry.segments) && entry.segments.length &&
+      entry.segments.every(step => isText(step?.id))) &&
+    new Set(doc.detours.map(entry => entry.id)).size === doc.detours.length;
+  if (!valid) throw new Error('The detours file is not valid.');
+  return doc;
+}
+
+export const emptyConditions = () => ({ version: 1, segments: {} });
+export const emptyDetours = () => ({ version: 1, detours: [] });
+
+/** Throws when a stored item differs from the version the user was looking at. */
+function assertUnchanged(current, seen, keys) {
+  const changed = keys.filter(key => (current(key)?.updatedAt ?? null) !== (seen[key] ?? null));
+  if (changed.length) throw new EditConflictError(changed);
+}
+
+/**
+ * Returns a copy of `doc` with each listed segment given its report, or its report removed when null.
+ * @param {Record<string, object|null>} changes Report per segment ID.
+ * @param {Record<string, string|null>|null} seen `updatedAt` per segment as the user saw it; null overwrites.
+ * @throws {EditConflictError} When a listed segment changed since the user saw it; nothing is applied.
+ */
+export function setConditions(doc, changes, seen) {
+  if (seen) assertUnchanged(id => doc.segments[id], seen, Object.keys(changes));
+  const segments = { ...doc.segments };
+  for (const [id, report] of Object.entries(changes)) {
+    if (report) segments[id] = { ...report };
+    else delete segments[id];
+  }
+  return validateConditions({ ...doc, segments });
+}
+
+/**
+ * Returns a copy of `doc` with the detour added or replaced, or removed when `detour` is null.
+ * @param {Record<string, string|null>|null} seen `updatedAt` per ID as the user saw it; null overwrites.
+ * @throws {EditConflictError} When the detour changed since the user saw it.
+ */
+export function setDetour(doc, id, detour, seen) {
+  if (seen) assertUnchanged(key => doc.detours.find(entry => entry.id === key), seen, [id]);
+  const detours = doc.detours.filter(entry => entry.id !== id);
+  if (detour) detours.push(detour);
+  detours.sort((a, b) => a.name.localeCompare(b.name));
+  return validateDetours({ ...doc, detours });
+}
+
+/**
+ * Reads `assets/roads-config.json`. `configured` is false until both shared-drive files are set.
+ * @throws {Error} For malformed IDs.
+ */
+export async function readRoadsConfig() {
+  const config = await readJson(new URL('../assets/roads-config.json', import.meta.url));
+  const files = [config?.conditions, config?.detours];
+  if (files.some(file => [file?.fileId, file?.resourceKey].some(value => !isText(value) || (value && !DRIVE_ID.test(value))))) {
+    throw new Error('The road page configuration is invalid.');
+  }
+  return { ...config, configured: files.every(file => file.fileId) };
+}
+
+/** Reads a link-readable shared file without sign-in. */
+export function readPublic(file, apiKey, validate) {
+  const url = new URL(file.fileId, driveFilesUrl);
+  url.searchParams.set('alt', 'media');
+  url.searchParams.set('supportsAllDrives', 'true');
+  url.searchParams.set('key', apiKey);
+  const headers = file.resourceKey
+    ? { 'X-Goog-Drive-Resource-Keys': `${file.fileId}/${file.resourceKey}` }
+    : undefined;
+  return readJson(url, headers).then(validate);
+}
+
+/** Reads a shared file as the signed-in user. */
+export async function readSigned(file, token, validate) {
+  return validate((await readVersionedJson(file, token)).data);
+}
+
+/**
+ * Applies `change` to the latest saved document and writes it back only if nothing else was saved
+ * in between, so edits to different items are merged.
+ *
+ * @returns {Promise<object>} The saved document.
+ * @throws {EditConflictError} From `change`, when the same item was changed by someone else.
+ * @throws {Error} For invalid data, repeated write conflicts, or Drive failures.
+ */
+export async function saveShared(file, token, validate, change) {
+  for (let attempt = 1; ; attempt += 1) {
+    const { data, etag } = await readVersionedJson(file, token);
+    const next = change(validate(data));
+    try {
+      await writeVersionedJson(file, token, next, etag);
+      return next;
+    } catch (error) {
+      if (!(error instanceof PublishConflictError)) throw error;
+      if (attempt >= SAVE_ATTEMPTS) throw new Error('The file kept changing. Try saving again.', { cause: error });
+    }
+  }
+}
+
+/** Parses RFC 4180 CSV into rows of fields. */
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quoted) {
+      if (char !== '"') field += char;
+      else if (text[index + 1] === '"') { field += '"'; index += 1; }
+      else quoted = false;
+    } else if (char === '"') quoted = true;
+    else if (char === ',') { row.push(field); field = ''; }
+    else if (char === '\n') { row.push(field.replace(/\r$/, '')); rows.push(row); row = []; field = ''; }
+    else field += char;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+/**
+ * Reads traffic control points from the sheet's CSV export.
+ * @post Rows without a name are skipped.
+ * @throws {Error} When the Name or Status column is missing.
+ */
+export function parseControlPoints(csv) {
+  const [header = [], ...rows] = parseCsv(csv);
+  const column = name => header.findIndex(value => value.trim().toLowerCase() === name);
+  const [name, status, location] = [column('name'), column('status'), column('location')];
+  if (name < 0 || status < 0) throw new Error('The Traffic Control Points sheet needs Name and Status columns.');
+  return rows.filter(row => row[name]?.trim()).map(row => ({
+    name: row[name].trim(),
+    status: (row[status] ?? '').trim(),
+    location: (row[location] ?? '').trim()
+  }));
+}
+
+/** Returns true when a control point's status calls for considering a detour. */
+export const needsDetour = status => ['slowdown', 'gridlock'].includes(status.trim().toLowerCase());

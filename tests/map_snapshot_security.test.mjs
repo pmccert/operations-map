@@ -6,6 +6,7 @@ import { validateCatalog } from '../assets/map-defaults.mjs';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const disasterModes = JSON.parse(readFileSync(new URL('../assets/disaster-modes.json', import.meta.url), 'utf8'));
+const demoSnapshot = JSON.parse(readFileSync(new URL('../assets/demo-map.json', import.meta.url), 'utf8'));
 const payload = 'red"><img src=x onerror="globalThis.__styleXss=true">';
 const iconPayload = `fa-solid fa-fire" onmouseover="globalThis.__styleXss=true`;
 const invalidValues = [payload, iconPayload, "'><svg onload=alert(1)>",
@@ -23,6 +24,63 @@ function functionSource(name, source = html) {
   assert.ok(end, `Missing end of production function ${name}`);
   return rest.slice(0, end.index + end[0].length);
 }
+
+test('demo fixture is self-contained and rejects live sources and unresolved locations', () => {
+  const { context: c } = harness();
+  assert.doesNotThrow(() => c.validateDemoSnapshot(demoSnapshot));
+  for (const change of [
+    fixture => { fixture.sheets[0].rawUrl = 'https://example.com/incidents.csv'; },
+    fixture => { fixture.sheets[0].rows[1][0] = 'Unresolved address'; },
+    fixture => { fixture.pollIntervalMs = 30000; }
+  ]) {
+    const fixture = structuredClone(demoSnapshot);
+    change(fixture);
+    assert.throws(() => c.validateDemoSnapshot(fixture), /sample incidents with coordinates and no live sources/);
+  }
+});
+
+test('plotting demo sheets passes bundled rows explicitly while normal refresh ignores source-less sheets', async () => {
+  const { context: c } = harness();
+  const sheet = { importedRows: demoSnapshot.sheets[0].rows };
+  const calls = [];
+  c.sheets = [sheet];
+  c.reconcileSheetRefreshStates = () => {};
+  c.updateMapAlerts = () => {};
+  c.syncSharedMapAfterLocalChange = () => {};
+  c.refreshSheetData = (...args) => calls.push(args);
+  assert.equal((await c.fetchAndPlot()).success, true);
+  assert.deepEqual(calls, []);
+  assert.equal((await c.fetchAndPlot(true)).success, true);
+  assert.deepEqual(calls, [[sheet, sheet.importedRows]]);
+});
+
+test('demo legend exposes named, enabled sample sheet and category filters', () => {
+  const { context: c, elements } = harness();
+  c.demoMode = true;
+  c.sheets = demoSnapshot.sheets.map((sheet, index) => c.validateImportedSheet(sheet, index));
+  c.updateLegend();
+  const legend = elements.get('map-legend-box').innerHTML;
+  assert.match(legend, /<input[^>]+aria-label="Show Sample resources"[^>]+ checked\s+\/>/);
+  assert.match(legend, /<input[^>]+aria-label="Show Road access in Sample incidents"[^>]+ checked\s+\/>/);
+});
+
+test('demo custom features expose escaped details instead of the editor', () => {
+  const { context: c } = harness();
+  const layer = {
+    bindPopup(html) { this.popup = html; },
+    bindTooltip() {},
+    on() { assert.fail('Demo features must not open the editor'); },
+    addTo() {}
+  };
+  c.demoMode = true;
+  c.customFeatureLayers = {};
+  c.L.marker = () => layer;
+  c.renderCustomFeature({ id: 'demo', type: 'point', coordinates: [34, -119],
+    label: payload, description: payload, color: '#123456' });
+  assert.ok(layer.popup.includes('&lt;img'));
+  assert.ok(!layer.popup.includes('<img'));
+  assert.equal(c.customFeatureLayers.demo, layer);
+});
 
 /** Return an actual array constant declaration, rejecting source-layout drift. */
 function arraySource(name) {
@@ -65,11 +123,13 @@ const functions = [
   'updateMapAlerts', 'normalizeVectorLayerConfig', 'normalizeVectorLayerConfigs',
   'detectDataSourceUrl', 'extractDriveFileId', 'serializeVectorLayers',
   'vectorLayerDataUrl', 'fetchVectorLayerGeoJson', 'parseKmlGeoJson',
+  'loadPmcDivisions',
   'applyMapSnapshot', 'importMapSnapshot', 'pullSharedMapFromDrive', 'startSharedMapPolling',
   'normalizeDriveVersion', 'mapSnapshot', 'vectorFeaturePopupHtml', 'renderCustomFeatureList',
   'setIconInputValidity', 'confirmIconSelection', 'selectIconTile', 'renderSeverityGradient',
   'mixHexColors', 'mapStyleWarningMessage', 'connectSharedMapFile', 'applyDisasterModeSelection',
-  'setSheetCategorySource', 'exportPresetSheet', 'cleanHeaders', 'autoDetectColumns', 'resolveSheetColumnMapping'
+  'setSheetCategorySource', 'exportPresetSheet', 'cleanHeaders', 'autoDetectColumns', 'resolveSheetColumnMapping',
+  'validateDemoSnapshot', 'parseCoordinatePair', 'fetchAndPlot', 'renderCustomFeature'
 ];
 
 /**
@@ -92,7 +152,7 @@ function harness() {
     L: { divIcon: config => config },
     mapStyleWarnings: new Set(), sheetRefreshStates: new Map(), pollTimer: null,
     sheetIdCounter: 1, sheets: [], vectorLayers: [],
-    customFeatures: [], mapIsReadOnly: true, showClosedIncidents: true,
+    customFeatures: [], mapIsReadOnly: true, demoMode: false, showClosedIncidents: true,
     hiddenCategoryMappings: new Set(), hiddenThirdPartyRamps: new Set(), hiddenSheetCategories: new Set(),
     thirdPartyLayers: { 'Snowplow Status': { setRefreshInterval() {} } }, incidentMarkers: {}, sharedMapState: {},
     currentBaseLayer: { options: {} }, baseLayers: {},
@@ -105,8 +165,9 @@ function harness() {
     updateSelectionPreview: () => {},
     toCsvUrl: value => value, populateSelect: () => {}, renderCategoryStyles: () => {},
     buildSharedMapAlertMessage: () => '', updateMapSheetInformation: () => {},
-    VECTOR_LAYER_POPUP_MAX_PROPERTIES: 30,
-    VECTOR_LAYER_SOURCE_LABELS: { geojson: 'GeoJSON', kml: 'KML' },
+    VECTOR_LAYER_POPUP_MAX_PROPERTIES: 20,
+    VECTOR_LAYER_SOURCE_LABELS: { geojson: 'GeoJSON', kml: 'KML', 'google-mymaps': 'Google My Maps' },
+    MY_MAPS_EXPORT_HINT: 'Check that the map is public and allows export, or add a hosted .kml export instead.',
     disasterModes: { defaultModeId: 'test', modes: [{ id: 'test' }] }, selectedDisasterModeId: 'test',
     getCurrentBaseLayerName: () => '', cloneJson: value => JSON.parse(JSON.stringify(value)),
     geocoderInput: new Element(), errorMsgEl: new Element(),
@@ -116,13 +177,14 @@ function harness() {
     renderAllCustomFeatures: () => {}, renderSheetsModal: () => {}, updateMatchSourceMapButton: () => {},
     applySharedLayerState: () => {}, checkLocalAddresses: async () => {},
     handleSubmit: async () => {}, setStatus: () => {}, saveCustomFeatures: () => {},
-    setVectorLayers: () => {}, remoteApplyInProgress: false,
+    setVectorLayers: () => {}, clearThirdPartyLayer: () => {}, remoteApplyInProgress: false,
     refreshSharedMapMetadata: async () => ({ version: '2' }),
     updateSharedMapStatusLabel: () => {}, updateSharedMapAlertTimer: () => {},
     stopSharedMapPolling: () => {}, requireDriveFileId: value => value, persistSharedMapLinkInUrl: () => {},
     buildRuntimeConfigFromPreset: () => ({}), renderDisasterModePicker: () => {},
     updateGeocoderUi: () => {}, clearError: () => {},
     SHARED_MAP_POLL_INTERVAL_MS: 10000, clearTimeout: () => {}, clearInterval: () => {},
+    mapChangeLog: [], sheetChangeBaselines: new Map(), updateMapChangeLogUI: () => {},
     nextVectorLayerId: () => 'vector_2'
   });
   vm.runInContext("'use strict';\n" + arraySource('ICON_OPTIONS') + '\n' + arraySource('COLOR_PALETTE') +
@@ -152,6 +214,150 @@ test('startup disaster modes enable CHP by default and winter storm also enables
   assert.deepEqual(winterStorm.preset.enabledThirdPartyLayers, ['CHP Incidents', 'Snowplow Status']);
   assert.match(html,
     /startupModeFromUrlIsValid \|\|\r?\n\s*!hasSavedSheetsState \|\|\r?\n\s*Boolean\(savedAppState/);
+});
+
+test('PMC divisions are a built-in public My Maps third-party layer', () => {
+  assert.match(html, /'PMC Divisions': createPmcDivisionsOverlay\(\)/);
+  assert.match(html, /name: 'PMC Divisions'/);
+  assert.match(html, /mid=1pD-XdnHO6nscNChGysQZmjGTiuw7MPI/);
+  assert.match(html, /else if \(layerName === 'PMC Divisions'\)/);
+  assert.match(html, /await loadPmcDivisions\(thirdPartyLayers\[layerName\]\)/);
+});
+
+test('PMC divisions load public KML and reload after shared state disables them', async () => {
+  const { context: c } = harness();
+  vm.runInContext([
+    'createPmcDivisionsOverlay', 'resetPmcDivisions', 'clearThirdPartyLayer',
+    'loadThirdPartyLayer', 'applySharedLayerState'
+  ].map(name => functionSource(name)).join('\n'), c);
+  const layer = {
+    data: [],
+    addData(data) { this.data.push(...data.features); },
+    clearLayers() { this.data = []; }
+  };
+  c.L.geoJSON = () => layer;
+  const config = c.createPmcDivisionsOverlay();
+  c.thirdPartyLayers = { 'PMC Divisions': config };
+  const activeLayers = new Set();
+  c.map = {
+    hasLayer: value => activeLayers.has(value),
+    addLayer: value => activeLayers.add(value),
+    removeLayer: value => activeLayers.delete(value)
+  };
+  c.canEnableThirdPartyLayer = () => true;
+  const statuses = [];
+  c.setStatus = message => statuses.push(message);
+  const requests = [];
+  c.fetch = (url, options) => new Promise((resolve, reject) => requests.push({ url, options, resolve, reject }));
+  c.parseKmlGeoJson = text => ({ type: 'FeatureCollection', features: [{ name: text }] });
+  const loads = [];
+  const loadLayer = c.loadThirdPartyLayer;
+  c.loadThirdPartyLayer = name => { loads.push(loadLayer(name)); };
+  const enable = () => c.applySharedLayerState('', ['PMC Divisions']);
+  const disable = () => c.applySharedLayerState('', []);
+  const respond = (index, text) => requests[index].resolve({ ok: true, text: async () => text });
+
+  enable();
+  assert.equal(requests[0].url, 'https://www.google.com/maps/d/kml?mid=1pD-XdnHO6nscNChGysQZmjGTiuw7MPI&forcekml=1');
+  assert.equal(requests[0].options.credentials, 'omit');
+  respond(0, 'first');
+  await loads[0];
+  assert.deepEqual(layer.data, [{ name: 'first' }]);
+  assert.equal(config.entry.loaded, true);
+  assert.equal(statuses.at(-1), 'PMC Divisions loaded.');
+  await c.loadPmcDivisions(config);
+  assert.equal(requests.length, 1);
+
+  disable();
+  assert.equal(config.entry.loaded, false);
+  assert.deepEqual(layer.data, []);
+  enable();
+  assert.equal(requests.length, 2);
+  disable();
+  enable();
+  assert.equal(requests.length, 3);
+  respond(1, 'stale');
+  await loads[1];
+  assert.deepEqual(layer.data, []);
+  assert.equal(config.entry.loaded, false);
+  assert.equal(statuses.at(-1), 'Loading PMC Divisions…');
+  respond(2, 'current');
+  await loads[2];
+  assert.deepEqual(layer.data, [{ name: 'current' }]);
+  assert.equal(config.entry.loaded, true);
+  assert.equal(statuses.at(-1), 'PMC Divisions loaded.');
+
+  disable();
+  enable();
+  disable();
+  enable();
+  respond(4, 'newest');
+  await loads[4];
+  c.setStatus('Another layer is loading.');
+  respond(3, 'late');
+  await loads[3];
+  assert.deepEqual(layer.data, [{ name: 'newest' }]);
+  assert.equal(statuses.at(-1), 'Another layer is loading.');
+
+  disable();
+  enable();
+  disable();
+  c.setStatus('Another layer is loading.');
+  requests[5].reject(new Error('stale failure'));
+  await loads[5];
+  assert.equal(statuses.at(-1), 'Another layer is loading.');
+});
+
+test('switching preset runtime layers reloads previously cleared PMC divisions', async () => {
+  const { context: c } = harness();
+  vm.runInContext([
+    'createPmcDivisionsOverlay', 'resetPmcDivisions', 'clearThirdPartyLayer',
+    'loadThirdPartyLayer', 'applyDisasterRuntimeConfig'
+  ].map(name => functionSource(name)).join('\n'), c);
+  const layer = {
+    data: [],
+    addData(data) { this.data.push(...data.features); },
+    clearLayers() { this.data = []; }
+  };
+  c.L.geoJSON = () => layer;
+  const config = c.createPmcDivisionsOverlay();
+  c.thirdPartyLayers = { 'PMC Divisions': config };
+  const activeLayers = new Set();
+  c.map = {
+    hasLayer: value => activeLayers.has(value),
+    addLayer: value => activeLayers.add(value),
+    removeLayer: value => activeLayers.delete(value)
+  };
+  c.canEnableThirdPartyLayer = () => true;
+  c.updateLegend = () => {};
+  c.updateMapAlerts = () => {};
+  const requests = [];
+  c.fetchVectorLayerGeoJson = () => new Promise(resolve => requests.push(resolve));
+  const loads = [];
+  const loadLayer = c.loadThirdPartyLayer;
+  c.loadThirdPartyLayer = name => { loads.push(loadLayer(name)); };
+  const preset = enabledThirdPartyLayers => c.applyDisasterRuntimeConfig({ enabledThirdPartyLayers });
+
+  preset(['PMC Divisions']);
+  requests[0]({ type: 'FeatureCollection', features: [{ name: 'first' }] });
+  await loads[0];
+  assert.equal(config.entry.loaded, true);
+  assert.deepEqual(layer.data, [{ name: 'first' }]);
+
+  preset([]);
+  assert.equal(config.entry.loaded, false);
+  assert.deepEqual(layer.data, []);
+  preset(['PMC Divisions']);
+  assert.equal(requests.length, 2);
+  requests[1]({ type: 'FeatureCollection', features: [{ name: 'reloaded' }] });
+  await loads[1];
+  assert.deepEqual(layer.data, [{ name: 'reloaded' }]);
+
+  c.canEnableThirdPartyLayer = () => false;
+  preset(['PMC Divisions']);
+  assert.equal(config.entry.loaded, false);
+  assert.equal(activeLayers.has(layer), false);
+  assert.deepEqual(layer.data, []);
 });
 
 test('import validator rejects malicious sheet colors and icons before rendering', () => {
@@ -366,13 +572,31 @@ test('public .kml URLs round-trip as vector settings without embedding fetched d
   assert.equal(c.detectDataSourceUrl('https://example.test/layer?filename=closures.kml').kind, 'geojson');
 });
 
+test('My Maps links canonicalize and round-trip without account or view parameters', () => {
+  const { context: c } = harness();
+  const url = 'https://www.google.com/maps/d/viewer?mid=map_123-abc';
+  const sourceType = 'google-mymaps';
+  for (const path of ['viewer', 'u/0/edit', 'embed', 'kml']) {
+    const link = `https://www.google.com/maps/d/${path}?usp=sharing&mid=map_123-abc&lid=ignored#view`;
+    assert.deepEqual(plain(c.detectDataSourceUrl(link)), { kind: sourceType, url });
+  }
+  for (const query of ['', '?mid=x%26forcekml%3D0', '?mid=a&mid=b']) {
+    assert.throws(() => c.detectDataSourceUrl(`https://www.google.com/maps/d/viewer${query}`), /valid map ID/);
+  }
+  assert.notEqual(c.detectDataSourceUrl('https://www.google.com.example/maps/d/viewer?mid=map_123-abc').kind, sourceType);
+  const settings = { id: 'vector_2', name: 'My Map', url, sourceType, color: '#123456', visible: false };
+  c.vectorLayers = [{ ...settings, layer: {}, featureCount: 3 }];
+  assert.deepEqual(plain(c.normalizeVectorLayerConfigs(c.serializeVectorLayers())), [settings]);
+});
+
 test('KML fetch converts Placemark geometry, ignores linked layers, and keeps popup text inert', async () => {
   const { context: c } = harness();
   const namespaceURI = 'http://www.opengis.net/kml/2.2';
-  const element = (localName, content) => ({
+  const element = (localName, content, name = null) => ({
     localName, namespaceURI,
     children: Array.isArray(content) ? content : [],
-    textContent: typeof content === 'string' ? content : ''
+    textContent: typeof content === 'string' ? content : '',
+    getAttribute: key => key === 'name' ? name : null
   });
   const point = element('Point', [element('coordinates', '-119.15,34.85,50')]);
   const line = element('LineString', [element('coordinates', '-119.15,34.85 -119.14,34.86')]);
@@ -385,10 +609,20 @@ test('KML fetch converts Placemark geometry, ignores linked layers, and keeps po
   ]);
   const placemark = element('Placemark', [
     element('name', 'Closures'), element('description', payload),
+    element('ExtendedData', [
+      element('Data', [element('value', 'Column named name')], 'name'),
+      element('Data', [element('value', ''), element('displayName', payload)], 'unused'),
+      element('SchemaData', [element('SimpleData', payload, 'name')]),
+      ...Array.from({ length: 25 }, (_, index) => element('Data', [element('value', String(index))], `Field ${index}`))
+    ]),
     element('MultiGeometry', [point, element('MultiGeometry', [line, polygon])])
   ]);
   const root = element('kml', []);
-  root.getElementsByTagNameNS = () => [placemark];
+  root.getElementsByTagNameNS = () => [
+    placemark,
+    element('Placemark', [element('name', ''), element('description', '  '), point]),
+    element('Placemark', [point])
+  ];
   const document = { documentElement: root, getElementsByTagNameNS: () => [] };
   c.DOMParser = class { parseFromString() { return document; } };
   const url = 'https://example.test/closures.kml';
@@ -396,11 +630,12 @@ test('KML fetch converts Placemark geometry, ignores linked layers, and keeps po
   c.fetch = async (request, options) => {
     requests.push(request);
     assert.equal(options.headers, undefined);
+    assert.equal(options.credentials, request === url ? undefined : 'omit');
     return { ok: true, text: async () => '<kml/>' };
   };
   const data = await c.fetchVectorLayerGeoJson({ url, sourceType: 'kml' });
   assert.deepEqual(requests, [url]);
-  const [feature] = plain(data.features);
+  const [feature, blankFields, missingFields] = plain(data.features);
   assert.deepEqual(feature.geometry, { type: 'GeometryCollection', geometries: [
     { type: 'Point', coordinates: [-119.15, 34.85] },
     { type: 'LineString', coordinates: [[-119.15, 34.85], [-119.14, 34.86]] },
@@ -409,10 +644,37 @@ test('KML fetch converts Placemark geometry, ignores linked layers, and keeps po
     ] }
   ] });
   assert.equal(feature.properties.description, payload);
-  assert.ok(!c.vectorFeaturePopupHtml('Closures', feature).includes('<img'));
+  assert.deepEqual(feature.kmlFields.slice(0, 3), [
+    ['name', 'Column named name'], [payload, ''], ['name', payload]
+  ]);
+  const popup = c.vectorFeaturePopupHtml('Closures', feature, true);
+  assert.match(popup, /tabindex="0" role="region" aria-label="Feature details"/);
+  assert.match(popup, /Column named name/);
+  assert.match(popup, /Field 24:<\/strong> <span>24<\/span>/);
+  assert.match(popup, /<\/strong> <span><\/span>/);
+  assert.ok(!popup.includes('<img'));
+  const blankPopup = c.vectorFeaturePopupHtml('Closures', blankFields, true);
+  assert.match(blankPopup, /<strong>name:<\/strong> <span><\/span>/);
+  assert.match(blankPopup, /<strong>description:<\/strong> <span> {2}<\/span>/);
+  assert.doesNotMatch(c.vectorFeaturePopupHtml('Closures', missingFields, true), /<strong>(?:name|description):/);
+  const unrelatedPopup = c.vectorFeaturePopupHtml('Other source', {
+    properties: { ...blankFields.properties, ...Object.fromEntries(feature.kmlFields.slice(3)) },
+    kmlFields: feature.kmlFields
+  });
+  assert.doesNotMatch(unrelatedPopup, /Field 24|<strong>(?:name|description):/);
+
+  const myMaps = c.detectDataSourceUrl('https://www.google.com/maps/d/edit?mid=map_123-abc&lid=ignored');
+  const entry = { url: myMaps.url, sourceType: myMaps.kind };
+  assert.deepEqual(plain(await c.fetchVectorLayerGeoJson(entry)), plain(data));
+  assert.equal(requests.at(-1), 'https://www.google.com/maps/d/kml?mid=map_123-abc&forcekml=1');
+  c.fetch = async () => { throw new TypeError('Failed to fetch'); };
+  await assert.rejects(c.fetchVectorLayerGeoJson(entry), /My Maps.*hosted \.kml/);
+  c.fetch = async () => ({ ok: false, status: 403 });
+  await assert.rejects(c.fetchVectorLayerGeoJson(entry), /403.*hosted \.kml/);
 
   point.children[0].textContent = ',34.85';
   assert.throws(() => c.parseKmlGeoJson(''), /invalid coordinates/);
+  root.getElementsByTagNameNS = () => [placemark];
   placemark.children = [element('Model', [element('href', 'https://example.test/model')])];
   assert.throws(() => c.parseKmlGeoJson(''), /no supported points, lines, or polygons/);
   document.getElementsByTagNameNS = () => [element('parsererror', '')];
@@ -431,7 +693,9 @@ test('file and shared loads sanitize before effects; warnings survive silent pol
   c.sharedMapState = { fileId: 'mock-file', lastVersion: '1' };
   c.driveFetchJson = async () => bad;
   writes = 0;
+  c.mapChangeLog.push({ text: 'An observed change' });
   await c.pullSharedMapFromDrive({ silent: true });
+  assert.equal(c.mapChangeLog.length, 1, 'syncing the same shared map does not erase session history');
   assert.equal(writes, 0);
   assert.equal(c.remoteApplyInProgress, false);
   assert.match(c.document.getElementById('map-information-warning').textContent, /Invalid map styles/);
@@ -439,6 +703,7 @@ test('file and shared loads sanitize before effects; warnings survive silent pol
   c.setTimeout = callback => { scheduled = callback; return 1; };
   c.driveFetchMetadata = async () => ({ version: '3' });
   await c.connectSharedMapFile('mock-file', { loadNow: true });
+  assert.equal(c.mapChangeLog.length, 0, 'explicitly opening a shared map starts a new log');
   assert.equal(writes, 0, 'initial shared connection does not write normalized data back');
   await scheduled();
   assert.equal(writes, 0);

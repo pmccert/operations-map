@@ -14,6 +14,8 @@ infrastructure or a build step.
   duplicate presets in JavaScript.
 - `addresses.json` is generated data. Change its generator rather than hand
   editing it.
+- `assets/changelog.json` is generated from merge history. Do not edit merge
+  entries by hand except when backfilling or correcting malformed data.
 - `scripts/fetch_addresses.py` generates the local address lookup data.
 - `tests/test_fetch_addresses.py` covers the address generator.
 - `README.md` documents setup and user-visible behavior.
@@ -99,6 +101,30 @@ requirements explicitly change.
 4. Validate inputs at boundaries and make failures visible.
 5. Run the smallest relevant checks, then inspect the diff for accidental
    changes.
+
+### Pull request changelog summaries
+
+- For every user-visible feature or bug fix, write the pull request title as a
+  concise, present-tense summary written for a map user with no technical
+  background.
+- Use one short sentence, avoid implementation terms and internal names, and
+  emphasize what the user can now do or what will work better. Example:
+  "Map search now finds misspelled street names."
+- Preserve important accuracy and distinctions requested by the maintainer,
+  even if a fully general description is shorter. Do not replace a confirmed
+  data-source or behavior detail with a vague substitute.
+- Do not repeat file names, framework names, API names, backend terminology,
+  branch names, or commit details in the changelog summary.
+- Include a **Changelog entry** section in the pull request description for
+  every user-visible feature or fix. Quote the final pull request title as the
+  proposed public entry so reviewers can check the exact wording before merge.
+  Keep it in sync if the title changes. Explain any additional product impact
+  separately in the description.
+- Do not invent merge dates or commit links; the deployment changelog generator
+  publishes the entry from `main` merge history and pull request metadata. Do
+  not hand-edit `assets/changelog.json` to add an unmerged pull request.
+- Use `scripts/build_changelog.py` to regenerate `assets/changelog.json` after
+  merge-history or PR-summary behavior changes.
 
 ## Repository-specific cautions
 

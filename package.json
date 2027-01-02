@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "A single-file static web application that displays a Leaflet map centered on Pine Mountain Club, CA and shows live emergency incidents read from a publicly accessible Google Sheet.",
   "scripts": {
-    "lint": "eslint index.html assets/analytics.js assets/snowplow-overlay.js assets/chp-incidents-overlay.js assets/google-oauth-config.js assets/map-defaults.mjs admin/admin.mjs public/snowplow/snowplow.js public/snowplow/prototype.js",
+    "lint": "eslint index.html assets/analytics.js assets/snowplow-overlay.js assets/chp-incidents-overlay.js assets/google-oauth-config.js assets/map-defaults.mjs admin/admin.mjs public/snowplow/snowplow.js public/snowplow/prototype.js public/snowplow/highway.mjs roads/highway-layer.mjs roads/network.mjs roads/store.mjs roads/roads.mjs",
     "test": "npm run lint && npm run test:security",
     "test:security": "node --test"
   },
@@ -16,5 +16,10 @@
     "eslint": "^10.9.1",
     "eslint-plugin-html": "^8.2.0",
     "globals": "^17.12.0"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "minimatch": "11.0.33",
+    "domutils": "4.2.0"
   }
 }

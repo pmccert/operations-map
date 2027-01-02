@@ -98,6 +98,7 @@ jobs:
         with:
           ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/head', github.event.pull_request.number) || github.sha }}
           path: source
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Checkout production baseline
@@ -106,7 +107,31 @@ jobs:
         with:
           ref: main
           path: baseline
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Build changelog data
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -d "baseline" && -f "baseline/scripts/build_changelog.py" ]]; then
+            python3 baseline/scripts/build_changelog.py \
+              --repo-dir baseline \
+              --repo "$GITHUB_REPOSITORY" \
+              --output baseline/assets/changelog.json
+          fi
+          if [[ -d "source" && -f "source/scripts/build_changelog.py" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == "pull_request_target" && -f "baseline/assets/changelog.json" ]]; then
+              cp baseline/assets/changelog.json source/assets/changelog.json
+            else
+              python3 source/scripts/build_changelog.py \
+                --repo-dir source \
+                --ref HEAD \
+                --repo "$GITHUB_REPOSITORY" \
+                --output source/assets/changelog.json
+            fi
+          fi
 
       - name: Inject production Google Geocoding key
         if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')

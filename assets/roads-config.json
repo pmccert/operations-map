@@ -1,0 +1,6 @@
+{
+  "browserApiKey": "AIzaSyASaAp9dlP6oaHFxkkLb4tRymSOtNjdQZE",
+  "conditions": { "fileId": "18Bal0gXRQeh9hrLhFADU-sQAkTn3Msrj", "resourceKey": "" },
+  "detours": { "fileId": "14Nm8JUlrNRwsuE2D8JI9CX4ISMaOZO8E", "resourceKey": "" },
+  "highwaySegments": "highway-segments.geojson"
+}
