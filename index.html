@@ -4807,6 +4807,71 @@ const ALL_FA_ICONS = [
     return () => highway?.refresh();
   }
 
+  /**
+   * Create the PMC divisions My Maps overlay.
+   *
+   * @pre Leaflet is initialized and the public Google My Maps export remains available.
+   * @post Returns an empty GeoJSON layer entry whose public source is retained for loading
+   *       and whose enabled state follows the shared third-party-layer lifecycle.
+   * @sideEffects Creates a Leaflet GeoJSON layer and binds feature popups.
+   * @throws {Error} Never throws during construction if Leaflet is available.
+   */
+  function createPmcDivisionsOverlay() {
+    const entry = {
+      id: 'pmc-divisions',
+      name: 'PMC Divisions',
+      url: 'https://www.google.com/maps/d/viewer?mid=1pD-XdnHO6nscNChGysQZmjGTiuw7MPI',
+      sourceType: 'google-mymaps',
+      color: '#1f6f78',
+      loaded: false,
+      loading: null
+    };
+    entry.layer = L.geoJSON(null, {
+      style: () => vectorLayerStyle(entry.color),
+      onEachFeature: (feature, featureLayer) => {
+        featureLayer.bindPopup(() => vectorFeaturePopupHtml(entry.name, feature, true));
+      }
+    });
+    return {
+      id: entry.id,
+      layer: entry.layer,
+      activated: false,
+      clearOnDisable: true,
+      icon: 'fa-solid fa-map',
+      color: entry.color,
+      infoUrl: entry.url,
+      legendItems: [
+        { label: 'PMC division boundary', color: entry.color, colorName: 'teal' }
+      ],
+      entry
+    };
+  }
+
+  /**
+   * Load the PMC divisions My Maps KML export into its Leaflet layer.
+   *
+   * @pre `config.entry` is a normalized public My Maps source and Leaflet/network APIs are available.
+   * @post Adds the exported divisions once, or reuses an in-progress load. Clears stale data only
+   *       before replacing it after a successful fetch.
+   * @sideEffects Performs a credential-free network request and mutates the Leaflet GeoJSON layer.
+   * @throws {Error} Rejects with a fetch or KML parsing failure from the existing source loader.
+   */
+  async function loadPmcDivisions(config) {
+    if (!config.entry || config.entry.loaded) return;
+    if (config.entry.loading) return config.entry.loading;
+    config.entry.loading = (async () => {
+      const data = await fetchVectorLayerGeoJson(config.entry);
+      clearThirdPartyLayer(config.layer);
+      config.layer.addData(data);
+      config.entry.loaded = true;
+    })();
+    try {
+      await config.entry.loading;
+    } finally {
+      config.entry.loading = null;
+    }
+  }
+
   const thirdPartyLayers = {
     'Known Fire Incidents': {
       id: 'fires',
@@ -4864,6 +4929,7 @@ const ALL_FA_ICONS = [
         { label: '100 Year Flood Zone', color: '#5d00af', colorName: 'purple' }
       ]
     },
+    'PMC Divisions': createPmcDivisionsOverlay(),
     'Genasys Protect Zones': {
       id: 'genasys-protect-zones',
       layer: createGenasysProtectZonesLayer(),
@@ -7200,6 +7266,9 @@ const ALL_FA_ICONS = [
       if (thirdPartyLayers[layerName].clearOnDisable) {
         clearThirdPartyLayer(thirdPartyLayers[layerName].layer);
       }
+      if (layerName === 'PMC Divisions') {
+        thirdPartyLayers[layerName].entry.loaded = false;
+      }
       persistAppState();
       updateLegend();
     }
@@ -8927,6 +8996,8 @@ const ALL_FA_ICONS = [
         await loadAwarenessZone();
       } else if (layerName === 'Genasys Protect Zones') {
         if (!await loadGenasysProtectZones()) return;
+      } else if (layerName === 'PMC Divisions') {
+        await loadPmcDivisions(thirdPartyLayers[layerName]);
       }
       setStatus(`${layerName} loaded.`);
     } catch (err) {

@@ -215,6 +215,14 @@ test('startup disaster modes enable CHP by default and winter storm also enables
     /startupModeFromUrlIsValid \|\|\r?\n\s*!hasSavedSheetsState \|\|\r?\n\s*Boolean\(savedAppState/);
 });
 
+test('PMC divisions are a built-in public My Maps third-party layer', () => {
+  assert.match(html, /'PMC Divisions': createPmcDivisionsOverlay\(\)/);
+  assert.match(html, /name: 'PMC Divisions'/);
+  assert.match(html, /mid=1pD-XdnHO6nscNChGysQZmjGTiuw7MPI/);
+  assert.match(html, /else if \(layerName === 'PMC Divisions'\)/);
+  assert.match(html, /await loadPmcDivisions\(thirdPartyLayers\[layerName\]\)/);
+});
+
 test('import validator rejects malicious sheet colors and icons before rendering', () => {
   const { context: c, run, logs } = harness();
   for (const value of invalidValues) {

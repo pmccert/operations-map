@@ -190,8 +190,8 @@ publicly accessible Google Sheet.
   wildland fire incident locations and current-year fire perimeters from the
   National Interagency Fire Center, the California Geological Survey landslide
   risk map, the 100-year flood zone, Genasys Protect evacuation zones,
-  Bakersfield CHP traffic incidents, Pine Mountain Club snowplow status, and the
-  PMCPOA drain inventory.
+  Bakersfield CHP traffic incidents, Pine Mountain Club snowplow status, PMC
+  division boundaries, and the PMCPOA drain inventory.
   Fire incident locations are points; perimeter coverage is not available for
   every incident. Third-party layer info buttons open source details. Enabled
   layers with legend entries can be hidden without affecting the incident
