@@ -68,6 +68,27 @@ class BuildChangelogTests(unittest.TestCase):
             self.assertEqual(len(entries), 1)
             self.assertEqual(entries[0]["mergeCommit"], merge)
             self.assertEqual(entries[0]["pullRequest"], 999)
+            merge_timestamp = subprocess.check_output(
+                ["git", "-C", directory, "show", "-s", "--format=%cI", merge],
+                text=True,
+            ).strip()
+            self.assertEqual(entries[0]["timestamp"], merge_timestamp)
+
+    def test_entries_sort_by_merge_timestamp(self):
+        merges = [
+            {"sha": "a" * 40, "timestamp": "2027-01-01T17:00:00-08:00",
+             "subject": "Merge pull request #1 from example/first", "pull_request": 1},
+            {"sha": "b" * 40, "timestamp": "2027-01-02T00:30:00Z",
+             "subject": "Merge pull request #2 from example/second", "pull_request": 2},
+        ]
+        with patch.object(MODULE, "read_merge_history", return_value=merges), patch.object(
+            MODULE, "fetch_pull_request_titles", return_value={}
+        ):
+            entries = MODULE.build_changelog(Path("."), "example/map")["entries"]
+        self.assertEqual(
+            [entry["mergeCommit"] for entry in entries],
+            ["a" * 40, "b" * 40],
+        )
 
     def test_default_history_revision_remains_main(self):
         with patch.object(MODULE.subprocess, "check_output", return_value="") as git:

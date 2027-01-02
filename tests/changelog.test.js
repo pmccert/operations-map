@@ -19,22 +19,27 @@ test('changelog documents reject malformed entries and normalize valid entries',
   assert.deepEqual(JSON.parse(JSON.stringify(context.validateChangelogDocument({
     version: 1,
     entries: [{
-      date: '2027-01-01',
+      timestamp: '2027-01-01T17:25:35-08:00',
       summary: '  Add changelog visibility  ',
       pullRequest: 233,
       mergeCommit: 'ABCDEF1234567'
     }]
   }))), [{
-    date: '2027-01-01',
+    timestamp: '2027-01-01T17:25:35-08:00',
+    date: null,
     summary: 'Add changelog visibility',
     pullRequest: 233,
     mergeCommit: 'abcdef1234567'
   }]);
 
+  assert.equal(context.validateChangelogDocument({
+    version: 1,
+    entries: [{ date: '2027-01-01', summary: 'Legacy entry', pullRequest: null, mergeCommit: 'abc1234' }]
+  })[0].date, '2027-01-01');
   assert.throws(() => context.validateChangelogDocument({ version: 2, entries: [] }), /Invalid changelog/);
   assert.throws(() => context.validateChangelogDocument({
     version: 1,
-    entries: [{ date: 'not-a-date', summary: 'Bad', pullRequest: null, mergeCommit: 'abc1234' }]
+    entries: [{ timestamp: 'not-a-timestamp', summary: 'Bad', pullRequest: null, mergeCommit: 'abc1234' }]
   }), /Invalid changelog/);
 });
 
@@ -65,12 +70,15 @@ test('changelog renderer creates safe DOM text and repository links', () => {
   vm.runInContext(declaration('renderChangelogEntries'), context);
 
   const count = context.renderChangelogEntries(target, [{
-    date: '2027-01-01',
+    timestamp: '2027-01-01T17:25:35-08:00',
+    date: null,
     summary: '<unsafe> but plain text',
     pullRequest: 233,
     mergeCommit: 'abcdef1234567'
   }]);
   assert.equal(count, 1);
+  assert.equal(target.children[0].children[0].dateTime, '2027-01-01T17:25:35-08:00');
+  assert.ok(target.children[0].children[0].textContent.includes(':'));
   assert.equal(
     target.children[0].children[1].textContent,
     '<unsafe> but plain text'
