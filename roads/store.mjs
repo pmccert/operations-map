@@ -109,10 +109,12 @@ export function setDetour(doc, id, detour, seen) {
  * @param {object|null} latest Newest saved detour, or null if it was deleted.
  * @param {object} edit The editor's proposed detour.
  * @pre Non-null detours are valid and have the same ID.
- * @post Preserves latest untouched fields and activation state. If deleted, returns the proposed detour.
+ * @param {boolean} activationIntent Whether the editor explicitly requested activation.
+ * @post Preserves latest untouched fields and activation state unless activationIntent is true.
+ *       If deleted, returns the proposed detour.
  * @throws {Error} If the inputs are invalid or IDs differ.
  */
-export function rebaseDetour(original, latest, edit) {
+export function rebaseDetour(original, latest, edit, activationIntent = false) {
   for (const item of [original, latest, edit]) {
     if (item === null && item !== edit) continue;
     validateDetours({ version: 1, detours: [item] });
@@ -122,6 +124,11 @@ export function rebaseDetour(original, latest, edit) {
   const merged = { ...latest, updatedAt: edit.updatedAt, updatedBy: edit.updatedBy };
   for (const field of ['name', 'tcpName', 'notes', 'segments']) {
     if (!original || JSON.stringify(edit[field]) !== JSON.stringify(original[field])) merged[field] = edit[field];
+  }
+  if (activationIntent) {
+    merged.active = true;
+    merged.activatedAt = edit.activatedAt;
+    merged.activatedBy = edit.activatedBy;
   }
   return validateDetours({ version: 1, detours: [merged] }).detours[0];
 }

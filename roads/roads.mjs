@@ -526,13 +526,13 @@ function askDetourConflict(latest) {
  * @param {object|null} conflictEdit Detour draft to rebase when this detour edit conflicts.
  * @returns {Promise<boolean>} Whether the edit was saved.
  */
-async function save(kind, change, seen, conflictEdit = null) {
+async function save(kind, change, seen, conflictEdit = null, activationIntent = false) {
   if (kind !== 'detours') return saveChange(kind, change, seen, conflictEdit);
   if (state.savingDetour) return false;
   state.savingDetour = true;
   render();
   try {
-    return await saveChange(kind, change, seen, conflictEdit);
+    return await saveChange(kind, change, seen, conflictEdit, activationIntent);
   } finally {
     state.savingDetour = false;
     render();
@@ -544,7 +544,7 @@ async function save(kind, change, seen, conflictEdit = null) {
  * @pre Detour saves hold the lock in `save`; `change` validates the resulting document.
  * @post Returns true only after a successful save; failed or cancelled drafts remain unsaved.
  */
-async function saveChange(kind, change, seen, conflictEdit) {
+async function saveChange(kind, change, seen, conflictEdit, activationIntent = false) {
   try {
     if (state.practice) {
       state[kind] = change(state[kind], seen);
@@ -576,7 +576,7 @@ async function saveChange(kind, change, seen, conflictEdit) {
         const latest = doc.detours.find(detour => detour.id === conflictEdit.id) ?? null;
         const choice = await askDetourConflict(latest);
         if (choice === 'review' && conflictEdit) {
-          const merged = rebaseDetour(state.draft.original, latest, conflictEdit);
+          const merged = rebaseDetour(state.draft.original, latest, conflictEdit, activationIntent);
           state.draft.original = latest;
           state.draft.segments = merged.segments;
           state.draft.waypoints = merged.segments.map(step => step.id);
@@ -898,15 +898,22 @@ byId('detour-form').addEventListener('submit', async event => {
     return;
   }
   report('route');
+  const activate = event.submitter?.value === 'activate';
+  const now = new Date().toISOString();
   const detour = {
     active: false, ...draft.original, id: draft.id, name,
     tcpName: byId('detour-tcp').value.trim(), notes: byId('detour-notes').value.trim(),
-    segments: draft.segments, updatedAt: new Date().toISOString(), updatedBy: by
+    segments: draft.segments, updatedAt: now, updatedBy: by
   };
+  if (activate) {
+    detour.active = true;
+    detour.activatedAt = now;
+    detour.activatedBy = by;
+  }
   const seen = { [draft.id]: draft.original
     ? { updatedAt: draft.original.updatedAt, updatedBy: draft.original.updatedBy }
     : null };
-  if (await save('detours', (doc, known) => setDetour(doc, draft.id, detour, known), seen, detour)) {
+  if (await save('detours', (doc, known) => setDetour(doc, draft.id, detour, known), seen, detour, activate)) {
     state.shown = draft.id;
     closeDraft();
   }
