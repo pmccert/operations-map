@@ -1,5 +1,5 @@
 {
-  "browserApiKey": "AIzaSyASaAp9dlP6oaHFxkkLb4tRymSOtNjdQZE",
+  "cacheUrl": "https://us-central1-pmc-cert.cloudfunctions.net/sheets-cache/files/",
   "conditions": { "fileId": "18Bal0gXRQeh9hrLhFADU-sQAkTn3Msrj", "resourceKey": "" },
   "detours": { "fileId": "14Nm8JUlrNRwsuE2D8JI9CX4ISMaOZO8E", "resourceKey": "" },
   "highwaySegments": "highway-segments.geojson"

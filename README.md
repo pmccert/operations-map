@@ -115,11 +115,10 @@ publicly accessible Google Sheet.
   on hover, focus, or tap. Pointing at or focusing a road also highlights it,
   with a dot at each end. Mil Potrero Highway conditions saved on the
   [Road Conditions and Detours page](roads/) appear with the same road styles and
-  are checked every minute. This needs `browserApiKey` in
-  `assets/roads-config.json`; without it the map says they are not available.
+  are checked every minute through the
+  [file cache](#road-conditions-and-detours).
   The main map draws the same highway conditions while its **Snowplow Status**
-  layer is on, reading them with your Google sign-in when you have one and
-  noting any problem in the legend.
+  layer is on, noting any problem in the legend.
   CHP markers refresh every five minutes and preserve the last valid snapshot
   if a refresh fails.
   It fits the view to the mapped streets when they first load, unless you've
@@ -514,7 +513,12 @@ move along it.
 
 The main map's optional **Detours** third-party layer draws the activated
 detours, rechecking every minute; click one for its name, control point, and
-notes. It needs Google sign-in until `browserApiKey` is set (see below).
+notes.
+
+Both maps, and this page when signed out, read the saved files through the
+`sheets-cache` function at `cacheUrl` in `assets/roads-config.json`, so viewers
+do not call the Drive API. A save can take about a minute to appear there. A
+signed-in user of this page reads and writes Drive directly.
 
 Street geometry comes from the snowplow feed. The highway segments, covering the
 Y to Apache Saddle in pieces of at most 250 m labeled by miles from the east
@@ -541,11 +545,9 @@ To turn on saving:
    put personal information in detour notes.
 3. Set each `fileId` (and `resourceKey` if needed) in
    `assets/roads-config.json`.
-4. Set `browserApiKey` to a browser key restricted to the site's origin and the
-   Drive API. Without it, viewers must sign in to see reports. The key in this
-   repository is public by design. Its allowed addresses are managed in
-   `pmccert-cloud-infra` (`terraform/api-keys.tf`) and do not include
-   `localhost`, so sign in to see reports when testing locally.
+4. Add each `fileId` to `allowed_drive_file_ids` in `pmccert-cloud-infra` and
+   deploy it; the cache refuses other files. The cache cannot send a resource
+   key, so public viewing needs files that do not require one.
 
 Anyone can view. Saving needs Google sign-in and Drive edit access to the file.
 Once signed in, the header shows the email address of the account in use. The

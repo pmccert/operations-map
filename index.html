@@ -4717,16 +4717,13 @@ const ALL_FA_ICONS = [
           import('./roads/store.mjs'), import('./roads/network.mjs'), import('./assets/map-defaults.mjs')
         ]);
         const config = await store.readRoadsConfig();
-        const token = signedInToken();
-        if (!config.configured || (!token && !config.browserApiKey)) {
+        if (!config.configured) {
           if (request !== generation) return;
           layer.clearLayers();
-          show(config.configured ? 'Sign in with Google to view detours.' : 'Detours are not yet available on this map.');
+          show('Detours are not yet available on this map.');
           return;
         }
-        const doc = token
-          ? await store.readSigned(config.detours, token, store.validateDetours)
-          : await store.readPublic(config.detours, config.browserApiKey, store.validateDetours);
+        const doc = await store.readPublic(config.detours, config.cacheUrl, store.validateDetours);
         if (request !== generation) return;
         if (!doc.detours.some(detour => detour.active)) {
           layer.clearLayers();
@@ -4789,7 +4786,6 @@ const ALL_FA_ICONS = [
   /**
    * Draw the roads page's highway reports as part of the Snowplow Status layer.
    * @pre The catalog entry is the inactive snowplow overlay; called once.
-   * @returns {Function} Re-reads the reports, for use after sign-in or sign-out.
    * @sideEffects Enabling the layer starts highway checks and disabling stops them. Highway problems
    * are added to the layer's legend notice.
    */
@@ -4808,7 +4804,7 @@ const ALL_FA_ICONS = [
       async add() {
         try {
           const { createHighwayLayer } = await import('./roads/highway-layer.mjs');
-          highway ??= createHighwayLayer(config.layer, { map, getToken: signedInToken, onStatus: show });
+          highway ??= createHighwayLayer(config.layer, { map, onStatus: show });
           if (map.hasLayer(config.layer)) highway.start();
         } catch (error) {
           console.error('Error loading highway conditions:', error);
@@ -4820,7 +4816,6 @@ const ALL_FA_ICONS = [
         notice = '';
       }
     });
-    return () => highway?.refresh();
   }
 
   /**
@@ -4987,7 +4982,7 @@ const ALL_FA_ICONS = [
     'Drains': createDrainsOverlay(),
     'Detours': createDetoursOverlay()
   };
-  const refreshHighwayReports = attachHighwayReports(thirdPartyLayers['Snowplow Status']);
+  attachHighwayReports(thirdPartyLayers['Snowplow Status']);
   const thirdPartyOverlayLayers = Object.fromEntries(
     Object.entries(thirdPartyLayers).map(([name, config]) => [name, config.layer])
   );
@@ -7535,11 +7530,6 @@ const ALL_FA_ICONS = [
     return Boolean(googleAccessToken && Date.now() < googleTokenExpiry);
   }
 
-  /** Returns the unexpired OAuth access token, or null when signed out. */
-  function signedInToken() {
-    return isGoogleAuthenticated() ? googleAccessToken : null;
-  }
-
   /**
    * wait for google identity services.
    *
@@ -7622,8 +7612,6 @@ const ALL_FA_ICONS = [
               console.warn('Could not retrieve the signed-in Google account email:', err);
             });
           retryVectorLayersAfterSignIn();
-          thirdPartyLayers['Detours'].refresh();
-          refreshHighwayReports();
           if (callback) callback();
         }
       });
@@ -7698,8 +7686,6 @@ const ALL_FA_ICONS = [
       stopSharedMapPolling();
       setReadOnlyMode(true, 'Signed out. Sign in again to sync this shared map from Google Drive.');
     }
-    thirdPartyLayers['Detours'].refresh();
-    refreshHighwayReports();
     updateOAuthUI();
   }
 
