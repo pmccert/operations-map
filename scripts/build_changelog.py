@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -197,7 +198,7 @@ def read_merge_history(repo_dir, ref="main"):
 
     @pre repo_dir identifies a Git checkout with full history for ref.
          ref is a resolvable Git revision, defaulting to main.
-    @post Returns dictionaries containing sha, date, subject, and PR number.
+    @post Returns dictionaries containing sha, timestamp, subject, and PR number.
     @throws RuntimeError when git metadata cannot be read.
     """
     command = [
@@ -208,7 +209,7 @@ def read_merge_history(repo_dir, ref="main"):
         ref,
         "--merges",
         "--date=iso-strict",
-        "--format=%H%x09%cs%x09%s",
+        "--format=%H%x09%cI%x09%s",
     ]
     try:
         output = subprocess.check_output(command, text=True, stderr=subprocess.STDOUT)
@@ -220,7 +221,7 @@ def read_merge_history(repo_dir, ref="main"):
         parts = line.split("\t", 2)
         if len(parts) != 3:
             continue
-        sha, date, subject = parts
+        sha, timestamp, subject = parts
         pr_number = parse_pull_request_merge(subject)
         if not SHA_RE.match(sha):
             continue
@@ -230,7 +231,7 @@ def read_merge_history(repo_dir, ref="main"):
             continue
         merges.append({
             "sha": sha,
-            "date": date,
+            "timestamp": timestamp,
             "subject": subject,
             "pull_request": pr_number,
         })
@@ -346,7 +347,7 @@ def build_changelog(repo_dir, repo_name, ref="main"):
 
     @pre repo_dir is a Git checkout with full history for the resolvable
          revision ref (default main), and repo_name is owner/repo.
-    @post Returns a changelog document with version 1 and sorted entries.
+    @post Returns a changelog document with version 1, sorted newest first.
     """
     titles = fetch_pull_request_titles(repo_name)
     entries = []
@@ -367,17 +368,23 @@ def build_changelog(repo_dir, repo_name, ref="main"):
         if not summary:
             summary = "Application update"
 
-        key = (merge["date"], pr_number or merge["sha"])
+        key = (merge["timestamp"], pr_number or merge["sha"])
         if key in seen:
             continue
         seen.add(key)
         entries.append({
-            "date": merge["date"],
+            "timestamp": merge["timestamp"],
             "summary": summary,
             "pullRequest": pr_number,
             "mergeCommit": merge["sha"],
         })
-    entries.sort(key=lambda entry: (entry["date"], entry["mergeCommit"]), reverse=True)
+    entries.sort(
+        key=lambda entry: (
+            datetime.fromisoformat(entry["timestamp"]),
+            entry["mergeCommit"],
+        ),
+        reverse=True,
+    )
     return {"version": 1, "entries": entries}
 
 

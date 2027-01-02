@@ -243,6 +243,74 @@ export function segmentLabel(network, id) {
 }
 
 /**
+ * Merges adjacent pieces with the same displayed status and cindered treatment.
+ * @param {object} collection A validated highway FeatureCollection.
+ * @pre Features have LineString geometry and a Status and Cindered property.
+ * @post Returns a FeatureCollection whose contiguous equal-treatment pieces share one feature;
+ *       pieces separated by a status or cindered change remain separate. Underlying segment IDs
+ *       and geometry are not changed, because this is display-only.
+ * @returns {object} The merged highway FeatureCollection.
+ * @throws {Error} If feature geometry is not a LineString.
+ */
+export function mergeHighwayFeatures(collection) {
+  if (collection?.type !== 'FeatureCollection' || !Array.isArray(collection.features)) {
+    throw new Error('Highway features must be a GeoJSON FeatureCollection.');
+  }
+  const positionKey = position => `${position[0].toFixed(NODE_DECIMALS)},${position[1].toFixed(NODE_DECIMALS)}`;
+  const reverse = coords => [...coords].reverse();
+  const chains = new Map();
+  for (const feature of collection.features) {
+    if (feature?.geometry?.type !== 'LineString' || !Array.isArray(feature.geometry.coordinates)) {
+      throw new Error('A highway feature must have LineString geometry.');
+    }
+    const coords = feature.geometry.coordinates;
+    if (coords.length < 2) throw new Error('A highway line needs at least two positions.');
+    const properties = feature.properties ?? {};
+    const key = `${properties.Status ?? 'Unknown'}\n${properties.Cindered ?? ''}`;
+    const groups = chains.get(key) ?? [];
+    let joined = null;
+    for (const chain of groups) {
+      if (positionKey(chain.coords.at(-1)) === positionKey(coords[0])) {
+        chain.coords.push(...coords.slice(1));
+        joined = chain;
+        break;
+      }
+      if (positionKey(chain.coords[0]) === positionKey(coords.at(-1))) {
+        chain.coords.unshift(...reverse(coords).slice(1));
+        joined = chain;
+        break;
+      }
+      if (positionKey(chain.coords.at(-1)) === positionKey(coords.at(-1))) {
+        chain.coords.push(...reverse(coords).slice(1));
+        joined = chain;
+        break;
+      }
+      if (positionKey(chain.coords[0]) === positionKey(coords[0])) {
+        chain.coords = [...reverse(coords), ...chain.coords.slice(1)];
+        joined = chain;
+        break;
+      }
+    }
+    if (!joined) groups.push({ coords: [...coords], properties });
+    chains.set(key, groups);
+  }
+  const features = [];
+  for (const groups of chains.values()) {
+    for (const chain of groups) {
+      features.push({
+        type: 'Feature',
+        properties: {
+          ...chain.properties,
+          Street: 'Mil Potrero Highway'
+        },
+        geometry: { type: 'LineString', coordinates: chain.coords }
+      });
+    }
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+/**
  * Converts highway segments and their reports into the snowplow feed's GeoJSON shape for display.
  * @param {{segments: Record<string, object>}} conditions A validated road conditions document.
  * @post Unreported segments have Unknown status; reports older than `staleMs` are marked as stale.
@@ -263,7 +331,7 @@ export function highwayFeatures(network, conditions, now = Date.now(), staleMs =
       geometry: { type: 'LineString', coordinates: segment.coords }
     };
   });
-  return { type: 'FeatureCollection', features };
+  return mergeHighwayFeatures({ type: 'FeatureCollection', features });
 }
 
 /**
