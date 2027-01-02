@@ -4654,6 +4654,159 @@ const ALL_FA_ICONS = [
     return `<div class="incident-popup chp-incident-popup"><strong>${escHtml(title)}</strong>${fields.join('')}${updates.join('')}${attribution}</div>`;
   }
 
+  /**
+   * Create the read-only overlay of activated detours saved by the roads page.
+   * @pre Leaflet and the snowplow overlay script are loaded and the map controls are initialized before activation.
+   * @returns {object} An inactive catalog entry whose `refresh` re-reads the detours when it is enabled.
+   * @sideEffects While enabled, reads the shared detours file (with the signed-in account, or the
+   * public browser key) and the road geometry, redraws the layer, and updates the legend.
+   * Disabling cancels refreshes and clears it.
+   * @invariant A failed refresh keeps the last drawing and says so. Losing read access clears it.
+   * Failures are reported in the legend.
+   */
+  function createDetoursOverlay() {
+    const refreshIntervalMs = 60000; // Activated detours are re-read every minute.
+    const timeoutMs = 30000; // The street feed can be slow on a cold start.
+    const color = '#a855f7';
+    const layer = L.geoJSON(null, {
+      style: { color, weight: 9, opacity: 0.7 }, // Line width in pixels; translucent so roads show through.
+      onEachFeature: (feature, line) => {
+        const { name, tcpName, notes } = feature.properties;
+        line.bindPopup(`<strong>Detour: ${escHtml(name)}</strong>` +
+          (tcpName ? `<br>Traffic control point: ${escHtml(tcpName)}` : '') +
+          (notes ? `<br>${escHtml(notes)}` : ''));
+      }
+    });
+    let network = null;
+    let timer = null;
+    let generation = 0; // Initial token for discarding responses from superseded refreshes.
+    let notice = '';
+
+    const show = message => {
+      if (notice === message) return;
+      notice = message;
+      updateLegend();
+    };
+
+    /**
+     * Re-read the detours and redraw them.
+     * @pre None; does nothing while the overlay is disabled.
+     * @post Only the latest refresh of the current activation changes the layer.
+     */
+    async function refresh() {
+      if (!timer) return;
+      const request = ++generation;
+      try {
+        const [store, roads, defaults] = await Promise.all([
+          import('./roads/store.mjs'), import('./roads/network.mjs'), import('./assets/map-defaults.mjs')
+        ]);
+        const config = await store.readRoadsConfig();
+        const token = signedInToken();
+        if (!config.configured || (!token && !config.browserApiKey)) {
+          if (request !== generation) return;
+          layer.clearLayers();
+          show(config.configured ? 'Sign in with Google to view detours.' : 'Detours are not yet available on this map.');
+          return;
+        }
+        const doc = token
+          ? await store.readSigned(config.detours, token, store.validateDetours)
+          : await store.readPublic(config.detours, config.browserApiKey, store.validateDetours);
+        if (request !== generation) return;
+        if (!doc.detours.some(detour => detour.active)) {
+          layer.clearLayers();
+          show('No detours are active.');
+          return;
+        }
+        if (!network) {
+          const response = await fetch(window.SnowplowOverlay.feedUrl, { signal: AbortSignal.timeout(timeoutMs) });
+          if (!response.ok) throw new Error(`Street feed request failed (${response.status}).`);
+          const source = config.highwaySegments && new URL(config.highwaySegments, new URL('assets/', document.baseURI));
+          const built = roads.buildNetwork({
+            pmc: await response.json(),
+            mph: source ? await defaults.readJson(source) : null
+          });
+          if (request !== generation) return;
+          network = built;
+        }
+        const data = roads.detourFeatures(network, doc);
+        layer.clearLayers();
+        layer.addData(data);
+        show(data.incomplete.length
+          ? `Part of these detours no longer matches the road map: ${data.incomplete.join(', ')}.`
+          : '');
+      } catch (error) {
+        if (request !== generation) return;
+        console.error('Error loading Detours:', error);
+        show(`Could not load detours. ${error.message}` +
+          (layer.getLayers().length ? ' Showing the last copy.' : ''));
+      }
+    }
+
+    layer.on({
+      add() {
+        notice = 'Loading detours…';
+        timer = setInterval(refresh, refreshIntervalMs);
+        refresh();
+      },
+      remove() {
+        clearInterval(timer);
+        timer = null;
+        generation += 1;
+        network = null;
+        notice = '';
+        layer.clearLayers();
+      }
+    });
+    return {
+      id: 'detours',
+      layer,
+      activated: false,
+      loadsOnAdd: true,
+      icon: 'fa-solid fa-route',
+      color,
+      infoUrl: 'roads/',
+      refresh,
+      legendNotice: () => notice
+    };
+  }
+
+  /**
+   * Draw the roads page's highway reports as part of the Snowplow Status layer.
+   * @pre The catalog entry is the inactive snowplow overlay; called once.
+   * @returns {Function} Re-reads the reports, for use after sign-in or sign-out.
+   * @sideEffects Enabling the layer starts highway checks and disabling stops them. Highway problems
+   * are added to the layer's legend notice.
+   */
+  function attachHighwayReports(config) {
+    const streetNotice = config.legendNotice;
+    let highway = null;
+    let notice = '';
+    config.legendNotice = () => [streetNotice(), notice].filter(Boolean).join(' ');
+    const show = (message, problem) => {
+      const next = problem ? message : '';
+      if (notice === next) return;
+      notice = next;
+      updateLegend();
+    };
+    config.layer.on({
+      async add() {
+        try {
+          const { createHighwayLayer } = await import('./roads/highway-layer.mjs');
+          highway ??= createHighwayLayer(config.layer, { map, getToken: signedInToken, onStatus: show });
+          if (map.hasLayer(config.layer)) highway.start();
+        } catch (error) {
+          console.error('Error loading highway conditions:', error);
+          show('Mil Potrero Highway conditions could not be loaded.', true);
+        }
+      },
+      remove() {
+        highway?.stop();
+        notice = '';
+      }
+    });
+    return () => highway?.refresh();
+  }
+
   const thirdPartyLayers = {
     'Known Fire Incidents': {
       id: 'fires',
@@ -4726,8 +4879,10 @@ const ALL_FA_ICONS = [
       if (warningChanged) decorateThirdPartyLayerControl();
       updateLegend();
     }),
-    'Drains': createDrainsOverlay()
+    'Drains': createDrainsOverlay(),
+    'Detours': createDetoursOverlay()
   };
+  const refreshHighwayReports = attachHighwayReports(thirdPartyLayers['Snowplow Status']);
   const thirdPartyOverlayLayers = Object.fromEntries(
     Object.entries(thirdPartyLayers).map(([name, config]) => [name, config.layer])
   );
@@ -7248,6 +7403,11 @@ const ALL_FA_ICONS = [
     return Boolean(googleAccessToken && Date.now() < googleTokenExpiry);
   }
 
+  /** Returns the unexpired OAuth access token, or null when signed out. */
+  function signedInToken() {
+    return isGoogleAuthenticated() ? googleAccessToken : null;
+  }
+
   /**
    * wait for google identity services.
    *
@@ -7330,6 +7490,8 @@ const ALL_FA_ICONS = [
               console.warn('Could not retrieve the signed-in Google account email:', err);
             });
           retryVectorLayersAfterSignIn();
+          thirdPartyLayers['Detours'].refresh();
+          refreshHighwayReports();
           if (callback) callback();
         }
       });
@@ -7404,6 +7566,8 @@ const ALL_FA_ICONS = [
       stopSharedMapPolling();
       setReadOnlyMode(true, 'Signed out. Sign in again to sync this shared map from Google Drive.');
     }
+    thirdPartyLayers['Detours'].refresh();
+    refreshHighwayReports();
     updateOAuthUI();
   }
 

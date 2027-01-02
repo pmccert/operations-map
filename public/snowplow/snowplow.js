@@ -46,6 +46,8 @@
     maxZoom: 20 // Allow one extra level of road detail through over-zoom.
   }).addTo(map);
 
+  window.publicSnowplowMap = map; // Read by highway.mjs, which runs after this script.
+
   let needsInitialFit = true;
   map.once('movestart', () => { needsInitialFit = false; });
   let overlay = null;
