@@ -10,7 +10,7 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="app-version" content="54314e2" />
+  <meta name="app-version" content="9efdfaf" />
   <title>PMC CERT Map</title>
   <script async src="assets/analytics.js"></script>
   <link rel="stylesheet" href="assets/snowplow-overlay.css" />
@@ -3001,10 +3001,10 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
 <div id="unmatched-locations-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="unmatched-locations-title" aria-describedby="unmatched-locations-description">
   <div id="unmatched-locations-dialog" class="modal-box unmatched-locations-modal-box" tabindex="-1">
     <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-      <h2 id="unmatched-locations-title">Unmatched locations</h2>
+      <h2 id="unmatched-locations-title">Incidents without mapped locations</h2>
       <button type="button" id="unmatched-locations-close" class="modal-close-btn" title="Close dialog" aria-label="Close dialog">&times;</button>
     </div>
-    <p id="unmatched-locations-description">These addresses could not be matched to map locations and were not plotted. They are grouped by sheet; click a linked sheet heading to open it in a new tab. Use the file and location icons next to each address to inspect its addresses.json lookup and Google Geocoding details.</p>
+    <p id="unmatched-locations-description">Incidents with blank location fields and addresses that could not be matched are listed separately and are not plotted. Items are grouped by sheet; click a linked sheet heading to open it in a new tab. Use the file and location icons next to unmatched addresses to inspect their addresses.json lookup and Google Geocoding details.</p>
     <div id="unmatched-locations-list" class="unmatched-locations-list"></div>
     <button type="button" id="unmatched-locations-done" class="btn-secondary">Close</button>
   </div>
@@ -3065,8 +3065,8 @@ FORM: A mobile-first Operate surface inside the existing static Leaflet applicat
     </div>
     <div class="commit-info-details">
       <div>Commit: <a href="https://github.com/phargogh/pmccert-map-data-from-google-sheet/commit/11b0c42" target="_blank" rel="noopener noreferrer">11b0c42</a></div>
-      <div>Commit timestamp: <time id="commit-date">2027-01-02 11:41:50 -0800</time></div>
-      <div>Built: <time id="build-date">2027-01-02T19:44:26Z</time> (<span id="build-age">calculating age...</span>)</div>
+      <div>Commit timestamp: <time id="commit-date">2027-01-02 12:52:51 -0800</time></div>
+      <div>Built: <time id="build-date">2027-01-02T20:54:49Z</time> (<span id="build-age">calculating age...</span>)</div>
       <div>Website: <a href="https://pmccert.com" target="_blank" rel="noopener noreferrer">pmccert.com</a></div>
     </div>
     <details id="changelog-details" class="changelog-details">
@@ -6349,38 +6349,68 @@ const ALL_FA_ICONS = [
       throw new Error('The unmatched locations dialog is unavailable.');
     }
     unmatchedLocationsList.replaceChildren();
-    const sheetGroups = new Map();
-    let diagnosticIndex = 0; // Starts generated JSON and geocoding panel IDs at the first entry.
-    summarizeMapSheetData().unmatchedLocations.forEach(location => {
-      let addresses = sheetGroups.get(location.sheetId);
-      if (!addresses) {
-        const section = document.createElement('section');
-        section.className = 'unmatched-sheet-group';
-        const heading = document.createElement('h3');
-        heading.className = 'unmatched-sheet-heading';
-        if (location.sheetUrl) {
-          const sheetLink = document.createElement('a');
-          sheetLink.className = 'unmatched-sheet-link';
-          sheetLink.href = location.sheetUrl;
-          sheetLink.target = '_blank';
-          sheetLink.rel = 'noopener noreferrer';
-          sheetLink.title = 'Opens this sheet in a new tab';
-          sheetLink.setAttribute('aria-label', `${location.sheetName} (opens in a new tab)`);
-          sheetLink.appendChild(document.createTextNode(location.sheetName));
-          const linkIcon = document.createElement('i');
-          linkIcon.className = 'fa-solid fa-arrow-up-right-from-square';
-          linkIcon.setAttribute('aria-hidden', 'true');
-          sheetLink.appendChild(linkIcon);
-          heading.appendChild(sheetLink);
-        } else {
-          heading.textContent = location.sheetName;
+    /**
+     * Adds sheet-grouped records under a category heading.
+     *
+     * @param {Array<object>} records Records with sheet identity and display metadata.
+     * @param {string} title Category heading shown above its sheet groups.
+     * @param {function(object): HTMLElement} renderItem Builds one safe list item.
+     * @pre `records` is an array, `title` is a string, and `renderItem` returns an element for each record.
+     * @post Appends a category containing one linked or plain-text heading per source sheet.
+     * @sideEffects Creates and appends DOM nodes to the unmatched-locations dialog.
+     */
+    function appendSheetGroups(records, title, renderItem) {
+      if (records.length === 0) return;
+      const category = document.createElement('section');
+      const categoryHeading = document.createElement('h3');
+      categoryHeading.textContent = title;
+      category.appendChild(categoryHeading);
+      const sheetGroups = new Map();
+      records.forEach(record => {
+        let list = sheetGroups.get(record.sheetId);
+        if (!list) {
+          const group = document.createElement('section');
+          group.className = 'unmatched-sheet-group';
+          const heading = document.createElement('h4');
+          heading.className = 'unmatched-sheet-heading';
+          if (record.sheetUrl) {
+            const sheetLink = document.createElement('a');
+            sheetLink.className = 'unmatched-sheet-link';
+            sheetLink.href = record.sheetUrl;
+            sheetLink.target = '_blank';
+            sheetLink.rel = 'noopener noreferrer';
+            sheetLink.title = 'Opens this sheet in a new tab';
+            sheetLink.setAttribute('aria-label', `${record.sheetName} (opens in a new tab)`);
+            sheetLink.appendChild(document.createTextNode(record.sheetName));
+            const linkIcon = document.createElement('i');
+            linkIcon.className = 'fa-solid fa-arrow-up-right-from-square';
+            linkIcon.setAttribute('aria-hidden', 'true');
+            sheetLink.appendChild(linkIcon);
+            heading.appendChild(sheetLink);
+          } else {
+            heading.textContent = record.sheetName;
+          }
+          list = document.createElement('ul');
+          list.className = 'unmatched-sheet-addresses';
+          group.append(heading, list);
+          category.appendChild(group);
+          sheetGroups.set(record.sheetId, list);
         }
-        addresses = document.createElement('ul');
-        addresses.className = 'unmatched-sheet-addresses';
-        section.append(heading, addresses);
-        unmatchedLocationsList.appendChild(section);
-        sheetGroups.set(location.sheetId, addresses);
-      }
+        list.appendChild(renderItem(record));
+      });
+      unmatchedLocationsList.appendChild(category);
+    }
+
+    const summary = summarizeMapSheetData();
+    appendSheetGroups(summary.incidentsWithoutLocation, 'Location not provided', incident => {
+      const item = document.createElement('li');
+      item.className = 'unmatched-address-item';
+      const title = incident.label || `Incident ${incident.rowNumber}`;
+      item.textContent = `${title} — ${incident.status} — no location provided`;
+      return item;
+    });
+    let diagnosticIndex = 0; // Starts generated JSON and geocoding panel IDs at the first entry.
+    appendSheetGroups(summary.unmatchedLocations, 'Address could not be matched', location => {
       const item = document.createElement('li');
       item.className = 'unmatched-address-item';
       const addressLine = document.createElement('div');
@@ -6445,7 +6475,7 @@ const ALL_FA_ICONS = [
 
       addressLine.append(addressText, jsonDetails.button, googleDiagnostic.button);
       item.append(addressLine, jsonDetails.panel, googleDiagnostic.panel);
-      addresses.appendChild(item);
+      return item;
     });
     openManagedModal(unmatchedLocationsModal, {
       dialogPanel: unmatchedLocationsDialog,
@@ -7417,11 +7447,12 @@ const ALL_FA_ICONS = [
   }
 
   /**
-   * Shows the current zoom, shared-map notices and actionable warnings in map information.
+   * Shows the current zoom, shared-map notices and actionable map and sheet warnings.
    *
    * @pre The map, its active basemap and the diagnostics elements exist.
-   * @post The trigger indicates active warnings without opening the panel. Shared-map
-   * notices do not change the trigger, and the sheet-style warning remains in setup.
+   * @post The trigger indicates actionable map or location warnings without opening
+   * the panel. Shared-map notices do not change the trigger; sheet-style warnings
+   * remain in setup.
    * @sideEffects Updates diagnostics and announces changed warnings independently of the panel.
    */
   function updateMapAlerts() {
@@ -7446,6 +7477,10 @@ const ALL_FA_ICONS = [
       alertMessages.push(
         `${outOfRangeCount} plotted ${pointLabel} more than 1° from Pine Mountain Club.`
       );
+    }
+    const locationWarning = document.getElementById('map-information-unmatched');
+    if (locationWarning && locationWarning.textContent.trim()) {
+      alertMessages.push(`${locationWarning.textContent}.`);
     }
     const styleWarning = mapStyleWarningMessage();
     if (styleWarning) alertMessages.push(styleWarning);
@@ -8189,12 +8224,20 @@ const ALL_FA_ICONS = [
    * Summarizes data from current sources without treating cached plots as live updates.
    *
    * @pre Sheet refresh records contain the latest successful plot and live-fetch time, if any.
-   * @returns {object} Totals (including unmatched incidents), known unmatched locations,
+   * @returns {object} Totals, incidents with blank locations, known unmatched locations,
    * whether any sheets have data, and the newest successful live-fetch timestamp or null.
    * @sideEffects None.
    */
   function summarizeMapSheetData() {
-    const summary = { hasData: false, count: 0, open: 0, closed: 0, lastSuccessAt: null, unmatchedLocations: [] };
+    const summary = {
+      hasData: false,
+      count: 0,
+      open: 0,
+      closed: 0,
+      lastSuccessAt: null,
+      incidentsWithoutLocation: [],
+      unmatchedLocations: []
+    };
     for (const sheet of sheets) {
       const state = sheetRefreshStates.get(sheet.id);
       if (!state?.plot || state.source !== sheetRefreshSource(sheet)) continue;
@@ -8206,6 +8249,9 @@ const ALL_FA_ICONS = [
           (summary.lastSuccessAt === null || state.lastSuccessAt > summary.lastSuccessAt)) {
         summary.lastSuccessAt = state.lastSuccessAt;
       }
+      state.plot.incidentsWithoutLocation.forEach(incident =>
+        summary.incidentsWithoutLocation.push(incident)
+      );
       state.plot.unmatchedLocations.forEach(location => summary.unmatchedLocations.push(location));
     }
     return summary;
@@ -8216,21 +8262,40 @@ const ALL_FA_ICONS = [
    *
    * @pre Sheet refresh state and the map information elements are initialized.
    * @post Displays current totals, a live-update time only when known, and an
-   * unmatched-locations button only when there are details to open.
+   * unlocated-incidents button only when there are details to open.
    * @sideEffects Updates map information text and button visibility.
    */
   function updateMapSheetInformation() {
     if (fieldTeamMode) return;
-    const { hasData, count, open, closed, lastSuccessAt, unmatchedLocations } = summarizeMapSheetData();
+    const {
+      hasData,
+      count,
+      open,
+      closed,
+      lastSuccessAt,
+      incidentsWithoutLocation,
+      unmatchedLocations
+    } = summarizeMapSheetData();
     document.getElementById('map-information-time').textContent = lastSuccessAt === null
       ? 'Not yet available'
       : new Date(lastSuccessAt).toLocaleString();
     document.getElementById('map-information-count').textContent = hasData
       ? `${count} incident${count === 1 ? '' : 's'}: ${open} open, ${closed} closed`
       : 'No incident data loaded.';
-    const unmatchedCount = unmatchedLocations.length;
-    mapInformationUnmatched.classList.toggle('hidden', unmatchedCount === 0);
-    mapInformationUnmatched.textContent = `${unmatchedCount} unmatched location${unmatchedCount === 1 ? '' : 's'}`;
+    const locationWarnings = [];
+    if (incidentsWithoutLocation.length > 0) {
+      locationWarnings.push(
+        `${incidentsWithoutLocation.length} incident${incidentsWithoutLocation.length === 1 ? '' : 's'} missing a location`
+      );
+    }
+    if (unmatchedLocations.length > 0) {
+      locationWarnings.push(
+        `${unmatchedLocations.length} unmatched address${unmatchedLocations.length === 1 ? '' : 'es'}`
+      );
+    }
+    mapInformationUnmatched.classList.toggle('hidden', locationWarnings.length === 0);
+    mapInformationUnmatched.textContent = locationWarnings.join('; ');
+    updateMapAlerts();
   }
 
   /**
@@ -12847,7 +12912,8 @@ const ALL_FA_ICONS = [
    * @param {Set<string>} [currentKeys] Optional set that receives keys for rows in this sheet.
    * @param {function(): boolean} [isCurrent] Guard against a removed/replaced source during geocoding.
    * @pre The sheet has an address-column mapping and optional string source URL; rows and map/geocoding state are initialized. A missing assignment column in field-team mode means all rows are unassigned.
-   * @post Returns counts, diagnostics, and incidents, or null when isCurrent invalidates the source.
+   * @post Returns counts, separate blank-location and unmatched-address details, and incidents,
+   * or null when isCurrent invalidates the source.
    * @sideEffects Updates Leaflet markers, the currentKeys set, map alerts, and console diagnostics.
    * @throws {Error} Rejects if a geocoding/network operation fails or required application state is unavailable.
    */
@@ -12868,16 +12934,13 @@ const ALL_FA_ICONS = [
 
     const rowLinks = Array.isArray(rows.rowLinks) ? rows.rowLinks
       : rows === sheet.lastRows || rows === sheet.importedRows ? sheet.lastRowLinks : [];
-    const dataRows = rows.slice(1).map((row, index) => ({ row, rowIndex: index + 1 })).filter(({ row }) => {
-      if (!Array.isArray(row)) return false;
-      if (fieldTeamMode) {
-        return row.some(value => String(value === null || value === undefined ? '' : value).trim() !== '');
-      }
-      if (String(row[addrCol] || '').trim()) return true;
-      return false;
-    });
+    const dataRows = rows.slice(1).map((row, index) => ({ row, rowIndex: index + 1 })).filter(({ row }) =>
+      Array.isArray(row) &&
+      row.some(value => String(value === null || value === undefined ? '' : value).trim() !== '')
+    );
     let sheetOpen = 0;
     let sheetClosed = 0;
+    const incidentsWithoutLocation = [];
     const sheetUnmatchedLocations = [];
     const plottedIncidents = [];
 
@@ -12986,6 +13049,16 @@ const ALL_FA_ICONS = [
       };
       plottedIncidents.push(incident);
       const incidentTitle = incident.label || `Incident ${incident.index + 1}`;
+      if (!address) {
+        incidentsWithoutLocation.push({
+          sheetId: sheet.id,
+          sheetName: sheet.name,
+          sheetUrl,
+          label: incidentTitle,
+          status: isOpen ? 'Open' : 'Closed',
+          rowNumber: rowIndex + 1
+        });
+      }
       const incidentStyle = getIncidentStyle(sheet, categoryValue, colorMappingValue, severityValue);
 
       const shouldShow = fieldTeamMode
@@ -13073,6 +13146,7 @@ const ALL_FA_ICONS = [
     return {
       open: sheetOpen,
       closed: sheetClosed,
+      incidentsWithoutLocation,
       unmatchedLocations: sheetUnmatchedLocations,
       incidents: plottedIncidents,
       count: dataRows.length

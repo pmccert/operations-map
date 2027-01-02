@@ -12,7 +12,10 @@ const line = (name, ...coords) => ({
 });
 const collection = (...features) => ({ type: 'FeatureCollection', features });
 const named = (network, name) => [...network.segments.values()].filter(segment => segment.name === name);
-const report = { condition: 'icy', cindered: true, updatedAt: '2027-01-01T00:00:00.000Z', updatedBy: 'JD' };
+const report = { plowStatus: 'unknown', drivability: 'icy', cindered: true,
+  updatedAt: '2027-01-01T00:00:00.000Z', updatedBy: 'JD' };
+const legacyIcyReport = { condition: 'icy', cindered: true,
+  updatedAt: '2027-01-01T00:00:00.000Z', updatedBy: 'JD' };
 
 // A square block: Main runs along the bottom with a junction halfway.
 const streets = collection(
@@ -28,6 +31,17 @@ test('roads split at junctions, and repeated geometry under an alias adds no spl
   assert.equal(network.segments.size, 4);
   const reversed = collection(line('Main', [0.002, 0], [0.001, 0], [0, 0]), ...streets.features.slice(1));
   assert.deepEqual(new Set(buildNetwork({ pmc: reversed }).segments.keys()), new Set(network.segments.keys()));
+});
+
+test('road segments retain independent drivability from either sheet header spelling', () => {
+  for (const header of ['Driveability', 'Drivability']) {
+    const main = line('Main', [0, 0], [0.001, 0], [0.002, 0]);
+    main.properties.Status = 'Plowed';
+    main.properties[header] = ' Icy ';
+    const network = buildNetwork({ pmc: collection(main, streets.features[1]) });
+    assert.ok(named(network, 'Main').every(segment =>
+      segment.status === 'Plowed' && segment.drivability === 'icy'));
+  }
 });
 
 test('only active detours are mapped, and missing roads are reported', () => {
@@ -99,22 +113,34 @@ test('recorded initials come from the account name, never the whole name or addr
 
 test('reports merge across segments but not over unseen changes, and clear is never cindered', () => {
   const first = setConditions(emptyConditions(), { a: report }, { a: null });
-  const plowed = { ...report, condition: 'plowed' };
+  const plowed = { ...report, plowStatus: 'plowed', drivability: 'unknown' };
   const second = setConditions(first, { b: plowed }, { b: null });
   assert.deepEqual(Object.keys(second.segments), ['a', 'b']);
   assert.throws(() => setConditions(second, { a: null }, { a: null }), EditConflictError);
   assert.deepEqual(Object.keys(setConditions(second, { a: null }, null).segments), ['b']);
-  assert.throws(() => validateConditions({ version: 1, segments: { a: { ...report, condition: 'clear' } } }));
+  assert.throws(() => validateConditions({ version: 1, segments: { a: { ...report, plowStatus: 'clear' } } }));
   assert.doesNotThrow(() => validateConditions({ version: 1, segments: { a: { ...report, updatedBy: 'a@b.com' } } }));
   assert.throws(() => validateConditions({ version: 1, segments: { a: { ...report, updatedBy: ' ' } } }));
 });
 
+test('legacy icy reports migrate to drivability without implying a plow status', () => {
+  const migrated = validateConditions({ version: 1, segments: { a: legacyIcyReport } });
+  assert.deepEqual(migrated.segments.a, {
+    plowStatus: 'unknown', drivability: 'icy', cindered: true,
+    updatedAt: legacyIcyReport.updatedAt, updatedBy: legacyIcyReport.updatedBy
+  });
+  const oldPlowed = validateConditions({ version: 1, segments: { a: { ...legacyIcyReport, condition: 'plowed' } } });
+  assert.equal(oldPlowed.segments.a.plowStatus, 'plowed');
+  assert.equal(oldPlowed.segments.a.drivability, 'unknown');
+  assert.ok(!Object.hasOwn(oldPlowed.segments.a, 'condition'));
+});
+
 test('one save applies different statuses together, or none when any segment changed unseen', () => {
   const before = setConditions(emptyConditions(), { old: report, taken: report }, null);
-  const changes = { a: report, b: { ...report, condition: 'plowed' }, old: null };
+  const changes = { a: report, b: { ...report, plowStatus: 'plowed', drivability: 'unknown' }, old: null };
   const after = setConditions(before, changes, { a: null, b: null, old: report.updatedAt });
-  assert.equal(after.segments.a.condition, report.condition);
-  assert.equal(after.segments.b.condition, 'plowed');
+  assert.equal(after.segments.a.drivability, report.drivability);
+  assert.equal(after.segments.b.plowStatus, 'plowed');
   assert.deepEqual(Object.keys(after.segments).sort(), ['a', 'b', 'taken']);
   assert.throws(() => setConditions(before, { a: report, taken: null }, { a: null, taken: null }), EditConflictError);
 });
@@ -206,30 +232,33 @@ test('highway reports become snowplow-style features, unreported pieces stay unk
   const [first] = network.segments.keys();
   const now = Date.parse(report.updatedAt);
   const [reported, other] = highwayFeatures(network, { version: 1, segments: { [first]: report } }, now).features;
-  assert.equal(reported.properties.Status, 'Icy/Hazardous');
+  assert.equal(reported.properties.Status, 'Unknown');
+  assert.equal(reported.properties.Drivability, 'Icy');
   assert.equal(reported.properties.Cindered, 'Yes');
   assert.doesNotMatch(reported.properties['Time updated'], /STALE/);
-  assert.deepEqual([other.properties.Status, other.properties['Time updated']], ['Unknown', '']);
+  assert.deepEqual([other.properties.Status, other.properties.Drivability, other.properties['Time updated']],
+    ['Unknown', 'Unknown', '']);
   const later = highwayFeatures(network, { version: 1, segments: { [first]: report } }, now + 5 * 3600000);
   assert.match(later.features[0].properties['Time updated'], /STALE/);
 });
 
-test('adjacent highway pieces merge only across matching status and cindered treatment', () => {
-  const feature = (status, cindered, coords) => ({
+test('adjacent highway pieces merge only across matching status, drivability, and cindered treatment', () => {
+  const feature = (status, drivability, cindered, coords) => ({
     type: 'Feature',
-    properties: { Street: 'piece', Status: status, Cindered: cindered },
+    properties: { Street: 'piece', Status: status, Drivability: drivability, Cindered: cindered },
     geometry: { type: 'LineString', coordinates: coords }
   });
   const merged = mergeHighwayFeatures(collection(
-    feature('Clear', 'No', [[0, 0], [1, 0]]),
-    feature('Clear', 'No', [[1, 0], [2, 0]]),
-    feature('Icy/Hazardous', 'Yes', [[2, 0], [3, 0]])
+    feature('Clear', 'Unknown', 'No', [[0, 0], [1, 0]]),
+    feature('Clear', 'Unknown', 'No', [[1, 0], [2, 0]]),
+    feature('Clear', 'Hazardous', 'No', [[2, 0], [3, 0]])
   ));
   assert.equal(merged.features.length, 2);
   assert.deepEqual(merged.features[0].geometry.coordinates, [[0, 0], [1, 0], [2, 0]]);
   assert.equal(merged.features[0].properties.Status, 'Clear');
   assert.deepEqual(merged.features[1].geometry.coordinates, [[2, 0], [3, 0]]);
-  assert.equal(merged.features[1].properties.Status, 'Icy/Hazardous');
+  assert.equal(merged.features[1].properties.Status, 'Clear');
+  assert.equal(merged.features[1].properties.Drivability, 'Hazardous');
 });
 
 test('control points are read from quoted CSV, skipping unnamed rows', () => {

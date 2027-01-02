@@ -46,7 +46,8 @@
       <section id="conditions" aria-labelledby="conditions-title">
         <h2 id="conditions-title">Mil Potrero Highway</h2>
         <ul class="legend">
-          <li><span class="swatch icy"></span>Icy &#9888;</li>
+          <li><span class="swatch icy"></span>Icy drivability</li>
+          <li><span class="swatch hazardous"></span>Hazardous drivability</li>
           <li><span class="swatch plowed"></span>Plowed</li>
           <li><span class="swatch clear"></span>Clear</li>
           <li><span class="swatch unknown"></span>Unknown</li>
@@ -58,19 +59,27 @@
           <p id="selection-count"></p>
           <form id="apply-form">
             <fieldset>
-              <legend>Mark selected pieces as</legend>
+              <legend>Plow status</legend>
               <div class="actions">
-                <label class="check"><input type="radio" name="condition" value="icy"> Icy</label>
-                <label class="check"><input type="radio" name="condition" value="plowed"> Plowed</label>
-                <label class="check"><input type="radio" name="condition" value="clear"> Clear</label>
-                <label class="check"><input type="radio" name="condition" value="unknown"> Unknown</label>
+                <label class="check"><input type="radio" name="plowStatus" value="plowed"> Plowed</label>
+                <label class="check"><input type="radio" name="plowStatus" value="clear"> Clear</label>
+                <label class="check"><input type="radio" name="plowStatus" value="unknown"> Unknown</label>
               </div>
-              <label class="check"><input type="checkbox" id="cindered"> Cindered (Icy or Plowed only)</label>
+              <label class="check"><input type="checkbox" id="cindered" disabled> Cindered</label>
+            </fieldset>
+            <fieldset>
+              <legend>Drivability</legend>
               <div class="actions">
-                <button type="submit" id="apply-report">Apply</button>
-                <button type="button" id="deselect">Deselect all</button>
+                <label class="check"><input type="radio" name="drivability" value="ok"> OK</label>
+                <label class="check"><input type="radio" name="drivability" value="icy"> Icy</label>
+                <label class="check"><input type="radio" name="drivability" value="hazardous"> Hazardous</label>
+                <label class="check"><input type="radio" name="drivability" value="unknown"> Unknown</label>
               </div>
             </fieldset>
+            <div class="actions">
+                <button type="submit" id="apply-report">Apply</button>
+                <button type="button" id="deselect">Deselect all</button>
+            </div>
           </form>
           <p id="pending-count" role="status"></p>
           <p id="report-save-note" class="save-note"></p>
@@ -129,7 +138,7 @@
           <button class="start-option" value="conditions" autofocus>
             <span class="start-icon"><i class="fa-solid fa-road" aria-hidden="true"></i></span>
             <strong>MPH conditions</strong>
-            <span>Mark Mil Potrero Highway as icy, plowed, or clear.</span>
+            <span>Set plow status and drivability separately on Mil Potrero Highway.</span>
           </button>
           <button class="start-option" value="detours">
             <span class="start-icon"><i class="fa-solid fa-route" aria-hidden="true"></i></span>

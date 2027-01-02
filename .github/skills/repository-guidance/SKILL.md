@@ -48,6 +48,10 @@ Primary files:
    - disaster preset loading
    - shared map state loading and saving
    - polling-driven refresh behavior
+5. Use column names from the Google Sheet header row to identify columns.
+   Do not use column indices or spreadsheet-letter references.
+   Detect duplicate header names and warn clearly rather than using them
+   ambiguously.
 
 ## Changelog summaries
 

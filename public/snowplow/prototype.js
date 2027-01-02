@@ -8,8 +8,9 @@
   }
   const key = document.getElementById('combination-key');
   // Unknown is a data-failure fallback, not a sheet option, so it stays out of the combination grid.
-  const statuses = overlay.legendItems()
-    .filter(item => !item.cinderOverlay && !item.statusOnly && item.label !== 'Unknown status');
+  const legend = overlay.legendItems();
+  const statuses = legend.filter(item => !item.cinderOverlay && !item.statusOnly &&
+    item.label !== 'Unknown status' && !item.warningType);
   for (const style of statuses) {
     for (const treated of [false, true]) {
       const item = document.createElement('li');
@@ -18,7 +19,15 @@
       key.append(item);
     }
   }
-  const unknown = overlay.legendItems().find(item => item.label === 'Unknown status');
+  for (const style of legend.filter(item => item.warningType)) {
+    for (const treated of [false, true]) {
+      const item = document.createElement('li');
+      item.innerHTML = overlay.legendSwatch({ ...style, cinderOverlay: treated });
+      item.append(`${style.label} drivability, ${treated ? 'cindered' : 'uncindered'}`);
+      key.append(item);
+    }
+  }
+  const unknown = legend.find(item => item.label === 'Unknown status');
   const unknownItem = document.createElement('li');
   unknownItem.innerHTML = overlay.legendSwatch(unknown);
   unknownItem.append('Unknown status (blank or unrecognized)');
@@ -34,8 +43,8 @@
   }).addTo(map);
 
   /**
-   * Load real catalog geometry and attach six explicitly dated rows from the published spreadsheet.
-   * @post Displays all six sample streets with their sample status and cindering values; unmatched
+   * Load real catalog geometry and attach seven explicitly dated sample rows.
+   * @post Displays all seven streets with sample plow status, drivability, and cindering values; unmatched
    * streets have null geometry, and catalog status values are never presented as current.
    * @sideEffects Fetches a geometry FeatureCollection, renders matched roads, fits their bounds,
    * and updates the table and visible status.
@@ -44,13 +53,14 @@
    */
   async function loadSamples() {
     const samples = new Map([
-      ['Acacia Way Lower', ['Plowed', 'YES', '09:57AM']],
-      ['Adobe Lane', ['Clear', 'NO', '']],
-      ['Cedarwood Drive', ['Clear', 'YES', '08:51AM']],
-      // The next and last statuses are made up to show the icy style.
-      ['Freeman Drive Upper', ['Icy/Hazardous', 'YES', '09:57AM']],
-      ['Ivory Lane', ['Unplowed', 'NO', '']],
-      ['Bark Way', ['Icy/Hazardous', 'NO', '']]
+      ['Acacia Way Lower', ['Plowed', 'Unknown', 'YES', '09:57AM']],
+      ['Adobe Lane', ['Clear', 'OK', 'NO', '']],
+      ['Cedarwood Drive', ['Clear', 'OK', 'YES', '08:51AM']],
+      // These made-up values demonstrate the separate icy and hazardous drivability styles.
+      ['Freeman Drive Upper', ['Plowed', 'Icy', 'YES', '09:57AM']],
+      ['Ivory Lane', ['Unplowed', 'Unknown', 'NO', '']],
+      ['Bark Way', ['Unplowed', 'Hazardous', 'NO', '']],
+      ['Acacia Way Upper', ['Plowed', 'Hazardous', 'YES', '']]
     ]);
     try {
       const response = await fetch('https://storage.googleapis.com/pmc-cert-stac-catalog/pmcpoa-snowplow-map/snowplow-map.geojson');
@@ -62,11 +72,11 @@
       const catalogFeatures = new Map(data.features
         .filter(feature => typeof feature.properties?.Street === 'string')
         .map(feature => [feature.properties.Street.trim(), feature]));
-      const features = [...samples].map(([name, [Status, Cindered, Time]]) => ({
+      const features = [...samples].map(([name, [Status, Driveability, Cindered, Time]]) => ({
         type: 'Feature',
         geometry: catalogFeatures.get(name)?.geometry ?? null,
         properties: {
-          Street: name, Status, Cindered, Time,
+          Street: name, Status, Driveability, Cindered, Time,
           'Date Cindered': Cindered === 'YES' ? '12/29/2026' : '',
           'Date Plowed': ''
         }
@@ -83,7 +93,7 @@
       const missing = [...samples.keys()].filter(name => !mapped.has(name));
       status.textContent = missing.length
         ? `Sample geometry unavailable: ${missing.join(', ')}.`
-        : 'Six sample streets loaded. Select a road for separate status and cindering fields. This prototype does not refresh.';
+        : 'Seven sample streets loaded. Select a road for separate status and cindering fields. This prototype does not refresh.';
     } catch (error) {
       console.error('Snowplow prototype failed:', error);
       status.textContent = `Could not load the prototype. ${error.message} Reload to retry.`;

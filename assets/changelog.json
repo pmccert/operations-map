@@ -2,6 +2,36 @@
   "version": 1,
   "entries": [
     {
+      "timestamp": "2027-01-02T12:52:51-08:00",
+      "summary": "Separate drivability from plow status",
+      "pullRequest": 271,
+      "mergeCommit": "9efdfaf1af7a5923958b939c5a8fd6d66ccf98d8"
+    },
+    {
+      "timestamp": "2027-01-02T12:31:12-08:00",
+      "summary": "Handle incidents with no location",
+      "pullRequest": 270,
+      "mergeCommit": "8877fa37b8a485f275733504c42d1ae601f0164e"
+    },
+    {
+      "timestamp": "2027-01-02T12:18:52-08:00",
+      "summary": "Use sheet column names",
+      "pullRequest": 269,
+      "mergeCommit": "fb06ecc1c5e1e9943b25c399753f40283a10ffce"
+    },
+    {
+      "timestamp": "2027-01-02T12:06:33-08:00",
+      "summary": "Update node version actions",
+      "pullRequest": 267,
+      "mergeCommit": "8dd27441b001957eec4388b99725dadbfe436aca"
+    },
+    {
+      "timestamp": "2027-01-02T11:54:08-08:00",
+      "summary": "Respect google terms",
+      "pullRequest": 264,
+      "mergeCommit": "f433d047187fa2cbacb4e1c71bd4e66bf32a0cfd"
+    },
+    {
       "timestamp": "2027-01-02T11:41:50-08:00",
       "summary": "Drive file cache",
       "pullRequest": 262,

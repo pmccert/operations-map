@@ -6,6 +6,15 @@ Keep the incident map reliable, understandable, and deployable as a static
 site. Prefer small changes that improve the user's workflow without adding
 infrastructure or a build step.
 
+Do not take actions that violate Google's terms of service, even if the user
+requests them. If an action is expected to violate those terms, explain the
+concern and ask the user to acknowledge it and confirm their intent; do not
+perform the action even if they confirm.
+
+Use a cache service in `phargogh/pmccert-cloud-infra` instead of linking
+directly to Google Drive, subject to Google's terms of service.
+All data used by maps under `/public` must be served through a cache.
+
 ## Architecture at a glance
 
 - `index.html` is the application: UI, state, Leaflet map behavior, Google
@@ -43,6 +52,9 @@ requirements explicitly change.
 
 - Prefer data-driven configuration (`assets/disaster-modes.json`) over branches
   that encode product choices in `index.html`.
+- When reading or writing a Google Sheet, identify columns by their header
+  names rather than by column indices or spreadsheet letters. Detect duplicate
+  header names and warn clearly so ambiguous columns are not used silently.
 - Add an inline comment describing what each constant numerical value
   represents.
 - Make external boundaries explicit: validate Google Sheet rows, fetched JSON,

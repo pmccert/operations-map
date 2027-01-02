@@ -52,7 +52,8 @@ publicly accessible Google Sheet.
   “St.” (for example, `St Bernard`). Tab closes the suggestions while moving focus normally.
   Searching for a street name alone (e.g. `Azalea Drive`)
   centers the map on that street's centerpoint. Unmatched addresses are
-  reported without changing the current map view.
+  reported without changing the current map view. Incidents with blank
+  location fields are included in the incident totals but are not plotted.
 * **Fuzzy street matching & Google Geocoding fallback** — minor typos and common
   abbreviations (`Dr` → `Drive`, `Ave` → `Avenue`, etc.) in the incident address
   are tolerated. If an address cannot be found in `addresses.json`, the app falls
@@ -214,9 +215,10 @@ publicly accessible Google Sheet.
   the [CHP traffic incident page](https://cad.chp.ca.gov/Traffic.aspx) for source
   details.
   **Snowplow Status** uses thin solid teal green for clear streets, medium solid
-  dark-blue lines for plowed streets, wide solid dark-red lines for unplowed
-  streets, and a solid orange line with repeated warning triangles for icy/hazardous
-  streets. Streets that are not serviceable (including the sheet's
+  dark-blue lines for plowed streets, and wide solid dark-red lines for unplowed
+  streets. The independent **Driveability** column leaves OK roads unchanged,
+  outlines icy roads in icy blue edged in dark blue with dark-blue snowflake triangles, and
+  outlines hazardous roads in orange edged in dark orange with yellow warning triangles. Streets that are not serviceable (including the sheet's
   `Not Servicable`) use black outlines. Status is not conveyed by color alone. White road backing separates
   the status strokes from variable basemap colors. The plowed blue (`#003b8e`)
   contrasts over 3:1 with the clear teal (`#009e73`). The independent
@@ -231,26 +233,26 @@ publicly accessible Google Sheet.
   Legacy `Status: Cindered` records retain dotted blue styling.
   Blank or unrecognized statuses use long gray dashes labeled "Unknown status".
   Select a street to see its name, **Status**, plowed/cindered dates, and
-  update time. Hover over a street or focus it with the keyboard to see its name
-  and status, including whether it is cindered, without opening its details;
+  update time. Hover over a street or focus it with the keyboard to see its name,
+  plow status, drivability, and cindering, without opening its details;
   press Escape to dismiss the tooltip.
   The GeoJSON service reads the original snowplow sheet through
   the Sheets cache for both live maps. The public map links to the
   [published sheet](https://docs.google.com/spreadsheets/u/1/d/e/2PACX-1vT719vFArFwlhRhWKZUgg65gXv_IfY7_UPdL2lJvsNuM6oV-UgixathW-U5pFnaoMXjyKr1aCggR2As/pubhtml)
   for non-map details; that published copy is not the maps' data source.
   The revised sheet has headers in row 1, data starting in row 2, and columns
-  `Street, Status, Cindered, Date Cindered, Date Plowed, Time`.
+  `Street, Status, Cindered, Driveability, Date Cindered, Date Plowed, Time`.
   Both live maps explicitly select the `Street Status` tab and request
-  `'Street Status'!A1:F` through the GeoJSON service's `range` parameter,
+  `'Street Status'!A1:G` through the GeoJSON service's `range` parameter,
   including the header row and all following data rows while
   excluding the notes and legend columns to the right.
   The Sheets cache must allow this exact range rather than the old
   `'Street Status'!A10:F` range; the scheduled snapshot refresh must use the new
   range as well.
-  [Cartography prototype](public/snowplow/prototype.html) shows six dated source
+  [Cartography prototype](public/snowplow/prototype.html) shows seven dated sample
   rows on real catalog street geometry, not live conditions, with a combination
-  key pairing each status with its cindered variant. Its two
-  icy/hazardous statuses are made-up examples.
+  key pairing plow statuses and drivability with cindered variants. Its icy and
+  hazardous drivability values are made-up examples.
   Both public snowplow pages target **WCAG 2.2 AA**: every mapped road has a
   textual accessible name and supports Enter/Space to open details
   and Escape to close them. Keyboard focus is visible, zoom/close controls have
@@ -261,8 +263,8 @@ publicly accessible Google Sheet.
   last-good details after a failed live refresh. The prototype street table pairs
   **Yes** cindering with a Font Awesome checkmark and
   **Plowed** status with a snowplow icon; readable text remains alongside both.
-  **Clear** status also has a checkmark after its text, and **Icy / hazardous**
-  has a warning triangle.
+  **Clear** status and **OK** drivability also have checkmarks; icy drivability
+  has a snowflake icon and hazardous drivability has a warning triangle.
   A clear road or a plowing date alone does not imply reported plowing.
   Road colors contrast at least 3:1 against their white backing; cinder
   treatment dots contrast over 9.5:1.
@@ -414,10 +416,11 @@ sheet, and all row field values.
    seconds. Open the circled **i** beside the CERT logo to see map-wide incident counts,
    the last successful live update, and the current zoom. The control turns red
    and shows a warning triangle when there are map warnings to read inside.
-   Click **unmatched locations** in the panel to see addresses grouped under links
-   to their source sheets (the link icon indicates a new tab). Unmatched incidents
-   remain in the totals but are not plotted. Each address has file and location
-   icons that show its `addresses.json` lookup and Google Geocoding details.
+   Click the location warning in the panel to see incidents with blank location
+   fields separately from addresses that could not be matched, grouped under links
+   to their source sheets (the link icon indicates a new tab). These incidents
+   remain in the totals but are not plotted. Each unmatched address has file and
+   location icons that show its `addresses.json` lookup and Google Geocoding details.
 8. A blank map can be loaded with no sheets configured; you can still add custom features,
    enable overlay layers, or return to **Manage Sheets** later.
 9. Click any marker to see its details (sheet name, label, status, resolved address).
@@ -508,8 +511,11 @@ them). From the keyboard, Tab reaches the bar and the arrow keys, Home, and End
 move along it.
 
 - **Highway conditions:** the map shows only the highway. Select segments, choose
-  Icy, Plowed, Clear, or Unknown (Icy and Plowed may also be cindered), and press
-  **Apply**. Applied marks are outlined as not saved yet, so different
+  a plow status and/or drivability independently, then press **Apply**. Plow
+  status choices are Plowed, Clear, or Unknown; drivability choices are OK, Icy,
+  Hazardous, or Unknown. Existing legacy Icy reports become Icy drivability with
+  unknown plow status. Cindering can be set when marking a segment Plowed.
+  Applied marks are outlined as not saved yet, so different
   stretches can take different statuses before one **Save changes** writes them
   all (saving needs sign-in; **Discard changes** drops them). Segments without a
   report show as Unknown, and reports older than four hours are flagged as stale.
@@ -517,8 +523,8 @@ move along it.
   both ways); the shortest connection is filled
   in. A detour can name a point from the Traffic Control Points sheet. The page
   suggests activating it when that point reports Slowdown or Gridlock, and an
-  operator confirms. Routes using icy, unplowed, or unserviceable roads are
-  flagged.
+  operator confirms. Routes using icy, hazardous, unplowed, or unserviceable
+  roads are flagged.
 
 The main map's optional **Detours** third-party layer draws the activated
 detours, rechecking every minute; click one for its name, control point, and

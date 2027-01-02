@@ -21,9 +21,10 @@ main { flex: 1; display: flex; min-height: 0; }
 #strip-cells { display: flex; gap: 1px; overflow-x: auto; padding: 4px; user-select: none; touch-action: pan-y; }
 #strip-cells button { flex: 1 0 0; min-width: 4px; height: 26px; padding: 0; border: 0; border-radius: 0; color: #fff; font-size: 11px; background: #808080; }
 #strip-cells button.unknown { background: repeating-linear-gradient(135deg, #b4b4b4 0 4px, #e2e2e2 4px 8px); }
-#strip-cells button.icy { background: #d55e00; }
 #strip-cells button.plowed { background: #003b8e; }
 #strip-cells button.clear { background: #009e73; }
+#strip-cells button.drivability-icy { border-bottom: 3px solid #8bdcf0; }
+#strip-cells button.drivability-hazardous { border-bottom: 3px solid #d55e00; }
 /* A row of white-ringed dots, repeated across the cell so that cindering reads at a glance. */
 #strip-cells button.cindered { position: relative; }
 #strip-cells button.cindered::after { content: ""; position: absolute; inset: auto 0 1px; height: 8px; background: radial-gradient(circle, #5c3e3c 2.5px, #fff 3px 3.5px, transparent 4px) left / 8px 8px repeat-x; }
@@ -48,7 +49,11 @@ form label:not(.check) input, form textarea, form select { display: block; width
 .warning { color: #9a3412; font-weight: 600; }
 .legend { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .swatch { display: inline-block; width: 28px; margin-right: 6px; vertical-align: middle; border-top: 5px solid; }
-.swatch.icy { border-color: #d55e00; }
+.swatch.icy { border-color: #8bdcf0; }
+.swatch.hazardous { border-color: #d55e00; }
+.swatch.icy, .swatch.hazardous { border-bottom: 2px solid; }
+.swatch.icy { border-bottom-color: #003b8e; }
+.swatch.hazardous { border-bottom-color: #8b3800; }
 .swatch.plowed { border-color: #003b8e; }
 .swatch.clear { border-color: #009e73; border-top-width: 3px; }
 .swatch.unknown { border-color: #808080; border-top-style: dashed; border-top-width: 3px; }
@@ -57,8 +62,7 @@ form label:not(.check) input, form textarea, form select { display: block; width
 fieldset .actions { margin-bottom: 0; }
 #strip-cells button.pending { border-top: 6px solid #17202a; }
 .map-symbol { background: none; border: 0; font-size: 18px; line-height: 20px; text-align: center; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
-.map-symbol.warning { color: #9a3412; }
-.map-symbol.lifted > div { translate: 0 -13px; } /* Clears the cinder dots underneath. */
+.map-symbol svg { display: block; }
 /* Matches the startup mode dialog of the operations map. */
 #start-dialog { width: min(660px, 94vw); max-height: 90vh; padding: 24px 28px; border: 0; border-radius: 8px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25); }
 #start-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
